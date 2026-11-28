@@ -7,11 +7,11 @@
       "sentAt": "2026-11-27T23:40:27.242Z"
     },
     "asechka": {
-      "id": "e7a89e38-56e1-43f1-9dd6-2ce2d43b25bb",
-      "sentAt": "2026-11-28T19:02:51.585Z"
+      "id": "f6ad3b36-85a1-4fb0-97d3-0ad042e91a95",
+      "sentAt": "2026-11-28T19:02:54.424Z"
     }
   },
-  "updatedAt": "2026-11-28T19:02:51.585Z",
+  "updatedAt": "2026-11-28T19:02:54.424Z",
   "heartDays": {
     "2026-10-24": {
       "me": 85,
@@ -147,11 +147,10 @@
     },
     "2026-11-28": {
       "me": 0,
-      "asechka": 21
+      "asechka": 38
     }
   },
   "heartOperations": {
-    "d48391d2-d8cf-4e44-907b-28e911782fc0": "asechka|19|2026-11-11",
     "7c0315ed-4c19-42b6-8ccd-bf6d548ab374": "asechka|9|2026-11-11",
     "6c37723a-2644-4701-85a7-2e7a2ab59b01": "asechka|9|2026-11-11",
     "2ec6678b-2880-4481-bf73-341cbc0b0c15": "asechka|8|2026-11-11",
@@ -662,7 +661,8 @@
     "c9e24209-0fda-4f43-ae39-0b7ef894ae6e": "me|13|2026-11-27",
     "75162953-cece-45ec-8930-edcf1d9ef65a": "me|4|2026-11-27",
     "5a104865-aa0b-4882-8d93-2bb04a363fd8": "asechka|1|2026-11-28",
-    "e7a89e38-56e1-43f1-9dd6-2ce2d43b25bb": "asechka|20|2026-11-28"
+    "e7a89e38-56e1-43f1-9dd6-2ce2d43b25bb": "asechka|20|2026-11-28",
+    "f6ad3b36-85a1-4fb0-97d3-0ad042e91a95": "asechka|17|2026-11-28"
   },
   "heartStreak": {
     "version": 1,
@@ -687,7 +687,7 @@
     "lastResetOn": null,
     "nextLifeOn": "2026-12-12",
     "todayComplete": true,
-    "asOf": "2026-11-28T19:02:51.585Z"
+    "asOf": "2026-11-28T19:02:54.424Z"
   },
   "messages": [
     {
