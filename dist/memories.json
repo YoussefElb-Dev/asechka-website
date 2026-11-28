@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-11-28T19:03:14.218Z",
+  "updatedAt": "2026-11-28T19:03:16.779Z",
   "quotes": [
     {
       "id": "3745774f-430b-4e5b-aaf5-6c51d122c325",
@@ -1071,15 +1071,21 @@
       "text": "I hope we get to grow old beneath the same skies, watching the world change around us while finding comfort in the things that never do. I want to see a thousand summers pass, walk along unfamiliar shores, collect sunsets in places we've never been, and still reach for your hand as if it's the first time. And when our hair turns silver and the years become stories, I hope I'll look at you and feel the same wonder I feel today, knowing that somehow, in all the endlessness of existence, I got to spend my life with you.",
       "social": {
         "likes": {
-          "youssef": true
+          "youssef": true,
+          "asnat": true
         },
         "comments": [],
         "receipts": [
           {
             "id": "47215217-c83c-4b7b-af1c-5df6bac92851",
             "hash": "6243294cec77e88fb1156e0134b3faed0c80792ce5db885f37596da5e236bdb5"
+          },
+          {
+            "id": "d95b7def-4766-4e99-bfce-9aacd936bb0d",
+            "hash": "93066b0cfbd7e5c019e72855c88fcac15fa462cda45c41d91b20ce7e71673963"
           }
-        ]
+        ],
+        "reactions": {}
       }
     },
     {
