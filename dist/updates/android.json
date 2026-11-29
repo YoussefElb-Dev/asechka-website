@@ -1,10 +1,10 @@
 {
   "packageName": "app.asechka.android",
-  "versionCode": 47,
-  "versionName": "2.9.1",
+  "versionCode": 48,
+  "versionName": "3.0.0",
   "minSdk": 23,
   "url": "https://asechka-website.vercel.app/updates/Asechka-Android.apk",
-  "bytes": 12246440,
-  "sha256": "0033470880c7571b60a078dcd5d76eab87b0237c2f342f69e16bb1bb2954eb8b",
-  "notes": "A new Asechka release is ready. Install it here to receive the latest improvements."
+  "bytes": 12248597,
+  "sha256": "a4d62ade420e9c7506d2e2ffe5c86f9f56fd0c298a2273cde642a7e19568138f",
+  "notes": "Asechka 3.0.0: smoother sync and battery life, reliable notifications, swipeable photo and film viewers, Time Vault offline handling, Settings retry and sync status, and Android 6–16 stability fixes."
 }
