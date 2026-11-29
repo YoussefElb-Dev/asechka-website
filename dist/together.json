@@ -3,15 +3,15 @@
   "bucketList": [],
   "hearts": {
     "me": {
-      "id": "75162953-cece-45ec-8930-edcf1d9ef65a",
-      "sentAt": "2026-11-27T23:40:27.242Z"
+      "id": "02e5d7cd-5738-4cc2-b45d-1d01cb682409",
+      "sentAt": "2026-11-29T03:43:20.833Z"
     },
     "asechka": {
       "id": "df320c0f-0dbe-4247-8205-82078452c7f2",
       "sentAt": "2026-11-28T19:03:10.815Z"
     }
   },
-  "updatedAt": "2026-11-28T19:03:10.815Z",
+  "updatedAt": "2026-11-29T03:43:20.833Z",
   "heartDays": {
     "2026-10-24": {
       "me": 85,
@@ -146,12 +146,11 @@
       "asechka": 0
     },
     "2026-11-28": {
-      "me": 0,
+      "me": 1,
       "asechka": 101
     }
   },
   "heartOperations": {
-    "6a529638-b116-4980-a2ed-a6b499056c01": "asechka|12|2026-11-11",
     "deaf0bfb-e9cb-4ede-88a5-e3ca735d2e64": "asechka|13|2026-11-11",
     "9e60129f-d038-40f5-93ae-be973bdde0ef": "asechka|4|2026-11-11",
     "179db27e-3209-4fb4-a709-608cd9486a1b": "asechka|1|2026-11-11",
@@ -662,7 +661,8 @@
     "c86efb4a-6c6f-4224-8adb-ffde708bd574": "asechka|10|2026-11-28",
     "d786cf70-1c01-42bb-9804-a603a3a656f2": "asechka|15|2026-11-28",
     "ee12e41f-2e6b-4773-b46e-328eb26f55b5": "asechka|12|2026-11-28",
-    "df320c0f-0dbe-4247-8205-82078452c7f2": "asechka|1|2026-11-28"
+    "df320c0f-0dbe-4247-8205-82078452c7f2": "asechka|1|2026-11-28",
+    "02e5d7cd-5738-4cc2-b45d-1d01cb682409": "me|1|2026-11-28"
   },
   "heartStreak": {
     "version": 1,
@@ -687,7 +687,7 @@
     "lastResetOn": null,
     "nextLifeOn": "2026-12-12",
     "todayComplete": true,
-    "asOf": "2026-11-28T19:03:10.815Z"
+    "asOf": "2026-11-29T03:43:20.833Z"
   },
   "messages": [
     {
