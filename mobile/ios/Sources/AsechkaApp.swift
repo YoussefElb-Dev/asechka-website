@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UserNotifications
 
 enum Palette {
     static let ink=Color(red:38/255,green:52/255,blue:81/255)
@@ -52,8 +53,17 @@ struct Avatar:View {
             .frame(width:size,height:size).background(Palette.gradient,in:Circle())
     }
 }
+final class ForegroundNotificationDelegate:NSObject,UNUserNotificationCenterDelegate {
+    static let shared=ForegroundNotificationDelegate()
+    func userNotificationCenter(_ center:UNUserNotificationCenter,willPresent notification:UNNotification,withCompletionHandler completionHandler:@escaping(UNNotificationPresentationOptions)->Void){
+        completionHandler([.banner,.sound])
+    }
+}
 @main struct AsechkaApp:App {
     @StateObject private var universe=UniverseStore()
+    init(){
+        UNUserNotificationCenter.current().delegate=ForegroundNotificationDelegate.shared
+    }
     var body:some Scene {WindowGroup{RootView().autocorrectionDisabled(false).environmentObject(universe).tint(Palette.purple).preferredColorScheme(.light).buttonStyle(SoftPress())}}
 }
 struct ComposeRequest:Identifiable {let id=UUID();var photo:Bool;var post:Post?;var collection:PhotoCollection = .memories}
@@ -74,6 +84,7 @@ struct RootView:View {
     @State private var photoSection:PhotoSection = .all
     @State private var memoryTab=0
     @State private var keyboardOpen=false
+    @State private var safeBottom:CGFloat = UIApplication.shared.connectedScenes.compactMap{$0 as? UIWindowScene}.flatMap{$0.windows}.first{$0.isKeyWindow}?.safeAreaInsets.bottom ?? 0
     private let tabs=[("house","house.fill","Home"),("photo.on.rectangle","photo.on.rectangle.fill","Memories"),("sparkles","sparkles","Our days"),("character.bubble","character.bubble.fill","Words"),("gamecontroller","gamecontroller.fill","Games")]
     var body:some View {
         Group {
@@ -120,7 +131,7 @@ struct RootView:View {
             guard phase == .active else{return}
             while !Task.isCancelled {
                 if universe.unlocked && !universe.requiresCode{await universe.refreshSharedHearts()}
-                do{try await Task.sleep(nanoseconds:2_000_000_000)}catch{return}
+                do{try await Task.sleep(nanoseconds:6_000_000_000)}catch{return}
             }
         }
         .task(id:phase){
@@ -132,11 +143,10 @@ struct RootView:View {
             }
         }
     }
-    private var windowSafeBottom:CGFloat {
-        UIApplication.shared.connectedScenes
-            .compactMap{$0 as? UIWindowScene}
-            .flatMap{$0.windows}
-            .first{$0.isKeyWindow}?.safeAreaInsets.bottom ?? 0
+    private func dockBottomPadding(for safeBottom:CGFloat)->CGFloat {
+        if safeBottom > 16 { return max(17, safeBottom - 14) }
+        if safeBottom > 0 { return safeBottom + 4 }
+        return 10
     }
     private func switchTab(_ target:Int){
         if target == tab {
@@ -322,20 +332,25 @@ struct RootView:View {
         }
     }
     private var shell:some View {
-        let hasHomeBar=windowSafeBottom > 16
-        let dockBottomPad:CGFloat = hasHomeBar ? 17 : 10
-        return ZStack(alignment:.bottom){
-            VStack(spacing:0){
-                topBar
-                tabContent
+        ZStack {
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { safeBottom = geo.safeAreaInsets.bottom }
+                    .onChange(of: geo.safeAreaInsets.bottom) { safeBottom = $0 }
             }
-            if !keyboardOpen {
-                floatingDock
-                    .padding(.horizontal,14)
-                    .padding(.bottom,dockBottomPad)
+            ZStack(alignment:.bottom){
+                VStack(spacing:0){
+                    topBar
+                    tabContent
+                }
+                if !keyboardOpen {
+                    floatingDock
+                        .padding(.horizontal,14)
+                        .padding(.bottom,dockBottomPadding(for:safeBottom))
+                }
             }
+            .ignoresSafeArea(.container,edges:.bottom)
         }
-        .ignoresSafeArea(.container,edges:.bottom)
     }
 }
 struct IdentityView:View {

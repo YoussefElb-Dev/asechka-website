@@ -162,7 +162,8 @@ final class Ui {
     }
 
     public void show() {
-      super.show();
+      if (c instanceof Activity && (((Activity) c).isFinishing() || ((Activity) c).isDestroyed())) return;
+      try { super.show(); } catch (Exception ignored) { return; }
       if (c instanceof MainActivity) ((MainActivity) c).raiseHearts();
       Window w = getWindow();
       if (w == null) return;
@@ -195,6 +196,13 @@ final class Ui {
       }
     }
 
+    private void safeSuperDismiss() {
+      try {
+        if (c instanceof Activity && (((Activity) c).isFinishing() || ((Activity) c).isDestroyed())) return;
+        if (isShowing()) Sheet.super.dismiss();
+      } catch (Exception ignored) {}
+    }
+
     public void dismiss() {
       if (closing) return;
       closing = true;
@@ -204,9 +212,9 @@ final class Ui {
             .translationY(dp(55))
             .alpha(0)
             .setDuration(170)
-            .withEndAction(() -> Sheet.super.dismiss())
+            .withEndAction(this::safeSuperDismiss)
             .start();
-      } else super.dismiss();
+      } else safeSuperDismiss();
     }
   }
 
@@ -589,8 +597,14 @@ final class Ui {
   }
 
   static final class ZoomImage extends ImageView {
-    private float zoom = 1, dx, dy, lastX, lastY;
+    interface SwipeListener { void onSwipe(int delta); }
+    private float zoom = 1, dx, dy, lastX, lastY, downX, downY;
     private final ScaleGestureDetector scale;
+    private SwipeListener onSwipe;
+
+    void setOnSwipe(SwipeListener listener) {
+      this.onSwipe = listener;
+    }
 
     ZoomImage(Context context) {
       super(context);
@@ -624,8 +638,8 @@ final class Ui {
     public boolean onTouchEvent(android.view.MotionEvent e) {
       scale.onTouchEvent(e);
       if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
-        lastX = e.getX();
-        lastY = e.getY();
+        downX = lastX = e.getX();
+        downY = lastY = e.getY();
       } else if (e.getActionMasked() == MotionEvent.ACTION_MOVE
           && !scale.isInProgress()
           && zoom > 1) {
@@ -636,8 +650,16 @@ final class Ui {
         dy = Math.max(-maxY, Math.min(maxY, dy));
         invalidate();
       }
-      if (e.getActionMasked() == MotionEvent.ACTION_UP && zoom == 1 && hasOnClickListeners())
-        performClick();
+      if (e.getActionMasked() == MotionEvent.ACTION_UP && zoom == 1 && !scale.isInProgress()) {
+        float totalDx = e.getX() - downX;
+        float totalDy = e.getY() - downY;
+        float threshold = 52f * getResources().getDisplayMetrics().density;
+        if (onSwipe != null && Math.abs(totalDx) > Math.abs(totalDy) * 1.3f && Math.abs(totalDx) > threshold) {
+          onSwipe.onSwipe(totalDx < 0 ? 1 : -1);
+        } else if (hasOnClickListeners()) {
+          performClick();
+        }
+      }
       lastX = e.getX();
       lastY = e.getY();
       if (zoom == 1) {

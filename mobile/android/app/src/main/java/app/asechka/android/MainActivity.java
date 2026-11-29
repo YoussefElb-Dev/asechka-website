@@ -131,6 +131,8 @@ public class MainActivity extends Activity implements SocialFeed.Host {
   private JSONObject translations;
   static final long REFRESH_INTERVAL = 60000;
   private ConnectivityManager.NetworkCallback networkCallback;
+  private long lastSyncedAt;
+  private final Runnable updateCheck = () -> { if (started && appUnlocked && updater != null) updater.check(false); };
   private final Runnable saveWords = () -> persistWords();
   private final Runnable poll =
       new Runnable() {
@@ -202,6 +204,7 @@ public class MainActivity extends Activity implements SocialFeed.Host {
     u = new Ui(this);
     updater = new AppUpdater(this);
     api = new ApiClient(this);
+    lastSyncedAt = prefs().getLong("last-synced-at", 0);
     biometrics = new BiometricDoor(this, api.store);
     images = new Images(api);
     book = new BookViews(this, api, images, work, this::compressPhoto);
@@ -251,7 +254,7 @@ public class MainActivity extends Activity implements SocialFeed.Host {
   protected void onResume() {
     super.onResume();
     started = true;
-    if (updater != null) { updater.resume(); main.postDelayed(() -> { if (started && appUnlocked) updater.check(false); }, 5000); }
+    if (updater != null) { updater.resume(); main.removeCallbacks(updateCheck); main.postDelayed(updateCheck, 5000); }
     if(api!=null&&api.canOpen())LiveLocationCard.resumeService(this,api);
     if (root != null) {
       if (!biometrics.enabled()) appUnlocked = true;
@@ -270,6 +273,7 @@ public class MainActivity extends Activity implements SocialFeed.Host {
 
   @Override
   protected void onPause() {
+    main.removeCallbacks(updateCheck);
     if (updater != null) updater.pause();
     started = false;
     if (games != null) games.suspend();
@@ -297,9 +301,12 @@ public class MainActivity extends Activity implements SocialFeed.Host {
       entryGate.dismiss();
       entryGate = null;
     }
-    if (networkCallback != null)
-      ((ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE))
-          .unregisterNetworkCallback(networkCallback);
+    if (networkCallback != null) {
+      try {
+        ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+        if (cm != null) cm.unregisterNetworkCallback(networkCallback);
+      } catch (Exception ignored) {}
+    }
     root = null;
     epoch++;
     main.removeCallbacksAndMessages(null);
@@ -354,26 +361,26 @@ public class MainActivity extends Activity implements SocialFeed.Host {
 
   private void mount(LinearLayout view) {
     view.setBackgroundColor(Ui.BG);
-    view.setOnApplyWindowInsetsListener(
-        (v, insets) -> {
-          android.graphics.Insets sys =
-              insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-          android.graphics.Insets ime = insets.getInsets(WindowInsets.Type.ime());
-          navigationInset = sys.bottom;
-          boolean keyboard = ime.bottom > sys.bottom;
-          v.setPadding(
-              sys.left,
-              sys.top,
-              sys.right,
-              root == view ? (keyboard ? ime.bottom : 0) : Math.max(sys.bottom, ime.bottom));
-          if (root == view && navDock != null) {
-            navDock.setVisibility(keyboard ? View.GONE : View.VISIBLE);
-            navDock.setPadding(u.dp(14), u.dp(4), u.dp(14), navBottomPad(sys.bottom));
-          }
-          return insets;
-        });
-    // Android 6–10 use the original inset accessors.
-    if (Build.VERSION.SDK_INT < 30)
+    if (Build.VERSION.SDK_INT >= 30) {
+      view.setOnApplyWindowInsetsListener(
+          (v, insets) -> {
+            android.graphics.Insets sys =
+                insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            android.graphics.Insets ime = insets.getInsets(WindowInsets.Type.ime());
+            navigationInset = sys.bottom;
+            boolean keyboard = ime.bottom > sys.bottom;
+            v.setPadding(
+                sys.left,
+                sys.top,
+                sys.right,
+                root == view ? (keyboard ? ime.bottom : 0) : Math.max(sys.bottom, ime.bottom));
+            if (root == view && navDock != null) {
+              navDock.setVisibility(keyboard ? View.GONE : View.VISIBLE);
+              navDock.setPadding(u.dp(14), u.dp(4), u.dp(14), navBottomPad(sys.bottom));
+            }
+            return insets;
+          });
+    } else {
       view.setOnApplyWindowInsetsListener(
           (v, insets) -> {
             int systemBottom = insets.getStableInsetBottom();
@@ -391,6 +398,7 @@ public class MainActivity extends Activity implements SocialFeed.Host {
             }
             return insets;
           });
+    }
     configureEdgeToEdge();
     setContentView(view);
     view.requestApplyInsets();
@@ -973,8 +981,20 @@ public class MainActivity extends Activity implements SocialFeed.Host {
     sheet.show();
   }
 
+  private String lastSyncedLabel() {
+    if (lastSyncedAt <= 0) return "Not synced yet";
+    long sec = Math.max(0, (System.currentTimeMillis() - lastSyncedAt) / 1000L);
+    if (sec < 15) return "Synced just now";
+    if (sec < 60) return "Synced " + sec + "s ago";
+    long min = sec / 60;
+    if (min < 60) return "Synced " + min + "m ago";
+    long hr = min / 60;
+    if (hr < 24) return "Synced " + hr + "h ago";
+    return "Synced " + (hr / 24) + "d ago";
+  }
+
   private void connectionMenu() {
-    Ui.Sheet sheet = u.sheet("Our connection", connectionMessage);
+    Ui.Sheet sheet = u.sheet("Our connection", connectionMessage + "\n" + lastSyncedLabel());
     sheet.item(
         "Refresh now",
         "Get the latest photos, quotes, hearts and shared days",
@@ -2164,6 +2184,10 @@ public class MainActivity extends Activity implements SocialFeed.Host {
           UniverseWidgets.updateAll(this);
           if (activeConversationRefresh != null) activeConversationRefresh.run();
           if (homeExtras != null) homeExtras.update();
+          if (api.connected() && api.signedIn() && result.optString("error", "").isEmpty()) {
+            lastSyncedAt = System.currentTimeMillis();
+            prefs().edit().putLong("last-synced-at", lastSyncedAt).apply();
+          }
           updateConnection(result.optString("error", ""));
           String after = visibleData();
           if (root != null && activeDialog == null && screen != 4 && !before.equals(after))
@@ -2242,7 +2266,8 @@ public class MainActivity extends Activity implements SocialFeed.Host {
       new AlertDialog.Builder(this)
           .setTitle("Saved on your phone")
           .setMessage(
-              "Content and downloaded photos stay available offline. The app checks for updates"
+              lastSyncedLabel()
+                  + "\n\nContent and downloaded photos stay available offline. The app checks for updates"
                   + " every minute while open and when the connection returns. New translations and"
                   + " catalog searches need internet.")
           .setPositiveButton("Done", null)
@@ -2284,10 +2309,13 @@ public class MainActivity extends Activity implements SocialFeed.Host {
                               + "\n\nWebsite version:\n"
                               + describeServer(row))
                       .setNegativeButton("Close", null);
-              if (!row.optString("status").equals("pending")) {
+              if (row.optString("status").equals("conflict")) {
                 review.setNeutralButton("Keep website version", (d, w) -> outboxAction(row, false));
                 review.setPositiveButton("Apply my change", (d, w) -> outboxAction(row, true));
-              } else review.setPositiveButton("Sync now", (d, w) -> refresh(true));
+              } else if (!row.optString("status").equals("pending")) {
+                review.setNeutralButton("Discard", (d, w) -> outboxAction(row, false));
+                review.setPositiveButton("Retry now", (d, w) -> outboxRetry(row));
+              } else review.setPositiveButton("Sync now", (d, w) -> { api.retryNow(); refresh(true); });
               review.show();
             })
         .setNegativeButton("Close", null)
@@ -2367,6 +2395,21 @@ public class MainActivity extends Activity implements SocialFeed.Host {
                 : "");
     }
     return "No item in this place on the website.";
+  }
+
+  private void outboxRetry(JSONObject row) {
+    request(
+        () -> {
+          api.store.retryEntry(row.optString("id"));
+          api.retryNow();
+          return new JSONObject();
+        },
+        data -> {
+          restoreSaved();
+          render(true);
+          refresh(true);
+        },
+        this::failure);
   }
 
   private void outboxAction(JSONObject row, boolean apply) {
@@ -2980,8 +3023,15 @@ public class MainActivity extends Activity implements SocialFeed.Host {
           images.load(photoSource(item), image);
           Motion.enter(image, 1);
           caption.setText(item.optString("caption"));
-          count.setText((index[0] + 1) + " / " + photos.length() + "  ·  Pinch to zoom");
+          count.setText((index[0] + 1) + " / " + photos.length() + (photos.length() > 1 ? "  ·  Swipe · pinch to zoom" : "  ·  Pinch to zoom"));
         };
+    image.setOnSwipe(
+        delta -> {
+          if (photos.length() > 1) {
+            index[0] = Compat.wrap(index[0] + delta, photos.length());
+            update.run();
+          }
+        });
     LinearLayout controls = u.row();
     Button prev =
         u.button(

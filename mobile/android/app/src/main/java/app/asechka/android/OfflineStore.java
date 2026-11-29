@@ -610,6 +610,24 @@ final class OfflineStore {
     }
   }
 
+  void retryEntry(String id) throws Exception {
+    if (id == null || id.isEmpty()) return;
+    synchronized (LOCK) {
+      JSONArray items = queue();
+      boolean changed = false;
+      for (int i = 0; i < items.length(); i++) {
+        JSONObject row = items.getJSONObject(i);
+        if (id.equals(row.optString("id"))) {
+          row.put("status", "pending");
+          row.remove("error");
+          row.remove("code");
+          changed = true;
+        }
+      }
+      if (changed) queue(items);
+    }
+  }
+
   void resolve(JSONObject entry) throws Exception {
     synchronized (LOCK) {
       JSONArray items = queue();

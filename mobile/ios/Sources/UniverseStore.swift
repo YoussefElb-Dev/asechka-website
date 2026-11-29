@@ -50,9 +50,29 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     private var refreshingHearts=false
     private var streakCacheKey=""
     private var streakCache:SharedHeartStreak?
+    @Published var lastSyncedAt:Date? = {
+        let t=UserDefaults.standard.double(forKey:"last-synced-at")
+        return t>0 ? Date(timeIntervalSince1970:t) : nil
+    }()
+    @Published var availableUpdateVersion:String?
+    @Published var availableUpdateNotes:String?
+    private var lastTogetherBytes:Data?
+    private var lastUpdateCheck=Date.distantPast
     private var lastPartnerHeartSeen=""
     private var lastNoteSeen=""
     private var lastPromptSeen=""
+    var lastSyncedLabel:String {
+        guard let date=lastSyncedAt else{return "Not synced yet"}
+        if Date().timeIntervalSince(date) < 15 { return "Synced just now" }
+        let formatter=RelativeDateTimeFormatter(); formatter.unitsStyle = .short
+        return "Synced " + formatter.localizedString(for: date, relativeTo: Date())
+    }
+    private func loadNotificationMarkers() {
+        guard !actor.isEmpty else { lastPartnerHeartSeen=""; lastNoteSeen=""; lastPromptSeen=""; return }
+        lastPartnerHeartSeen=UserDefaults.standard.string(forKey:"notif-last-heart-"+actor) ?? ""
+        lastNoteSeen=UserDefaults.standard.string(forKey:"notif-last-note-"+actor) ?? ""
+        lastPromptSeen=UserDefaults.standard.string(forKey:"notif-last-prompt-"+actor) ?? ""
+    }
     func sharedHeartStreak(at date:Date=Date())->SharedHeartStreak {
         let today=online && !serverHeartDay.isEmpty && abs(date.timeIntervalSince(serverHeartAsOf ?? .distantPast))<90 ? serverHeartDay:HeartLedger.day(date)
         let activeDays=heartDays.keys.filter{(heartDays[$0]?["me"] ?? 0)>0 || (heartDays[$0]?["asechka"] ?? 0)>0}.sorted().joined(separator:",")
@@ -77,6 +97,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         UNUserNotificationCenter.current().add(req)
     }
     private func checkForPartnerNotifications() {
+        guard !actor.isEmpty else{return}
         let otherKey=actor=="asnat" ? "me":"asechka"
         let otherActor=actor=="asnat" ? "youssef":"asnat"
         if let latest=hearts[otherKey],!latest.isEmpty {
@@ -85,34 +106,55 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
                 let body=vibe != nil ? "\(partner) sent a heart: \(vibe!.symbol) \(vibe!.label)":"\(partner) is thinking of you ♡"
                 notifyLocal(id:"heart-"+latest,title:"A little heart ♡",body:body)
             }
-            lastPartnerHeartSeen=latest
+            if latest != lastPartnerHeartSeen {
+                lastPartnerHeartSeen=latest
+                UserDefaults.standard.set(latest,forKey:"notif-last-heart-"+actor)
+            }
         }
         if let newest=littleMessages.last(where:{$0.from==otherActor}) {
             if !lastNoteSeen.isEmpty && newest.id != lastNoteSeen {
                 notifyLocal(id:"note-"+newest.id,title:"New Love Jar note ♡",body:"From \(partner): \(newest.preview)")
             }
-            lastNoteSeen=newest.id
+            if newest.id != lastNoteSeen {
+                lastNoteSeen=newest.id
+                UserDefaults.standard.set(newest.id,forKey:"notif-last-note-"+actor)
+            }
         }
         if let prompt=dailyPrompt,let ans=prompt.answers[otherActor],ans.answered {
             let stamp=prompt.day+":"+(ans.answeredAt ?? "1")
             if !lastPromptSeen.isEmpty && stamp != lastPromptSeen {
                 notifyLocal(id:"prompt-"+stamp,title:"Today’s question",body:"\(partner) answered today’s question. Open Asechka to see ♡")
             }
-            lastPromptSeen=stamp
+            if stamp != lastPromptSeen {
+                lastPromptSeen=stamp
+                UserDefaults.standard.set(stamp,forKey:"notif-last-prompt-"+actor)
+            }
         }
     }
-    private func saveTogether(_ data:Data)throws {
+    @discardableResult private func saveTogether(_ data:Data)throws -> Bool {
+        if let last=lastTogetherBytes, last==data { return false }
+        let saved=vault.read("snapshot:/api/together")
+        if let saved, saved==data { lastTogetherBytes=data; return false }
         let incoming=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] ?? [:]
-        if let saved=vault.read("snapshot:/api/together"), let current=(try? JSONSerialization.jsonObject(with:saved)) as? [String:Any],
-           ((current["updatedAt"] as? String ?? "") > (incoming["updatedAt"] as? String ?? "")) {return}
+        if let saved, let current=(try? JSONSerialization.jsonObject(with:saved)) as? [String:Any],
+           ((current["updatedAt"] as? String ?? "") > (incoming["updatedAt"] as? String ?? "")) {return false}
         try vault.write("snapshot:/api/together",data)
+        lastTogetherBytes=data
+        return true
     }
     func refreshSharedHearts()async {
         guard unlocked,!locked,online,!cookie.isEmpty,!refreshingHearts else{return}
         refreshingHearts=true;defer{refreshingHearts=false}
+        let pendingBefore=pending.count
         await sync()
         let path=actor.isEmpty ? "/api/together":"/api/together?actor="+actor
-        do {let data=try await request(path);guard !locked else{return};try saveTogether(data);restore();checkForPartnerNotifications();status()}catch{}
+        do {
+            let data=try await request(path);guard !locked else{return}
+            let changed=try saveTogether(data)
+            if changed || pending.count != pendingBefore {
+                restore();checkForPartnerNotifications();status()
+            }
+        }catch{}
     }
     private var heartReceipts:Set<String>=[]
     private var inFlightChange:String?
@@ -217,7 +259,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         try? vault.save("outbox",pending)
         sealedHearts.formUnion(vault.value("heart-sealed",as:[String].self) ?? [])
         idMap=vault.value("id-map",as:[String:String].self) ?? [:]
-        restore();loadBookmarks()
+        loadNotificationMarkers();restore();loadBookmarks()
         monitor.pathUpdateHandler={ [weak self] path in
             Task { @MainActor in
                 guard let self else{return};self.online=path.status == .satisfied
@@ -225,7 +267,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
             }
         };monitor.start(queue:DispatchQueue(label:"app.asechka.connection"))
     }
-    func choose(_ value:String){actor=value;UserDefaults.standard.set(value,forKey:"person");loadBookmarks();restore()}
+    func choose(_ value:String){actor=value;UserDefaults.standard.set(value,forKey:"person");lastTogetherBytes=nil;loadNotificationMarkers();loadBookmarks();restore()}
     func loadBookmarks(){bookmarks=Set(vault.value("bookmarks:"+actor,as:[String].self) ?? [])}
     func bookmark(_ post:Post){if !bookmarks.insert(post.key).inserted{bookmarks.remove(post.key)};do{try vault.save("bookmarks:"+actor,Array(bookmarks))}catch{self.error=error.localizedDescription}}
     func status(){message = !online ? "Offline · showing saved content" : cookie.isEmpty ? "Reconnect with our code to sync" : "Up to date · saved on this phone"
@@ -235,7 +277,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         guard path.hasPrefix("/"),!path.hasPrefix("//"),!path.contains("\\"),let url=URL(string:Self.site+path)else{throw URLError(.badURL)}
         var request=URLRequest(url:url);request.httpMethod=body==nil ? "GET":"POST";request.httpBody=body
         request.setValue("application/json",forHTTPHeaderField:"Accept");request.setValue(Self.site,forHTTPHeaderField:"Origin")
-        request.setValue("no-store",forHTTPHeaderField:"Cache-Control");request.setValue("Asechka-iOS/"+(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.8.0"),forHTTPHeaderField:"User-Agent")
+        request.setValue("no-store",forHTTPHeaderField:"Cache-Control");request.setValue("Asechka-iOS/"+(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.0.0"),forHTTPHeaderField:"User-Agent")
         if !cookie.isEmpty {request.setValue(cookie,forHTTPHeaderField:"Cookie")}
         if body != nil {request.setValue(form ? "application/x-www-form-urlencoded":"application/json",forHTTPHeaderField:"Content-Type")}
         for (endpoint,header) in [("/api/location","X-Asechka-Location"),("/api/camera","X-Asechka-Camera"),("/api/journal","X-Asechka-Journal"),("/api/keepsakes","X-Asechka-Keepsakes"),("/api/memories","X-Asechka-Memories"),("/api/music","X-Asechka-Music"),("/api/together","X-Asechka-Together"),("/api/translation","X-Asechka-Translation"),("/api/games-session","X-Asechka-Games")] {
@@ -399,12 +441,44 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         guard !refreshing,unlocked,!locked,online else{status();return}
         refreshing=true;defer{refreshing=false;status()}
         await sync()
+        var succeeded=false
         let togetherPath=actor.isEmpty ? "/api/together":"/api/together?actor="+actor
         for (key,path) in [("/api/memories","/api/memories"),("/api/music","/api/music"),("/api/together",togetherPath),("/api/daily-memory","/api/daily-memory"),("/api/keepsakes","/api/keepsakes"),("/api/journal","/api/journal"),("/api/camera","/api/camera"),("/api/vault","/api/vault")] {
-            do{let data=try await request(path);guard !locked else{return};if key=="/api/together"{try saveTogether(data)}else{try vault.write("snapshot:"+key,data)}}
+            do{let data=try await request(path);guard !locked else{return};succeeded=true;if key=="/api/together"{try saveTogether(data)}else{try vault.write("snapshot:"+key,data)}}
             catch{if key != "/api/vault",vault.read("snapshot:"+key)==nil {self.error=error.localizedDescription}}
         }
-        guard !locked else{return};restore();checkForPartnerNotifications();await prefetch()
+        guard !locked else{return}
+        if succeeded {
+            let now=Date(); lastSyncedAt=now
+            UserDefaults.standard.set(now.timeIntervalSince1970,forKey:"last-synced-at")
+        }
+        restore();checkForPartnerNotifications();await prefetch()
+        Task { _ = await self.checkForUpdate(manual: false) }
+    }
+    func checkForUpdate(manual:Bool=false)async -> String? {
+        guard unlocked,!locked,online,!cookie.isEmpty else { return manual ? "Connect to check for updates." : nil }
+        if !manual && Date().timeIntervalSince(lastUpdateCheck) < 6 * 3600 { return nil }
+        lastUpdateCheck = Date()
+        do {
+            let data = try await request("/updates/android.json")
+            guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any],
+                  let remoteCode = json["versionCode"] as? Int,
+                  let remoteName = json["versionName"] as? String else {
+                return manual ? "Couldn’t read update details right now." : nil
+            }
+            let localCode = Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0") ?? 0
+            if remoteCode > localCode {
+                availableUpdateVersion = remoteName
+                availableUpdateNotes = json["notes"] as? String
+                return "Asechka \(remoteName) is available."
+            } else {
+                availableUpdateVersion = nil
+                availableUpdateNotes = nil
+                return manual ? "You’re on the latest version." : nil
+            }
+        } catch {
+            return manual ? "Couldn’t check for updates right now." : nil
+        }
     }
     func refreshVaultBadge()async {
         guard unlocked,!locked,online else{return}
@@ -540,6 +614,14 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
             try saveTogether(data);try vault.save("outbox",next);pending=next
             sealedHearts.remove(change.id);try? vault.save("heart-sealed",Array(sealedHearts));restore();status();return true
         }catch{return false}
+    }
+    func retry(_ change:PendingChange) {
+        guard let index=pending.firstIndex(where:{$0.id==change.id}) else{return}
+        var next=pending; next[index].error=nil
+        do {
+            try vault.save("outbox",next); pending=next; retryAfter = .distantPast; restore(); status()
+            Task { await sync(); restore(); status() }
+        } catch { self.error=error.localizedDescription }
     }
     func discard(_ change:PendingChange){do{var next=pending;next.removeAll{$0.id==change.id};try vault.save("outbox",next);pending=next;restore();status()}catch{self.error=error.localizedDescription}}
     private func projectOther(_ change:PendingChange){

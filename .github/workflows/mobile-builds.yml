@@ -133,7 +133,7 @@ jobs:
       - name: Publish verified release to the in-app update feed
         if: ${{ steps.signing.outputs.variant == 'release' && github.ref == 'refs/heads/main' }}
         env:
-          ANDROID_RELEASE_NOTES: 'A new Asechka release is ready. Install it here to receive the latest improvements.'
+          ANDROID_RELEASE_NOTES: 'Asechka 3.0.0: smoother sync and battery life, reliable notifications, swipeable photo and film viewers, Time Vault offline handling, Settings retry and sync status, and Android 6–16 stability fixes.'
         run: |
           node mobile/tools/publish-android-update.mjs output/Asechka-Android.apk
           git config user.name 'github-actions[bot]'

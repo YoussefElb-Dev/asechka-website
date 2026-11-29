@@ -52,8 +52,9 @@ public final class DisposableCameraActivity extends Activity {
   private String person(String actor) { return actor.equals("asnat") ? "Asnat" : "Youssef"; }
   private static String shortDate(String value) { return value != null && value.length() >= 10 ? value.substring(0, 10) : (value == null ? "" : value); }
   private static String reactionText(JSONObject reactions, String key) { if (reactions == null) return "—"; String v = reactions.optString(key, ""); return v.isEmpty() ? "—" : v; }
+  private void safeDismissCamera() { Dialog d = cameraDialog; if (d != null) { try { if (d.isShowing()) d.dismiss(); } catch (Exception ignored) {} } }
   private void render() {
-    if (isFinishing() || root != null && cameraDialog != null && cameraDialog.isShowing()) return;
+    if (isFinishing() || isDestroyed() || root != null && cameraDialog != null && cameraDialog.isShowing()) return;
     root=u.column(); root.setBackgroundColor(Ui.BG);
     u.applyWindowInsets(root, 20, 14, 20, 28);
     LinearLayout bar=u.row(8);
@@ -151,7 +152,21 @@ public final class DisposableCameraActivity extends Activity {
     JSONArray all=shots(roll);int total=all.length();if(total==0)return;int currentIndex=Math.max(0,Math.min(index,total-1));
     JSONObject shot=all.optJSONObject(currentIndex);if(shot==null)return;
     Ui.Sheet sheet=u.sheet(roll.optString("title"),"FRAME "+(currentIndex+1)+" / "+total);
-    ImageView photo=new ImageView(this);photo.setAdjustViewBounds(true);photo.setScaleType(ImageView.ScaleType.FIT_CENTER);photo.setMinimumHeight(u.dp(220));u.add(sheet.items,photo,0);images.load("/api/camera?photo="+shot.optString("id"),photo);
+    ImageView photo=new ImageView(this);photo.setAdjustViewBounds(true);photo.setScaleType(ImageView.ScaleType.FIT_CENTER);photo.setMinimumHeight(u.dp(220));
+    GestureDetector swipe=new GestureDetector(this,new GestureDetector.SimpleOnGestureListener(){
+      @Override public boolean onDown(MotionEvent e){return true;}
+      @Override public boolean onFling(MotionEvent e1,MotionEvent e2,float vx,float vy){
+        if(e1==null||e2==null)return false;
+        float dx=e2.getX()-e1.getX(),dy=e2.getY()-e1.getY();
+        if(Math.abs(dx)>Math.abs(dy)*1.3f&&Math.abs(dx)>u.dp(42)){
+          if(dx<0&&currentIndex<total-1){sheet.dismiss();album(roll,currentIndex+1);return true;}
+          if(dx>0&&currentIndex>0){sheet.dismiss();album(roll,currentIndex-1);return true;}
+        }
+        return false;
+      }
+    });
+    photo.setClickable(true);photo.setOnTouchListener((v,ev)->swipe.onTouchEvent(ev));
+    u.add(sheet.items,photo,0);images.load("/api/camera?photo="+shot.optString("id"),photo);
     u.add(sheet.items,u.text("From "+person(shot.optString("actor"))+" · "+shortDate(shot.optString("createdAt")),12,Ui.MUTED),10);
     if(!shot.optString("caption").isEmpty())u.add(sheet.items,u.text(shot.optString("caption"),18,Ui.INK),12);
     JSONObject reactions=shot.optJSONObject("reactions");TextView summary=u.text("Asnat "+reactionText(reactions,"asnat")+" · Youssef "+reactionText(reactions,"youssef"),13,Ui.PURPLE);
@@ -191,10 +206,10 @@ public final class DisposableCameraActivity extends Activity {
   private void startCamera(){try{
     camera=Camera.open(cameraId);Camera.CameraInfo info=new Camera.CameraInfo();Camera.getCameraInfo(cameraId,info);int degrees=getWindowManager().getDefaultDisplay().getRotation()*90;int rotation=info.facing==Camera.CameraInfo.CAMERA_FACING_FRONT ? (360-(info.orientation+degrees)%360)%360 : (info.orientation-degrees+360)%360;camera.setDisplayOrientation(rotation);imageRotation=info.facing==Camera.CameraInfo.CAMERA_FACING_FRONT ? (info.orientation-degrees+360)%360 : (info.orientation+degrees)%360;
     Camera.Parameters params=camera.getParameters();List<Camera.Size> sizes=params.getSupportedPictureSizes();Camera.Size best=null;for(Camera.Size size:sizes)if(size.width<=2000&&(best==null||size.width>best.width))best=size;if(best!=null)params.setPictureSize(best.width,best.height);if(params.getSupportedFocusModes().contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE))params.setFocusMode(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE);params.setJpegQuality(88);params.setRotation(0);camera.setParameters(params);camera.setPreviewDisplay(preview.getHolder());camera.startPreview();shutter.setEnabled(true);
-  }catch(Exception e){releaseCamera();notice="Couldn’t open the camera. Check camera permission and try again.";if(cameraDialog!=null)cameraDialog.dismiss();render();}}
+  }catch(Exception e){releaseCamera();notice="Couldn’t open the camera. Check camera permission and try again.";safeDismissCamera();render();}}
   private void releaseCamera(){if(camera!=null){try{camera.stopPreview();}catch(Exception ignored){}camera.release();camera=null;}}
   private void take(){if(camera==null||busy||pending!=null)return;JSONObject roll=current();if(roll==null)return;String note=caption.getText().toString(),rollId=roll.optString("id"),who=actor(),operation=UUID.randomUUID().toString();int rotate=imageRotation;shutter.setEnabled(false);busy=true;
-    try{camera.takePicture(null,null,(bytes,source)->{if(cameraDialog!=null)cameraDialog.dismiss();notice="Sealing our moment…";render();work.execute(()->{try{String photo=prepare(bytes,rotate);JSONObject body=new JSONObject().put("action","capture").put("rollId",rollId).put("actor",who).put("operationId",operation).put("caption",note).put("photo",photo);api.store.write("film-pending",body);main.post(()->{pending=body;busy=false;submit(body,true);});}catch(Exception e){main.post(()->{busy=false;failure(e);});}});});}catch(Exception e){busy=false;shutter.setEnabled(true);failure(e);}
+    try{camera.takePicture(null,null,(bytes,source)->{safeDismissCamera();notice="Sealing our moment…";render();work.execute(()->{try{String photo=prepare(bytes,rotate);JSONObject body=new JSONObject().put("action","capture").put("rollId",rollId).put("actor",who).put("operationId",operation).put("caption",note).put("photo",photo);api.store.write("film-pending",body);main.post(()->{pending=body;busy=false;if(!isFinishing()&&!isDestroyed())submit(body,true);});}catch(Exception e){main.post(()->{busy=false;if(!isFinishing()&&!isDestroyed())failure(e);});}});});}catch(Exception e){busy=false;shutter.setEnabled(true);failure(e);}
   }
   private String prepare(byte[] bytes,int rotation)throws Exception{
     BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(bytes,0,bytes.length,bounds);bounds.inSampleSize=1;while(Math.max(bounds.outWidth,bounds.outHeight)/bounds.inSampleSize>1800)bounds.inSampleSize*=2;bounds.inJustDecodeBounds=false;Bitmap decoded=BitmapFactory.decodeByteArray(bytes,0,bytes.length,bounds);if(decoded==null)throw new Exception("This frame couldn’t be read.");Matrix matrix=new Matrix();matrix.postRotate(rotation);Bitmap bitmap=Bitmap.createBitmap(decoded,0,0,decoded.getWidth(),decoded.getHeight(),matrix,true);if(bitmap!=decoded)decoded.recycle();
@@ -202,7 +217,7 @@ public final class DisposableCameraActivity extends Activity {
   }
   @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(request==244){if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)openCamera();else{notice="Allow camera access in Android Settings to keep a moment.";render();}}}
   @Override protected void onResume(){super.onResume();visible=true;main.removeCallbacks(poll);poll.run();}
-  @Override protected void onPause(){visible=false;main.removeCallbacks(poll);if(cameraDialog!=null)cameraDialog.dismiss();releaseCamera();super.onPause();}
+  @Override protected void onPause(){visible=false;main.removeCallbacks(poll);safeDismissCamera();releaseCamera();super.onPause();}
   @Override protected void onStop(){super.onStop();if(new BiometricDoor(this,api.store).enabled()){getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);finish();}}
   @Override protected void onDestroy(){main.removeCallbacks(poll);images.close();work.shutdown();super.onDestroy();}
 }

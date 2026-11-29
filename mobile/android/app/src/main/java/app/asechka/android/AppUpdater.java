@@ -102,19 +102,18 @@ final class AppUpdater {
   }
   void offer() {
     JSONObject info = release;
-    dialog = new AlertDialog.Builder(activity).setTitle("Asechka " + info.optString("versionName") + " is ready")
+    safeShow(new AlertDialog.Builder(activity).setTitle("Asechka " + info.optString("versionName") + " is ready")
         .setMessage(info.optString("notes") + "\n\nDownload the update here, then confirm installation with Android. Your saved content stays on this phone.")
-        .setNegativeButton("Later", null).setPositiveButton("Update now", (d,w) -> download(info)).show();
+        .setNegativeButton("Later", null).setPositiveButton("Update now", (d,w) -> download(info)));
   }
   void download(JSONObject info) {
-    if (busy || closed) return;
+    if (busy || closed || !visible()) return;
     busy = true; cancel = false;
     ProgressBar progress = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
     progress.setMax(100);
     LinearLayout panel = new LinearLayout(activity); panel.setPadding(40,30,40,30); panel.addView(progress, new LinearLayout.LayoutParams(-1,-2));
-    dialog = new AlertDialog.Builder(activity).setTitle("Downloading update…").setView(panel)
-        .setNegativeButton("Cancel", (d,w) -> cancel = true).setOnCancelListener(d -> cancel = true).show();
-    AlertDialog downloading = dialog;
+    AlertDialog downloading = safeShow(new AlertDialog.Builder(activity).setTitle("Downloading update…").setView(panel)
+        .setNegativeButton("Cancel", (d,w) -> cancel = true).setOnCancelListener(d -> cancel = true));
     worker.execute(() -> {
       File part = new File(activity.getCacheDir(), "app-update.part");
       try {
@@ -136,10 +135,10 @@ final class AppUpdater {
         if (apk().exists() && !apk().delete()) throw new IOException("Couldn’t replace the previous download.");
         if (!part.renameTo(apk())) throw new IOException("Couldn’t save update.");
         activity.getSharedPreferences("app-updates",0).edit().putString("download",info.toString()).apply();
-        main.post(() -> { busy = false; downloading.dismiss(); if (visible()) install(); });
+        main.post(() -> { busy = false; safeDismiss(downloading); if (visible()) install(); });
       } catch (Exception e) {
         part.delete();
-        main.post(() -> { busy = false; downloading.dismiss(); if (!cancel && visible()) retry("The update couldn’t be downloaded or verified. Your installed app is unchanged.", () -> download(info)); });
+        main.post(() -> { busy = false; safeDismiss(downloading); if (!cancel && visible()) retry("The update couldn’t be downloaded or verified. Your installed app is unchanged.", () -> download(info)); });
       }
     });
   }
@@ -162,13 +161,13 @@ final class AppUpdater {
     if (busy || closed) return;
     if (!apk().isFile()) { check(true); return; }
     if (Build.VERSION.SDK_INT >= 26 && !activity.getPackageManager().canRequestPackageInstalls()) {
-      dialog = new AlertDialog.Builder(activity).setTitle("Allow app updates")
+      safeShow(new AlertDialog.Builder(activity).setTitle("Allow app updates")
           .setMessage("On the next screen, allow Asechka to install updates. Then return here to continue.")
           .setNegativeButton("Later",null).setPositiveButton("Open settings", (d,w) -> {
             waitingPermission = true;
             try { activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:"+activity.getPackageName()))); }
             catch (Exception e) { waitingPermission = false; message("Open phone settings", "Find Asechka in Install unknown apps, allow updates, then try again here."); }
-          }).show();
+          }));
       return;
     }
     busy = true;
@@ -196,7 +195,13 @@ final class AppUpdater {
   }
   void pause() { foreground = false; }
   boolean visible() { return foreground && !closed && !activity.isFinishing() && !activity.isDestroyed(); }
-  void retry(String text, Runnable action) { dialog = new AlertDialog.Builder(activity).setTitle("App updates").setMessage(text).setNegativeButton("Later",null).setPositiveButton("Retry",(d,w)->action.run()).show(); }
-  void message(String title, String text) { if (!closed) dialog = new AlertDialog.Builder(activity).setTitle(title).setMessage(text).setPositiveButton("OK",null).show(); }
-  void close() { closed = true; cancel = true; worker.shutdownNow(); main.removeCallbacksAndMessages(null); if (dialog != null) dialog.dismiss(); }
+  private void safeDismiss(Dialog d) { if (d != null) { try { if (d.isShowing()) d.dismiss(); } catch (Exception ignored) {} } }
+  private AlertDialog safeShow(AlertDialog.Builder builder) {
+    if (!visible()) return null;
+    safeDismiss(dialog);
+    try { dialog = builder.show(); return dialog; } catch (Exception ignored) { return null; }
+  }
+  void retry(String text, Runnable action) { safeShow(new AlertDialog.Builder(activity).setTitle("App updates").setMessage(text).setNegativeButton("Later",null).setPositiveButton("Retry",(d,w)->action.run())); }
+  void message(String title, String text) { safeShow(new AlertDialog.Builder(activity).setTitle(title).setMessage(text).setPositiveButton("OK",null)); }
+  void close() { closed = true; cancel = true; worker.shutdownNow(); main.removeCallbacksAndMessages(null); safeDismiss(dialog); dialog = null; }
 }

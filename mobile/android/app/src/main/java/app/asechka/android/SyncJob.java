@@ -122,7 +122,7 @@ public final class SyncJob extends JobService {
       Intent open = new Intent(context, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
       PendingIntent pi = PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0));
       Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(context, CHANNEL) : new Notification.Builder(context);
-      b.setSmallIcon(R.mipmap.ic_launcher).setContentTitle(title).setContentText(body).setAutoCancel(true).setContentIntent(pi);
+      b.setSmallIcon(R.drawable.ic_sparkle).setColor(Ui.PURPLE).setContentTitle(title).setContentText(body).setAutoCancel(true).setContentIntent(pi);
       nm.notify(id, b.build());
     } catch (Exception ignored) {}
   }

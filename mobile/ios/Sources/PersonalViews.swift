@@ -8,6 +8,8 @@ struct SettingsView:View {
     @AppStorage("motion-paused") private var paused=false
     @State private var reconnect=false
     @State private var code=""
+    @State private var updateStatus:String?
+    @State private var checkingUpdate=false
     var body:some View {
         NavigationStack{List{
             Section{HStack(spacing:14){Avatar(actor:universe.actor,size:50);VStack(alignment:.leading){Text(universe.name).font(.headline);Text("Our little universe").foregroundColor(Palette.muted)}}}
@@ -19,16 +21,31 @@ struct SettingsView:View {
             if BiometricAccess.available || universe.biometricEnabled{Section("Our little door"){Toggle("Unlock with \(BiometricAccess.name)",isOn:Binding(get:{universe.biometricEnabled},set:{enabled in Task{await universe.setBiometrics(enabled)}}));Text("Optional. When enabled, use biometrics or your phone passcode after leaving the app.").font(.caption).foregroundColor(Palette.muted)}}
             Section("Our birthdays"){Label("Asnat · August 5",systemImage:"gift");Label("Youssef · January 25",systemImage:"gift")}
             Section("Saved changes"){
+                Text(universe.lastSyncedLabel).font(.caption).foregroundColor(Palette.muted)
                 if universe.pending.isEmpty{Text("Everything is saved on this phone.").foregroundColor(Palette.muted)}
                 ForEach(universe.pending){change in VStack(alignment:.leading,spacing:8){Text(change.error ?? "Waiting for a connection").font(.subheadline);Text(String(change.createdAt.prefix(10))).font(.caption).foregroundColor(Palette.muted)
-                    if change.error != nil{Text("Your change is kept here. Copy it before discarding if you want to revise it.").font(.caption).foregroundColor(Palette.muted)
+                    if change.error != nil{Text("Your change is kept here. Retry it now, or copy it before discarding.").font(.caption).foregroundColor(Palette.muted)
                         if let json=(try? JSONSerialization.jsonObject(with:change.body)) as? [String:Any] {Text((json["text"] as? String) ?? (json["caption"] as? String) ?? (json["title"] as? String) ?? (json["note"] as? String) ?? "").textSelection(.enabled)}
+                        Button("Retry now"){Touch.tap();universe.retry(change)}.foregroundColor(Palette.purple)
                         Button("Discard this queued change",role:.destructive){universe.discard(change)}
                     }
                 }}
             }
-            Section{Button("Refresh our universe"){Task{await universe.forceRefresh()}};Button("Reconnect with our code"){reconnect=true};Button("Switch profile"){universe.choose("");dismiss()};Button("Lock our little door",role:.destructive){universe.lock();dismiss()}}
-            Section{Text("Photos and content save for offline use. New content checks every minute while the app is open and when the connection returns. New translations and music searches need internet.").font(.caption).foregroundColor(Palette.muted);Text("Asechka \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.9.1") · made for us ♡").font(.caption)}
+            Section{
+                if let ver=universe.availableUpdateVersion {
+                    VStack(alignment:.leading,spacing:4){
+                        Label("Asechka \(ver) is available",systemImage:"sparkles").foregroundColor(Palette.purple)
+                        if let notes=universe.availableUpdateNotes,!notes.isEmpty { Text(notes).font(.caption).foregroundColor(Palette.muted) }
+                    }
+                }
+                Button(checkingUpdate ? "Checking for updates…" : "Check for updates"){
+                    checkingUpdate=true; updateStatus=nil
+                    Task { updateStatus = await universe.checkForUpdate(manual: true); checkingUpdate=false }
+                }.disabled(checkingUpdate)
+                if let status=updateStatus { Text(status).font(.caption).foregroundColor(Palette.purple) }
+                Button("Refresh our universe"){Task{await universe.forceRefresh()}};Button("Reconnect with our code"){reconnect=true};Button("Switch profile"){universe.choose("");dismiss()};Button("Lock our little door",role:.destructive){universe.lock();dismiss()}
+            }
+            Section{Text("Photos and content save for offline use. New content checks every minute while the app is open and when the connection returns. New translations and music searches need internet.").font(.caption).foregroundColor(Palette.muted);Text("Asechka \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.0.0") · made for us ♡").font(.caption)}
         }.navigationTitle("Our little settings").toolbar{ToolbarItem(placement:.confirmationAction){Button("Done"){dismiss()}}}
             .alert("Reconnect",isPresented:$reconnect){SecureField("Our code",text:$code);Button("Open"){Task{await universe.login(code);code=""}};Button("Cancel",role:.cancel){code=""}}
         }
@@ -138,11 +155,15 @@ struct WordsView:View {
 }
 struct TranslationCard:View {
     let translation:Translation
+    @State private var copied=false
     var body:some View{VStack(alignment:.leading,spacing:12){Text(WordsView.languages.first{$0.0==translation.language}?.1 ?? translation.language).font(.headline).foregroundColor(Palette.purple)
         Text(translation.text).font(.system(size:21)).textSelection(.enabled).frame(maxWidth:.infinity,alignment:["he","ar-EG"].contains(translation.language) ? .trailing:.leading).environment(\.layoutDirection,["he","ar-EG"].contains(translation.language) ? .rightToLeft:.leftToRight)
         if !translation.pronunciation.isEmpty{Text(translation.pronunciation).font(.subheadline)}
         Text(translation.backTranslation).font(.subheadline).foregroundColor(Palette.muted)
         if !translation.note.isEmpty{Text(translation.note).font(.caption).foregroundColor(Palette.muted)}
-        Button("Copy translation ↗"){UIPasteboard.general.string=translation.text;Touch.tap(true)}
+        Button(copied ? "Copied ✓" : "Copy translation ↗"){
+            UIPasteboard.general.string=translation.text; Touch.tap(true); copied=true
+            Task { try? await Task.sleep(nanoseconds: 1_800_000_000); copied=false }
+        }
     }.card()}
 }

@@ -28,6 +28,7 @@ struct FilmView: View {
     @State private var pending: Data?
     @State private var createID = UUID().uuidString.lowercased()
     @State private var discard = false
+    @State private var confirmEarlyDevelop = false
     private var current: FilmRoll? { rolls.first { $0.developedAt == nil } }
     private var activeCap: Int { current?.rollCapacity ?? 8 }
     var body: some View {
@@ -69,6 +70,16 @@ struct FilmView: View {
             Button("OK", role: .cancel) { cameraNotice = nil }
         } message: { Text(cameraNotice ?? "") }
         .confirmationDialog("Discard this unsent shot? A saved server copy, if any, stays on the roll.", isPresented: $discard, titleVisibility: .visible) { Button("Discard local copy", role: .destructive) { universe.vault.remove("film-pending"); pending = nil; Task { await refresh() } }; Button("Keep it", role: .cancel) {} }
+        .confirmationDialog("Develop this roll early?", isPresented: $confirmEarlyDevelop, titleVisibility: .visible) {
+            Button("Develop now ✦") {
+                if let roll = current {
+                    Task { await mutate(["action":"develop", "rollId":roll.id, "actor":universe.actor, "early":true, "operationId":UUID().uuidString.lowercased()]) }
+                }
+            }
+            Button("Keep shooting", role: .cancel) {}
+        } message: {
+            Text("Reveal all \(current?.shots.count ?? 0) kept moments right now and open a fresh 8-shot roll?")
+        }
         .task {
             pending = universe.vault.read("film-pending")
             await refresh()
@@ -106,7 +117,7 @@ struct FilmView: View {
                     Button(action: openCamera) { Label("Take a secret photo", systemImage: "camera.fill").frame(maxWidth: .infinity).primary() }.disabled(busy || !writable || pending != nil).accessibilityIdentifier("film.camera.take")
                     if roll.shots.count >= 1 {
                         Button(roll.sundayReady == true ? "Sunday drop ready · Develop now ✦" : "Develop early (\(roll.shots.count) \(roll.shots.count == 1 ? "shot" : "shots")) ✦") {
-                            Task { await mutate(["action":"develop", "rollId":roll.id, "actor":universe.actor, "early":true, "operationId":UUID().uuidString.lowercased()]) }
+                            confirmEarlyDevelop = true
                         }.font(.subheadline.weight(.semibold)).foregroundColor(Palette.purple).disabled(busy || !writable)
                     }
                 }
@@ -191,7 +202,12 @@ struct FilmAlbumView: View {
             } else {
                 Text("No moments found on this roll yet.").foregroundColor(Palette.muted)
             }
-        }.padding(22) }.background(Palette.background).navigationTitle(roll.title).navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } } }
+        }.padding(22) }.simultaneousGesture(DragGesture(minimumDistance: 36).onEnded { value in
+            let dx = value.translation.width, dy = value.translation.height
+            guard abs(dx) > abs(dy) * 1.4 && abs(dx) > 48 else { return }
+            if dx < 0 && safeIndex < roll.shots.count - 1 { index = safeIndex + 1; Touch.tap() }
+            else if dx > 0 && safeIndex > 0 { index = safeIndex - 1; Touch.tap() }
+        }).background(Palette.background).navigationTitle(roll.title).navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } } }
         .task(id: shot?.id ?? "") {
             guard let shot else { return }
             image = nil; rawBytes = nil; reactions = savedReactions[shot.id] ?? shot.reactions ?? [:]; message = ""
@@ -283,8 +299,18 @@ final class FilmCaptureController: UIViewController, AVCapturePhotoCaptureDelega
     }
     @objc func switchCamera() { shutter.isEnabled = false; facing = facing == .back ? .front : .back; queue.async { [weak self] in self?.configure() } }
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
-        guard error == nil, let bytes = photo.fileDataRepresentation() else { status.text = "Couldn’t capture this frame. Try again."; shutter.isEnabled = true; flip.isEnabled = true; return }
-        captured(bytes, captionAtCapture)
+        let bytes = error == nil ? photo.fileDataRepresentation() : nil
+        let note = captionAtCapture
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            guard let bytes else {
+                self.status.text = "Couldn’t capture this frame. Try again."
+                self.shutter.isEnabled = true
+                self.flip.isEnabled = true
+                return
+            }
+            self.captured(bytes, note)
+        }
     }
     override func viewDidDisappear(_ animated: Bool) { super.viewDidDisappear(animated); queue.async { [weak self] in self?.captureSession.stopRunning() } }
 }
