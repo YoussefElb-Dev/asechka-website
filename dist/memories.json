@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-11-28T19:03:16.779Z",
+  "updatedAt": "2026-11-29T15:13:10.213Z",
   "quotes": [
     {
       "id": "3745774f-430b-4e5b-aaf5-6c51d122c325",
@@ -1096,7 +1096,7 @@
       "text": "I would look at you the way flowers turn toward the sun, even knowing its light could leave them blind. I would find you in every sunrise, in every golden horizon, and in every ray of warmth that touches the earth. And if loving you meant standing beneath a light too beautiful to bear, I would still choose to look, because even the sun itself could never shine as beautifully as you do to me.",
       "social": {
         "likes": {
-          "youssef": true,
+          "youssef": false,
           "asnat": true
         },
         "reactions": {},
@@ -1109,6 +1109,10 @@
           {
             "id": "05486bfc-6380-489a-a936-89677eb4d0ac",
             "hash": "d483b8f2bf474fee3575049434d92705cd68941353573956727c8b913d0d2345"
+          },
+          {
+            "id": "29d126a7-023d-4ea4-9648-9a4fab715b5c",
+            "hash": "a67cc34cf4ad985068994981686cc9e8974fcb6c7c801e8d3bda0d582e8681d9"
           }
         ]
       }
