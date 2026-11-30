@@ -1,10 +1,10 @@
 {
   "packageName": "app.asechka.android",
-  "versionCode": 48,
-  "versionName": "3.0.0",
+  "versionCode": 49,
+  "versionName": "3.0.1",
   "minSdk": 23,
   "url": "https://asechka-website.vercel.app/updates/Asechka-Android.apk",
-  "bytes": 12248597,
-  "sha256": "a4d62ade420e9c7506d2e2ffe5c86f9f56fd0c298a2273cde642a7e19568138f",
-  "notes": "Asechka 3.0.0: smoother sync and battery life, reliable notifications, swipeable photo and film viewers, Time Vault offline handling, Settings retry and sync status, and Android 6–16 stability fixes."
+  "bytes": 12248684,
+  "sha256": "7cb67c5f55743a9571b7de221eee0a51cf407abf65f9fd3b0181ea383a026882",
+  "notes": "Asechka 3.0.1: fixes immediate startup crash on Android 11–16 devices and hardens launch stability."
 }
