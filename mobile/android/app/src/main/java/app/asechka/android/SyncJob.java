@@ -23,6 +23,7 @@ public final class SyncJob extends JobService {
 
   static void schedule(Context context) {
     JobScheduler scheduler = (JobScheduler) context.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+    if (scheduler == null) return;
     boolean scheduled = false;
     for (JobInfo job : scheduler.getAllPendingJobs()) if (job.getId() == ID) scheduled = true;
     if (!scheduled)
@@ -35,7 +36,8 @@ public final class SyncJob extends JobService {
   }
 
   static void cancel(Context context) {
-    ((JobScheduler) context.getSystemService(Context.JOB_SCHEDULER_SERVICE)).cancel(ID);
+    JobScheduler scheduler = (JobScheduler) context.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+    if (scheduler != null) scheduler.cancel(ID);
   }
 
   static void notifyPartnerUpdates(Context context, JSONObject together) {

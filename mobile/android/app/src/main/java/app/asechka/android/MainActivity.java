@@ -214,7 +214,6 @@ public class MainActivity extends Activity implements SocialFeed.Host {
       wordDraft = state.getString("words", "");
     }
     readGameInvitation(getIntent());
-    configureEdgeToEdge();
     if (hasProfile()) openStart();
     else showIdentity();
     main.post(clock);
@@ -240,13 +239,21 @@ public class MainActivity extends Activity implements SocialFeed.Host {
           }
         };
     ConnectivityManager connectivity = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
-    if (Build.VERSION.SDK_INT >= 24) connectivity.registerDefaultNetworkCallback(networkCallback);
-    else
-      connectivity.registerNetworkCallback(
-          new android.net.NetworkRequest.Builder()
-              .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-              .build(),
-          networkCallback);
+    if (connectivity != null) {
+      try {
+        if (Build.VERSION.SDK_INT >= 24) connectivity.registerDefaultNetworkCallback(networkCallback);
+        else
+          connectivity.registerNetworkCallback(
+              new android.net.NetworkRequest.Builder()
+                  .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                  .build(),
+              networkCallback);
+      } catch (Exception ignored) {
+        networkCallback = null;
+      }
+    } else {
+      networkCallback = null;
+    }
     if (api.canOpen()) SyncJob.schedule(this);
   }
 
@@ -399,20 +406,22 @@ public class MainActivity extends Activity implements SocialFeed.Host {
             return insets;
           });
     }
-    configureEdgeToEdge();
     setContentView(view);
+    configureEdgeToEdge();
     view.requestApplyInsets();
   }
 
   private void configureEdgeToEdge() {
     android.view.Window w = getWindow();
+    if (w == null) return;
+    View decor = w.getDecorView();
     w.setNavigationBarColor(Build.VERSION.SDK_INT < 26 ? Ui.INK : Color.TRANSPARENT);
     if (Build.VERSION.SDK_INT >= 29) {
       w.setNavigationBarContrastEnforced(false);
     }
     if (Build.VERSION.SDK_INT >= 30) {
       w.setDecorFitsSystemWindows(false);
-      android.view.WindowInsetsController ctrl = w.getInsetsController();
+      android.view.WindowInsetsController ctrl = decor != null ? w.getInsetsController() : null;
       if (ctrl != null) {
         ctrl.setSystemBarsAppearance(
             android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
@@ -420,11 +429,11 @@ public class MainActivity extends Activity implements SocialFeed.Host {
             android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                 | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
       }
-    } else {
+    } else if (decor != null) {
       int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
       if (Build.VERSION.SDK_INT >= 23) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
       if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-      w.getDecorView().setSystemUiVisibility(flags);
+      decor.setSystemUiVisibility(flags);
     }
   }
 
