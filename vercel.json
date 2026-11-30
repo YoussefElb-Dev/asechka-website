@@ -4,6 +4,21 @@
   "buildCommand": "",
   "ignoreCommand": "node scripts/vercel-ignore.mjs",
   "outputDirectory": "dist",
+  "headers": [
+    {
+      "source": "/(gate\\.css|gate\\.js|robots\\.txt|assets/favicon\\.svg)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=86400, s-maxage=86400, stale-while-revalidate=604800"
+        },
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow, noarchive"
+        }
+      ]
+    }
+  ],
   "rewrites": [
     {
       "source": "/api/music-search",
@@ -24,34 +39,54 @@
   ],
   "functions": {
     "api/games-socket.js": {
-      "maxDuration": 300
+      "maxDuration": 120,
+      "supportsCancellation": true
     },
     "api/location.js": {
-      "maxDuration": 30
+      "maxDuration": 15,
+      "supportsCancellation": true
     },
     "api/journal.js": {
       "includeFiles": "{dist/journal.json,private/camera.json,private/vault.json}",
-      "maxDuration": 60
+      "maxDuration": 25,
+      "supportsCancellation": true
     },
     "api/together-photo.js": {
       "includeFiles": "{dist/together.json,dist/memories.json,dist/assets/photos/**}",
-      "maxDuration": 60
+      "maxDuration": 25,
+      "supportsCancellation": true
     },
     "api/together.js": {
       "includeFiles": "{dist/together.json,dist/memories.json,dist/music.json}",
-      "maxDuration": 60
+      "maxDuration": 25,
+      "supportsCancellation": true
     },
     "api/memories.js": {
       "includeFiles": "dist/memories.json",
-      "maxDuration": 60
+      "maxDuration": 25,
+      "supportsCancellation": true
     },
     "api/music.js": {
       "includeFiles": "dist/music.json",
-      "maxDuration": 60
+      "maxDuration": 25,
+      "supportsCancellation": true
     },
     "api/keepsakes.js": {
       "includeFiles": "dist/keepsakes.json",
-      "maxDuration": 60
+      "maxDuration": 25,
+      "supportsCancellation": true
+    },
+    "api/games-session.js": {
+      "maxDuration": 15,
+      "supportsCancellation": true
+    },
+    "api/shakespeare.js": {
+      "maxDuration": 25,
+      "supportsCancellation": true
+    },
+    "api/translation.js": {
+      "maxDuration": 25,
+      "supportsCancellation": true
     }
   }
 }

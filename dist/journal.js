@@ -112,4 +112,4 @@ function edit(original, opener, remove = false) {
 $$('[data-add]').forEach(node => node.addEventListener('click', () => edit(null, node)));
 $('#joke-search')?.addEventListener('input', render);
 $('[data-book-retry]')?.addEventListener('click', refresh);
-refresh(); setInterval(refresh, 60000); window.addEventListener('focus', refresh); document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+refresh(); setInterval(() => { if (!document.hidden) refresh(); }, 180000); window.addEventListener('focus', refresh); document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });

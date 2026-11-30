@@ -26,7 +26,7 @@ export class RedisGamesService extends GamesService {
         if(value.source===this.instance||this.closing)return;
         const task=this.queue.then(async()=>{await this.load();await this.refreshPresence(false);this.announce();});this.queue=task.catch(()=>{});
       });
-      this.refreshTimer=setInterval(()=>{if(this.closing)return;const task=this.queue.then(async()=>{await this.load();await this.refreshPresence(true);this.announce();});this.queue=task.catch(()=>{});},15_000);this.refreshTimer.unref();
+      this.refreshTimer=null;
       return this;
     }catch(error){this.redis.destroy();this.subscriber.destroy();throw error;}
   }
@@ -47,7 +47,14 @@ export class RedisGamesService extends GamesService {
       throw Object.assign(new Error('The room is busy. Synchronize and retry the same action.'),{code:'RETRY'});
     });this.queue=task.catch(()=>{});return task;
   }
-  online(actor,delta){this.localPresence.set(actor,Math.max(0,(this.localPresence.get(actor)||0)+delta));const task=this.queue.then(async()=>{await this.refreshPresence(true);this.announce();});this.queue=task.catch(()=>{});}
+  setActive(active){
+    if(active && !this.closing && !this.refreshTimer){
+      this.refreshTimer=setInterval(()=>{if(this.closing)return;const task=this.queue.then(async()=>{await this.load();await this.refreshPresence(true);this.announce();});this.queue=task.catch(()=>{});},15_000);this.refreshTimer.unref();
+    }else if(!active && this.refreshTimer){
+      clearInterval(this.refreshTimer);this.refreshTimer=null;
+    }
+  }
+  online(actor,delta){this.localPresence.set(actor,Math.max(0,(this.localPresence.get(actor)||0)+delta));const anyLocal=Array.from(this.localPresence.values()).some(v=>v>0);this.setActive(anyLocal);const task=this.queue.then(async()=>{await this.refreshPresence(true);this.announce();});this.queue=task.catch(()=>{});}
   async refreshPresence(notify){
     const now=Date.now();let changed=false;
     for(const actor of actors){const count=Number(await this.redis.eval(PRESENCE,{keys:[`${this.prefix}:presence:${actor}`],arguments:[String(now+45_000),String(this.localPresence.get(actor)||0),this.instance,String(now)]}));if((this.presence.get(actor)||0)!==count)changed=true;this.presence.set(actor,count);}

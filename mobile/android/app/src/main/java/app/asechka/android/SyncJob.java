@@ -31,7 +31,7 @@ public final class SyncJob extends JobService {
           new JobInfo.Builder(ID, new ComponentName(context, SyncJob.class))
               .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
               .setPersisted(true)
-              .setPeriodic(15 * 60 * 1000L)
+              .setPeriodic(60 * 60 * 1000L)
               .build());
   }
 
@@ -142,22 +142,26 @@ public final class SyncJob extends JobService {
             ApiClient api = new ApiClient(this);
             if (api.canOpen() && api.signedIn()) {
               api.syncPending();
-              JSONObject together = null;
-              for (String path :
-                  new String[] {
-                    "/memories.json",
-                    "/api/music",
-                    "/api/together",
-                    "/api/daily-memory",
-                    "/api/keepsakes",
-                    "/api/journal",
-                    "/api/camera"
-                  }) {
-                if (stopped.get()) return;
-                JSONObject res = api.get(path);
-                if (path.equals("/api/together")) together = res;
+              JSONObject together = api.get("/api/together");
+              SharedPreferences syncPrefs = getSharedPreferences("preferences", MODE_PRIVATE);
+              long nowMs = System.currentTimeMillis();
+              long lastFull = syncPrefs.getLong("bg-full-sync-at", 0L);
+              if (nowMs - lastFull >= 6L * 60L * 60L * 1000L) {
+                for (String path :
+                    new String[] {
+                      "/memories.json",
+                      "/api/music",
+                      "/api/daily-memory",
+                      "/api/keepsakes",
+                      "/api/journal",
+                      "/api/camera"
+                    }) {
+                  if (stopped.get()) return;
+                  api.get(path);
+                }
+                try { if (!stopped.get()) api.get("/api/vault"); } catch (Exception ignored) {}
+                syncPrefs.edit().putLong("bg-full-sync-at", nowMs).apply();
               }
-              try { if (!stopped.get()) api.get("/api/vault"); } catch (Exception ignored) {}
               notifyPartnerUpdates(this, together);
               UniverseWidgets.updateAll(this);
               retry = api.prefetchMedia() > 0;

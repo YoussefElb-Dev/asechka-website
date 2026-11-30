@@ -1,12 +1,22 @@
+import { createHash } from 'node:crypto';
 import { authorize, privateHeaders } from './auth.js';
 import { GitHubTogetherStore, TogetherError } from './together-store.js';
 import { publicTogether } from './heart-counts.js';
 
 const store = new GitHubTogetherStore();
-const json = (body, status = 200) => new Response(JSON.stringify(body), {
+const privatePhotoHeaders = { ...privateHeaders, 'Cache-Control': 'private, max-age=86400, immutable' };
+const json = (body, status = 200, extra = {}) => new Response(JSON.stringify(body), {
   status,
-  headers: { ...privateHeaders, 'Content-Type': 'application/json; charset=utf-8', ...(status === 429 ? { 'Retry-After': '5' } : {}) },
+  headers: { ...privateHeaders, 'Content-Type': 'application/json; charset=utf-8', ...(status === 429 ? { 'Retry-After': '5' } : {}), ...extra },
 });
+function jsonWithEtag(request, body) {
+  const text = JSON.stringify(body);
+  const etag = 'W/"' + createHash('sha256').update(text).digest('base64url').slice(0, 22) + '"';
+  if (request.headers.get('if-none-match') === etag) {
+    return new Response(null, { status: 304, headers: { ...privateHeaders, ETag: etag } });
+  }
+  return new Response(text, { status: 200, headers: { ...privateHeaders, 'Content-Type': 'application/json; charset=utf-8', ETag: etag } });
+}
 
 export function createTogetherAPI({ favorites = store, now = () => new Date() } = {}) {
   return async request => {
@@ -22,7 +32,7 @@ export function createTogetherAPI({ favorites = store, now = () => new Date() } 
       if (url.pathname === '/api/together-photo' || route === 'together-photo') {
         if (request.method !== 'GET') return json({ error: 'Method not allowed.' }, 405);
         const photo = await favorites.photo(url.searchParams.get('kind'), url.searchParams.get('id'));
-        return new Response(photo.bytes, { headers: { ...privateHeaders, 'Content-Type': photo.type } });
+        return new Response(photo.bytes, { headers: { ...privatePhotoHeaders, 'Content-Type': photo.type } });
       }
       if (url.pathname !== '/api/together') return json({ error: 'Not found.' }, 404);
       if (request.method === 'GET') {
@@ -31,7 +41,8 @@ export function createTogetherAPI({ favorites = store, now = () => new Date() } 
           return json({ error: 'This heart receipt couldn’t be read.' }, 400);
         }
         const viewer = url.searchParams.get('actor') || '';
-        return json({ ...publicTogether(await favorites.read({ fresh: true }), now(), operation, viewer), writable: favorites.writable });
+        const data = await favorites.read({ freshHot: Boolean(operation) });
+        return jsonWithEtag(request, { ...publicTogether(data, now(), operation, viewer), writable: favorites.writable });
       }
       if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
       if (Number(request.headers.get('content-length') || 0) > 440000) return json({ error: 'That picture is a little too big. Choose it again.' }, 413);

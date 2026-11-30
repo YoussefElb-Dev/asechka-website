@@ -178,7 +178,7 @@ public class MainActivity extends Activity implements SocialFeed.Host {
                       });
                 });
           }
-          main.postDelayed(this, 2500);
+          main.postDelayed(this, 20000);
         }
       };
   private final Runnable clock =

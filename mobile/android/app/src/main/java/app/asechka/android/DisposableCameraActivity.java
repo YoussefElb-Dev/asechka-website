@@ -31,7 +31,7 @@ public final class DisposableCameraActivity extends Activity {
   private int cameraId = 0, imageRotation = 90;
   private EditText caption;
   private Button shutter;
-  private final Runnable poll = new Runnable() { public void run() { if (visible) { refresh(); main.postDelayed(this, 15000); } } };
+  private final Runnable poll = new Runnable() { public void run() { if (visible) { refresh(); main.postDelayed(this, 60000); } } };
 
   @Override public boolean dispatchTouchEvent(MotionEvent ev) {
     Ui.dismissKeyboardOnOutsideTap(this, getWindow(), ev, root);

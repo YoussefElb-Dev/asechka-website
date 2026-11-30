@@ -16,8 +16,8 @@ export function validatePosition(input, now=Date.now()) {
   return {latitude:p.latitude,longitude:p.longitude,accuracy:Math.round(p.accuracy),capturedAt:p.capturedAt};
 }
 export class RedisLocationStore {
-  constructor({url=process.env.REDIS_URL, prefix=process.env.VERCEL_ENV==='preview' ? `asechka:location:preview:${process.env.VERCEL_GIT_COMMIT_REF || 'default'}` : 'asechka:location:v1', secret=()=>process.env.SESSION_SECRET, now=Date.now, client}={}) {Object.assign(this,{url,prefix,secret,now,client});}
-  key(){const secret=this.secret();if(!secret || secret.length<32)throw new Error('Location encryption is unavailable.');return createHash('sha256').update('asechka-location-v1\0'+secret).digest();}
+  constructor({url=process.env.REDIS_URL, prefix=process.env.VERCEL_ENV==='preview' ? `asechka:location:preview:${process.env.VERCEL_GIT_COMMIT_REF || 'default'}` : 'asechka:location:v1', secret=()=>process.env.SESSION_SECRET, now=Date.now, client}={}) {Object.assign(this,{url,prefix,secret,now,client,_keySecret:'',_keyBuf:null,_viewCache:null});}
+  key(){const secret=this.secret();if(!secret || secret.length<32)throw new Error('Location encryption is unavailable.');if(secret===this._keySecret&&this._keyBuf)return this._keyBuf;this._keyBuf=createHash('sha256').update('asechka-location-v1\0'+secret).digest();this._keySecret=secret;return this._keyBuf;}
   seal(value){const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',this.key(),iv);cipher.setAAD(Buffer.from(this.prefix));const encrypted=Buffer.concat([cipher.update(JSON.stringify(value)),cipher.final()]);return Buffer.concat([iv,cipher.getAuthTag(),encrypted]).toString('base64');}
   open(raw){if(!raw)return null;const b=Buffer.from(raw,'base64'),cipher=createDecipheriv('aes-256-gcm',this.key(),b.subarray(0,12));cipher.setAAD(Buffer.from(this.prefix));cipher.setAuthTag(b.subarray(12,28));return JSON.parse(Buffer.concat([cipher.update(b.subarray(28)),cipher.final()]).toString());}
   async connect(){
@@ -25,14 +25,14 @@ export class RedisLocationStore {
     if(!this.connecting)this.connecting=(async()=>{if(!this.url)throw new Error('Location storage is unavailable.');const url=new URL(this.url);if(url.protocol!=='rediss:' && !(url.protocol==='redis:'&&['localhost','127.0.0.1','redis'].includes(url.hostname)))throw new Error('Location storage needs TLS.');const c=createClient({url:this.url,socket:{connectTimeout:5000,reconnectStrategy:false}});c.on('error',()=>{});await c.connect();this.client=c;return c;})().catch(e=>{this.connecting=null;throw e;});
     return this.connecting;
   }
-  async view(){const c=await this.connect(),now=this.now(),owners=await c.mGet(actors.map(a=>`${this.prefix}:${a}`)),points=await c.mGet(actors.map(a=>`${this.prefix}:${a}:point`));return {serverTime:now,people:actors.map((actor,i)=>{const owner=this.open(owners[i]);if(!owner)return {actor,sharing:false,live:false};const point=points[i]?this.open(JSON.parse(points[i]).cipher):null;return {actor,sharing:true,live:!!point&&now-point.position.capturedAt<=LIVE_AGE,...(point?point:{})};})};}
+  async view(fresh=false){const now=this.now();if(!fresh&&this._viewCache&&this._viewCache.until>now)return this._viewCache.value;const c=await this.connect(),owners=await c.mGet(actors.map(a=>`${this.prefix}:${a}`)),points=await c.mGet(actors.map(a=>`${this.prefix}:${a}:point`));const value={serverTime:now,people:actors.map((actor,i)=>{const owner=this.open(owners[i]);if(!owner)return {actor,sharing:false,live:false};const point=points[i]?this.open(JSON.parse(points[i]).cipher):null;return {actor,sharing:true,live:!!point&&now-point.position.capturedAt<=LIVE_AGE,...(point?point:{})};})};this._viewCache={value,until:now+2000};return value;}
   async owner(actor){const c=await this.connect();return this.open(await c.get(`${this.prefix}:${actor}`));}
   async change(input, sessionHash=''){
     if(!input || !actors.includes(input.actor) || !['start','update','stop'].includes(input.action))throw new LocationError('Choose your profile and a location action.');
     const c=await this.connect(),key=`${this.prefix}:${input.actor}`,now=this.now();
     if(input.action==='start') {
       const token=randomBytes(32).toString('base64url'),value={sessionHash,tokenHash:hash(token),startedAt:now};
-      await c.eval(START,{keys:[key,key+':point'],arguments:[this.seal(value)]});return {...await this.view(),token};
+      this._viewCache=null;await c.eval(START,{keys:[key,key+':point'],arguments:[this.seal(value)]});return {...await this.view(true),token};
     }
     if(typeof input.token!=='string'||!/^[\w-]{43}$/.test(input.token))throw new LocationError('Start sharing from this device first.',409);
     const position=input.action==='update'?validatePosition(input,now):null;
@@ -41,6 +41,6 @@ export class RedisLocationStore {
     const next=position?JSON.stringify({capturedAt:position.capturedAt,cipher:this.seal({position,receivedAt:now})}):'';
     const result=Number(await c.eval(CAS,{keys:[key,key+':point'],arguments:[raw,next,String(LOCATION_TTL),String(position?.capturedAt||0)]}));
     if(result!==1)throw new LocationError(result===-1?'An older location was ignored.':'Sharing changed on another device. Tap Share to start again.',409);
-    return this.view();
+    this._viewCache=null;return this.view(true);
   }
 }

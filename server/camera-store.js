@@ -220,8 +220,11 @@ export class GitHubCameraStore extends GitHubTogetherStore {
   }
   async photo(id) {
     if (!UUID.test(id || '')) fail('Frame not found.', 404);
-    const data = await this.read({ fresh: true });
-    if (!data.rolls.some(roll => roll.developedAt && roll.shots.some(shot => shot.id === id))) fail('This frame is still sealed.', 404);
+    let data = await this.read();
+    if (!data.rolls.some(roll => roll.developedAt && roll.shots.some(shot => shot.id === id))) {
+      data = await this.read({ fresh: true });
+      if (!data.rolls.some(roll => roll.developedAt && roll.shots.some(shot => shot.id === id))) fail('This frame is still sealed.', 404);
+    }
     const path = `private/camera/${id}.bin`;
     const bytes = this.token() ? await this.file(path) : await readFile(new URL(`../${path}`, import.meta.url));
     if (!bytes || bytes.length > 320100) fail('This frame couldn’t be read.');

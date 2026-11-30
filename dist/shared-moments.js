@@ -686,6 +686,6 @@ $('#close-bucket-photo')?.addEventListener('click', () => $('#bucket-lightbox').
 $('#bucket-lightbox')?.addEventListener('close', () => { document.body.classList.remove('shared-dialog-open'); returnFocus?.focus({ preventScroll: true }); });
 
 loadShared(); loadMemory(); loadMomentSong(); loadCameraBadge(); renderHearts(); renderPinnedNote(); renderDailyPrompt(); queueHeartFlush();
-setInterval(() => { if (!document.hidden && !busy && !heartSending && !dialog?.open) { loadShared({ quiet: true }); queueHeartFlush(); } }, 5000);
-setInterval(() => { if (!document.hidden && !busy) { loadMemory(); loadMomentSong(); loadCameraBadge(); } }, 60000);
+setInterval(() => { if (!document.hidden && !busy && !heartSending && !dialog?.open) { loadShared({ quiet: true }); queueHeartFlush(); } }, 30000);
+setInterval(() => { if (!document.hidden && !busy) { loadMemory(); loadMomentSong(); loadCameraBadge(); } }, 300000);
 window.addEventListener('focus', () => { if (!busy && !dialog?.open) { loadShared({ quiet: true }); loadMemory(); loadMomentSong(); loadCameraBadge(); } });

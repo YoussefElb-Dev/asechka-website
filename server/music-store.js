@@ -119,7 +119,7 @@ export class GitHubMusicStore {
     try { data = checkedMusic(JSON.parse(Buffer.from(file.content, 'base64').toString('utf8'))); }
     catch { throw new MusicError('Our saved music couldn’t be read. Nothing has been changed.'); }
     const value = { data, sha: file.sha };
-    this.cached = { value, until: this.now() + 5_000 };
+    this.cached = { value, until: this.now() + 120_000 };
     return value;
   }
   async change(input, track) {

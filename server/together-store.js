@@ -274,15 +274,24 @@ export class GitHubTogetherStore {
     this.redisConnecting = null;
     this.cache = new Map();
     this.photos = new Map();
+    this.hotCache = null;
+    this._hotKeySecret = '';
+    this._hotKeyBuf = null;
   }
   get writable() { return !!this.token() || (this.constructor === GitHubTogetherStore && this.hasRedis()); }
   hasRedis() { return Boolean(this.redisClient || (typeof this.redisUrl === 'function' ? this.redisUrl() : this.redisUrl)); }
   hotKey() { return `${this.redisPrefix}:hot`; }
+  _deriveHotKey(secret) {
+    if (secret === this._hotKeySecret && this._hotKeyBuf) return this._hotKeyBuf;
+    this._hotKeyBuf = createHash('sha256').update('asechka-together-hot-v1\0' + secret).digest();
+    this._hotKeySecret = secret;
+    return this._hotKeyBuf;
+  }
   sealHot(value) {
     const raw = JSON.stringify(value);
     const secret = typeof this.secret === 'function' ? this.secret() : this.secret;
     if (typeof secret !== 'string' || secret.length < 32) return 'plain:' + raw;
-    const key = createHash('sha256').update('asechka-together-hot-v1\0' + secret).digest();
+    const key = this._deriveHotKey(secret);
     const iv = randomBytes(12), cipher = createCipheriv('aes-256-gcm', key, iv);
     cipher.setAAD(HOT_ENVELOPE);
     const enc = Buffer.concat([cipher.update(raw, 'utf8'), cipher.final()]);
@@ -295,7 +304,7 @@ export class GitHubTogetherStore {
       if (stored.startsWith('enc:')) {
         const secret = typeof this.secret === 'function' ? this.secret() : this.secret;
         if (typeof secret !== 'string' || secret.length < 32) return null;
-        const key = createHash('sha256').update('asechka-together-hot-v1\0' + secret).digest();
+        const key = this._deriveHotKey(secret);
         const buf = Buffer.from(stored.slice(4), 'base64');
         const decipher = createDecipheriv('aes-256-gcm', key, buf.subarray(0, 12));
         decipher.setAAD(HOT_ENVELOPE);
@@ -326,12 +335,15 @@ export class GitHubTogetherStore {
     }
     return this.redisConnecting;
   }
-  async readHot() {
+  async readHot({ fresh = false } = {}) {
     if (!this.hasRedis()) return null;
+    if (!fresh && this.hotCache && this.hotCache.until > this.now()) return this.hotCache.value;
     try {
       const client = await this.connectRedis();
       if (!client) return null;
-      return this.openHot(await client.get(this.hotKey()));
+      const value = this.openHot(await client.get(this.hotKey()));
+      this.hotCache = { value, until: this.now() + 2500 };
+      return value;
     } catch {
       return null;
     }
@@ -339,7 +351,9 @@ export class GitHubTogetherStore {
   async writeHot(data) {
     const client = await this.connectRedis();
     if (!client) return false;
-    await client.set(this.hotKey(), this.sealHot(extractHotState(data)));
+    const hot = extractHotState(data);
+    await client.set(this.hotKey(), this.sealHot(hot));
+    this.hotCache = { value: hot, until: this.now() + 2500 };
     return true;
   }
   async github(path, method = 'GET', body) {
@@ -371,13 +385,13 @@ export class GitHubTogetherStore {
     let data;
     try { data = JSON.parse((await this.file(path, ref)).toString('utf8')); }
     catch (error) { if (error instanceof TogetherError) throw error; throw new TogetherError('Our saved memories couldn’t be read. Nothing has been changed.'); }
-    if (ref === 'main') this.cache.set(path, { data, until: this.now() + 5000 });
+    if (ref === 'main') this.cache.set(path, { data, until: this.now() + 120_000 });
     return data;
   }
   async read(options = {}) {
     const base = checkedTogether(await this.jsonFile('dist/together.json', options));
     if (options.skipHot) return base;
-    const hot = await this.readHot();
+    const hot = await this.readHot({ fresh: Boolean(options.fresh || options.freshHot) });
     return hot ? checkedTogether(mergeHotState(base, hot)) : base;
   }
   async memory() {
@@ -419,13 +433,15 @@ export class GitHubTogetherStore {
           if (useWatch && typeof client.unwatch === 'function') await client.unwatch();
           return merged;
         }
-        const payload = this.sealHot(extractHotState(update.data));
+        const hotState = extractHotState(update.data);
+        const payload = this.sealHot(hotState);
         if (useWatch) {
           const result = await client.multi().set(key, payload).exec();
-          if (result !== null) return update.data;
+          if (result !== null) { this.hotCache = { value: hotState, until: this.now() + 2500 }; return update.data; }
           continue;
         }
         await client.set(key, payload);
+        this.hotCache = { value: hotState, until: this.now() + 2500 };
         return update.data;
       } catch (error) {
         if (useWatch && typeof client.unwatch === 'function') await client.unwatch().catch(() => {});

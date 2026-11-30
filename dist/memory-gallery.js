@@ -267,6 +267,6 @@ async function checkForMemories() {
   finally { checking = false; }
 }
 checkForMemories();
-setInterval(checkForMemories, 15000);
+setInterval(() => { if (!document.hidden) checkForMemories(); }, 90000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForMemories(); });
 window.addEventListener('focus', checkForMemories);

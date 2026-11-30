@@ -16,7 +16,7 @@ export function createVaultAPI({collection=new GitHubVaultStore(),storage=new Re
       if(request.method==='GET'){
         if(url.searchParams.has('open')){const {v}=await unlocked(url.searchParams.get('open'),request.headers.get('x-asechka-vault-grant'));return json({vault:{...v,files:v.files.map(({chunks,...f})=>({...f,chunkCount:chunks.length}))}});}
         if(url.searchParams.has('file')){const {v}=await unlocked(url.searchParams.get('vault'),request.headers.get('x-asechka-vault-grant')),f=v.files.find(f=>f.id===url.searchParams.get('file')),index=Number(url.searchParams.get('chunk'));if(!f||!Number.isInteger(index)||index<0||index>=f.chunks.length)throw new LocationError('File not found.',404);const bytes=await collection.chunk(f,index);await presence.authorize(request.headers.get('x-asechka-vault-grant'),session,v.id);return new Response(bytes,{headers:{...privateHeaders,'Content-Type':'application/octet-stream'}});}
-        return json({...vaultSummary(await collection.read({fresh:true}),now()),serverTime:now(),writable:collection.writable});
+        return json({...vaultSummary(await collection.read(),now()),serverTime:now(),writable:collection.writable});
       }
       if(request.method!=='POST')return json({error:'Use GET or POST.'},405);
       if(Number(request.headers.get('content-length')||0)>370000)return json({error:'Upload this file in smaller pieces.'},413);

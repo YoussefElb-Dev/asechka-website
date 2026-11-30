@@ -13,7 +13,7 @@ export function createCameraAPI({ collection = store, now = () => new Date() } =
     const json = (body, status = 200) => Response.json(body, { status, headers: privateHeaders });
     try {
       if (request.method === 'GET') {
-        if (url.searchParams.has('photo')) return new Response(await collection.photo(url.searchParams.get('photo')), { headers: { ...privateHeaders, 'Content-Type': 'image/jpeg' } });
+        if (url.searchParams.has('photo')) return new Response(await collection.photo(url.searchParams.get('photo')), { headers: { ...privateHeaders, 'Cache-Control': 'private, max-age=86400, immutable', 'Content-Type': 'image/jpeg' } });
         const data = typeof collection.readWithAutoDevelop === 'function' ? await collection.readWithAutoDevelop() : await collection.read();
         return json({ ...cameraView(data, now()), writable: collection.writable });
       }

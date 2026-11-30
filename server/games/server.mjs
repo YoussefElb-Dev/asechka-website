@@ -15,7 +15,15 @@ export async function startGamesServer({port=Number(process.env.GAMES_PORT||8787
     wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws,req));
   });
   const send=(ws,value)=>{if(ws.readyState===WebSocket.OPEN){if(ws.bufferedAmount>2_000_000){ws.close(1013,'Slow connection; reconnect to restore.');return;}ws.send(JSON.stringify(value));}};
+  let clock=null;
+  const syncClock=()=>{
+    const active=wss.clients.size>0;
+    if(typeof service.setActive==='function')service.setActive(active);
+    if(active && !clock){clock=setInterval(()=>{service.tick().catch(()=>console.error('Games timer persistence failed; retaining the previous state.'));},1000);clock.unref();}
+    else if(!active && clock){clearInterval(clock);clock=null;}
+  };
   wss.on('connection',ws=>{
+    syncClock();
     let actor=null,expires=0,alive=true,count=0,window=Date.now();
     const timeout=setTimeout(()=>{if(!actor)ws.close(1008,'Authentication required.');},5000);timeout.unref();
     const unsubscribe=service.onEvent((recipient,event)=>{if(recipient===actor)send(ws,event);});
@@ -33,10 +41,9 @@ export async function startGamesServer({port=Number(process.env.GAMES_PORT||8787
       }catch(error){send(ws,{type:'error',id:input?.id,error:error.message||'Invalid command.',code:error.code||'INVALID_ACTION'});if(!actor)ws.close(1008,'Authentication failed.');}
     });
     const heartbeat=setInterval(()=>{if(!alive){ws.terminate();return;}alive=false;ws.ping();},25_000);heartbeat.unref();
-    ws.on('close',()=>{clearTimeout(timeout);clearInterval(heartbeat);unsubscribe();if(actor)service.online(actor,-1);});
+    ws.on('close',()=>{clearTimeout(timeout);clearInterval(heartbeat);unsubscribe();if(actor)service.online(actor,-1);syncClock();});
   });
   if(listen)await new Promise((accept,reject)=>{server.once('error',reject);server.listen(port,host,accept);});
-  const clock=setInterval(()=>{service.tick().catch(()=>console.error('Games timer persistence failed; retaining the previous state.'));},1000);clock.unref();
-  return{server,wss,service,port:server.address()?.port,close:async()=>{clearInterval(clock);for(const ws of wss.clients)ws.terminate();await new Promise(r=>wss.close(r));if(server.listening)await new Promise(r=>server.close(r));await service.queue;if(service.close)await service.close();}};
+  return{server,wss,service,port:server.address()?.port,close:async()=>{if(clock){clearInterval(clock);clock=null;}if(typeof service.setActive==='function')service.setActive(false);for(const ws of wss.clients)ws.terminate();await new Promise(r=>wss.close(r));if(server.listening)await new Promise(r=>server.close(r));await service.queue;if(service.close)await service.close();}};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){try{process.loadEnvFile('.env');}catch(e){if(e.code!=='ENOENT')throw e;}const instance=await startGamesServer();console.log(`Games listening on ${instance.port}; terminate TLS at your reverse proxy.`);for(const signal of ['SIGINT','SIGTERM'])process.on(signal,async()=>{await instance.close();process.exit(0);});}

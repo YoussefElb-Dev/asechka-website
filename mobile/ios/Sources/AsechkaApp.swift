@@ -131,14 +131,14 @@ struct RootView:View {
             guard phase == .active else{return}
             while !Task.isCancelled {
                 if universe.unlocked && !universe.requiresCode{await universe.refreshSharedHearts()}
-                do{try await Task.sleep(nanoseconds:6_000_000_000)}catch{return}
+                do{try await Task.sleep(nanoseconds:20_000_000_000)}catch{return}
             }
         }
         .task(id:phase){
             guard phase == .active else{await universe.finishHeartSaves();HeartRain.shared.stop();return}
             if universe.unlocked && !universe.requiresCode {await universe.refresh()}
             while !Task.isCancelled {
-                do{try await Task.sleep(nanoseconds:60_000_000_000)}catch{return}
+                do{try await Task.sleep(nanoseconds:180_000_000_000)}catch{return}
                 if universe.unlocked && !universe.requiresCode{await universe.refresh()}
             }
         }

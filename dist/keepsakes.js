@@ -263,6 +263,6 @@ window.addEventListener('storage', event => {
 });
 refresh();
 setInterval(() => { if (!document.hidden) clock(); }, 1000);
-setInterval(refresh, 60000);
+setInterval(() => { if (!document.hidden) refresh(); }, 180000);
 window.addEventListener('focus', refresh);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { clock(); refresh(); } });

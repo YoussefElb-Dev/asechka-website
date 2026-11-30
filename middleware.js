@@ -1,8 +1,14 @@
 import { next } from '@vercel/functions';
-import { authorize, privateHeaders } from './server/auth.js';
+import { edgeAuthorize, headersForNext } from './server/edge-auth.js';
 
-export const config = { runtime: 'nodejs', matcher: '/:path*' };
+// Run on Vercel Edge Runtime (zero Fluid Active CPU) and skip /api/* handlers
+// (each /api/* function runs server/auth.js directly) plus public login assets.
+export const config = {
+  matcher: [
+    '/((?!api/(?!session$|logout$)|gate\\.css$|gate\\.js$|assets/favicon\\.svg$|robots\\.txt$).*)',
+  ],
+};
 
 export default async function middleware(request) {
-  return await authorize(request) || next({ headers: privateHeaders });
+  return await edgeAuthorize(request) || next({ headers: headersForNext(request) });
 }

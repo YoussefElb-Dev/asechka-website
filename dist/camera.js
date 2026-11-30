@@ -109,4 +109,4 @@ $('close-reveal').onclick = () => $('reveal-dialog').close();
 $('refresh').onclick = refresh;
 document.addEventListener('visibilitychange', () => { if (document.hidden) { stopCamera(); if ($('capture-dialog').open) $('capture-dialog').close(); } else refresh(); });
 window.addEventListener('beforeunload', event => { if (pending) { event.preventDefault(); event.returnValue = ''; } });
-render(); refresh(); setInterval(refresh, 15000);
+render(); refresh(); setInterval(() => { if (!document.hidden) refresh(); }, 60000);

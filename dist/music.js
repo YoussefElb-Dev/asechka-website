@@ -577,4 +577,4 @@ renderMoment();
 renderRanked();
 updateControls();
 void refreshMusic();
-setInterval(() => void refreshMusic(), 20000);
+setInterval(() => { if (!document.hidden) void refreshMusic(); }, 90000);

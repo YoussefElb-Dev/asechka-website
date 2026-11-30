@@ -36,7 +36,7 @@ final class BookViews {
         public void run() {
           if (window != null && window.isShowing()) {
             refresh();
-            main.postDelayed(this, 60000);
+            main.postDelayed(this, 180000);
           }
         }
       };

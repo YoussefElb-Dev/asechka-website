@@ -10,7 +10,7 @@ export function createJournalAPI({ collection = store } = {}) {
       const url = new URL(request.url);
       if (url.pathname !== '/api/journal') return json({ error: 'Not found.' }, 404);
       if (request.method === 'GET') {
-        if (url.searchParams.has('photo')) return new Response(await collection.photo(url.searchParams.get('photo')), { headers: { ...privateHeaders, 'Content-Type': 'image/jpeg' } });
+        if (url.searchParams.has('photo')) return new Response(await collection.photo(url.searchParams.get('photo')), { headers: { ...privateHeaders, 'Cache-Control': 'private, max-age=86400, immutable', 'Content-Type': 'image/jpeg' } });
         return json({ ...await collection.read(), writable: collection.writable });
       }
       if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);

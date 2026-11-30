@@ -83,7 +83,7 @@ struct FilmView: View {
         .task {
             pending = universe.vault.read("film-pending")
             await refresh()
-            while !Task.isCancelled { do { try await Task.sleep(nanoseconds: 15_000_000_000) } catch { return }; await refresh() }
+            while !Task.isCancelled { do { try await Task.sleep(nanoseconds: 60_000_000_000) } catch { return }; await refresh() }
         }
     }
     private var cameraCard: some View {

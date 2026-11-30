@@ -13,5 +13,5 @@ if(card){
   button.onclick=async()=>{if(busy)return;if(!session&&!confirm('Share your current location with your partner? This page updates while open. Stop anytime; use the app to share in the background.'))return;busy=true;paint();try{if(session){pause();snapshot=await api({action:'stop',...session});session=null;status.textContent='Location sharing is off.';}else{if(!navigator.geolocation)throw new Error('This browser does not support location.');const v=await api({action:'start',actor:select.value});session={actor:select.value,token:v.token};snapshot=v;status.textContent='Waiting for location permission…';observe();}paint();}catch(e){status.textContent=e.message;}finally{busy=false;paint();}};
   document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();else{observe();refresh();}});
   window.addEventListener('pagehide',()=>{pause();if(session){fetch('/api/location',{method:'POST',headers:{'Content-Type':'application/json','X-Asechka-Location':'1'},body:JSON.stringify({action:'stop',...session}),keepalive:true}).catch(()=>{});}});
-  setInterval(refresh,10000);setInterval(paint,10000);paint();refresh();
+  setInterval(()=>{if(!document.hidden)refresh();},30000);setInterval(()=>{if(!document.hidden)paint();},15000);paint();refresh();
 }
