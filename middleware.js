@@ -5,7 +5,9 @@ import { edgeAuthorize, headersForNext } from './server/edge-auth.js';
 // (each /api/* function runs server/auth.js directly) plus public login assets.
 export const config = {
   matcher: [
-    '/((?!api/(?!session$|logout$)|gate\\.css$|gate\\.js$|assets/favicon\\.svg$|robots\\.txt$).*)',
+    '/api/session',
+    '/api/logout',
+    '/((?!api/|gate\.css$|gate\.js$|assets/favicon\.svg$|robots\.txt$).*)',
   ],
 };
 
