@@ -133,7 +133,7 @@ jobs:
       - name: Publish verified release to the in-app update feed
         if: ${{ steps.signing.outputs.variant == 'release' && github.ref == 'refs/heads/main' }}
         env:
-          ANDROID_RELEASE_NOTES: 'Asechka 3.0.1: fixes immediate startup crash on Android 11–16 devices and hardens launch stability.'
+          ANDROID_RELEASE_NOTES: 'Asechka 3.1.0: migrated backend to Cloudflare Workers + Durable Objects for faster, always-on sync, live location, time vault, and real-time multiplayer games.'
         run: |
           node mobile/tools/publish-android-update.mjs output/Asechka-Android.apk
           git config user.name 'github-actions[bot]'

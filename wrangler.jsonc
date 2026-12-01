@@ -1,0 +1,40 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "asechka-website",
+  "main": "cloudflare/worker.js",
+  "compatibility_date": "2026-03-01",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "nodejs_compat_populate_process_env"
+  ],
+  "workers_dev": true,
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "STATE_STORE",
+        "class_name": "StateStoreDO"
+      },
+      {
+        "name": "GAMES_HUB",
+        "class_name": "GamesHubDO"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "StateStoreDO",
+        "GamesHubDO"
+      ]
+    }
+  ],
+  "vars": {
+    "CLOUDFLARE_WORKERS": "1"
+  }
+}

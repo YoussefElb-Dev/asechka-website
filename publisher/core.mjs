@@ -20,7 +20,7 @@ export function execute(file, args, options = {}) {
   });
 }
 export const REMOTE = 'git@github.com:YoussefElb-Dev/asechka-website.git';
-export const WEBSITE = 'https://asechka-website.vercel.app';
+export const WEBSITE = 'https://asechka-website.youssef-elboraei-2010.workers.dev';
 export const KEY_SETTINGS = 'https://github.com/YoussefElb-Dev/asechka-website/settings/keys';
 export const DATA_FILE = 'dist/memories.json';
 export const STATE_DIR = join(process.env.LOCALAPPDATA || join(homedir(), '.local', 'share'), 'AsechkaStudio');

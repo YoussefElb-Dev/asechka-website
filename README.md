@@ -12,7 +12,7 @@ The native apps encrypt an unsent shot and keep it for explicit retry after rest
 
 The original powder-blue and lavender website for Asnat: a letter, a mysterious Friday countdown, a growing quote collection, and our photo album. Real cat photographs, gentle animations, keyboard controls, and reduced-motion support.
 
-Live site: https://asechka-website.vercel.app
+Live site: https://asechka-website.youssef-elboraei-2010.workers.dev
 
 Repository visibility also controls the privacy of the saved collections. This repository contains photos, quotes, messages, and their history. If it is public, those tracked files and earlier revisions are publicly readable through GitHub even though the website still requires its shared code. Hosting secrets and signing keys belong only in environment variables or GitHub Secrets.
 

@@ -18,7 +18,7 @@ public final class NativeTests extends Instrumentation {
   private ApiClient api;
   private int assertions;
   private boolean featuresOnly;
-  private boolean widgetsOnly, designOnly;
+  private boolean widgetsOnly, designOnly, qaSweep;
   private boolean convert, motionOnly, compatOnly, socialOnly, bookOnly, homeOnly, gateOnly, gamesOnly;
   private String upgrade;
   private boolean gamesTlsOnly;
@@ -27,6 +27,7 @@ public final class NativeTests extends Instrumentation {
   public void onCreate(Bundle args) {
     super.onCreate(args);
     designOnly = "true".equals(args.getString("designOnly"));
+    qaSweep = "true".equals(args.getString("qaSweep"));
     featuresOnly = "true".equals(args.getString("featuresOnly"));
     widgetsOnly = "true".equals(args.getString("widgetsOnly"));
     convert = "true".equals(args.getString("convert"));
@@ -70,7 +71,9 @@ public final class NativeTests extends Instrumentation {
         }
         result.putString("stream", "QA previews ready\n");
       } else {
-        if (designOnly) {
+        if (qaSweep) {
+          qaSweepTests();
+        } else if (designOnly) {
           designTests();
         } else if (gamesOnly) {
           gamesAndPhotographyTests();
@@ -130,7 +133,7 @@ public final class NativeTests extends Instrumentation {
     final boolean[] rejected = {false};
     final Exception[] failure = {null};
     try {
-      socket.connect("wss://asechka-website.vercel.app/api/games-socket");
+      socket.connect("wss://asechka-website.youssef-elboraei-2010.workers.dev/api/games-socket");
       socket.send(GamesData.obj("type","auth","ticket","invalid-test-ticket").toString());
       Thread reader = new Thread(() -> {
         try { socket.read(value -> {
@@ -379,9 +382,26 @@ public final class NativeTests extends Instrumentation {
   }
 
   private void click(String text) {
-    TextView target = text(text);
+    TextView target = null;
+    for (TextView v : views(decor(), TextView.class)) {
+      if (v.getContentDescription() != null
+          && ("Photo collection: " + text).equals(v.getContentDescription().toString())) {
+        target = v;
+        break;
+      }
+    }
+    if (target == null) {
+      for (TextView v : views(decor(), TextView.class)) {
+        if (v.getText().toString().equals(text) && (v.isClickable() || v instanceof Button)) {
+          target = v;
+          break;
+        }
+      }
+    }
+    if (target == null) target = text(text);
     check(target != null, "Missing native control: " + text);
-    ui(target::performClick);
+    final TextView found = target;
+    ui(found::performClick);
   }
 
   private void await(java.util.concurrent.Callable<Boolean> condition, String message)
@@ -1755,6 +1775,143 @@ public final class NativeTests extends Instrumentation {
     ui(map.expanded::dismiss);
     call("settings",new Class[]{View.class},(View)null);
     screenshot("design-settings");
+  }
+
+  private void dismissActive() throws Exception {
+    ui(() -> {
+      try {
+        Dialog d = (Dialog) get("activeDialog");
+        if (d != null && d.isShowing()) d.dismiss();
+      } catch (Exception ignored) {}
+    });
+    Thread.sleep(350);
+  }
+
+  private void qaSweepTests() throws Exception {
+    prepareMotionFixture();
+    // 1. Home top & scrolled
+    call("select", new Class[]{int.class}, 0);
+    Thread.sleep(700);
+    screenshot("qa-home-top");
+    // 2. Choose post sheet
+    call("choosePost", new Class[]{});
+    Thread.sleep(450);
+    screenshot("qa-choose-post");
+    dismissActive();
+    // 3. Photo composer & Quote composer
+    call("createPost", new Class[]{boolean.class}, true);
+    Thread.sleep(450);
+    screenshot("qa-composer-photo");
+    dismissActive();
+    call("createPost", new Class[]{boolean.class}, false);
+    Thread.sleep(450);
+    screenshot("qa-composer-quote");
+    dismissActive();
+    // 4. Comments sheet on first post
+    ui(() -> {
+      try {
+        SocialFeed sf = (SocialFeed) get("feed");
+        if (sf != null && !sf.items().isEmpty()) activity.comments(sf.items().get(0));
+      } catch (Exception e) { throw new RuntimeException(e); }
+    });
+    Thread.sleep(450);
+    screenshot("qa-comments");
+    dismissActive();
+    // 5. Our corner & Letter
+    call("ourCorner", new Class[]{});
+    Thread.sleep(500);
+    screenshot("qa-our-corner");
+    call("letter", new Class[]{});
+    Thread.sleep(450);
+    screenshot("qa-letter");
+    dismissActive();
+    ui(() -> {
+      try {
+        Dialog d = (Dialog) get("activeDialog");
+        if (d != null && d.isShowing()) d.dismiss();
+      } catch (Exception ignored) {}
+    });
+    sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+    Thread.sleep(400);
+    // 6. BookViews: Since us (0,1,2) & Secret vocab
+    BookViews book = (BookViews) get("book");
+    ui(() -> book.show(true, 0));
+    Thread.sleep(500);
+    screenshot("qa-since-us");
+    ui(() -> { book.chapter = 1; book.render(); });
+    Thread.sleep(400);
+    screenshot("qa-open-when");
+    ui(() -> { book.chapter = 2; book.render(); });
+    Thread.sleep(400);
+    screenshot("qa-little-things");
+    ui(() -> { if (book.window != null) book.window.dismiss(); });
+    Thread.sleep(350);
+    ui(() -> book.show(false, 0));
+    Thread.sleep(500);
+    screenshot("qa-secret-vocab");
+    ui(() -> { if (book.window != null) book.window.dismiss(); });
+    Thread.sleep(350);
+    // 7. Love Jar menu & compose
+    Messages msgs = (Messages) get("messages");
+    ui(msgs::open);
+    Thread.sleep(450);
+    screenshot("qa-messages-menu");
+    sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+    Thread.sleep(350);
+    ui(msgs::compose);
+    Thread.sleep(450);
+    screenshot("qa-messages-compose");
+    sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+    Thread.sleep(350);
+    // 8. Words: pickers, dropdowns, and translated cards
+    call("select", new Class[]{int.class}, 4);
+    Thread.sleep(600);
+    screenshot("qa-words-top");
+    ui(() -> {
+      ArrayList<Spinner> spinners = views(decor(), Spinner.class);
+      if (!spinners.isEmpty()) spinners.get(0).performClick();
+    });
+    Thread.sleep(450);
+    screenshot("qa-words-source-open");
+    sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+    Thread.sleep(350);
+    ui(() -> {
+      ArrayList<EditText> edits = views(decor(), EditText.class);
+      if (!edits.isEmpty()) edits.get(0).setText("I love you so much");
+      Button btn = (Button) uncheckedGet("translateButton");
+      if (btn != null) btn.performClick();
+    });
+    Thread.sleep(1200);
+    ui(() -> {
+      ScrollView sc = (ScrollView) uncheckedGet("scroll");
+      if (sc != null) sc.scrollTo(0, Math.round(520 * activity.getResources().getDisplayMetrics().density));
+    });
+    Thread.sleep(450);
+    screenshot("qa-words-results");
+    // 9. Games scrolled grid + create room dialog
+    call("select", new Class[]{int.class}, 6);
+    Thread.sleep(600);
+    ui(() -> {
+      GamesView gv = (GamesView) uncheckedGet("games");
+      if (gv != null) gv.scrollTo(0, Math.round(540 * activity.getResources().getDisplayMetrics().density));
+    });
+    Thread.sleep(450);
+    screenshot("qa-games-grid");
+    // 10. Music search dialog
+    call("select", new Class[]{int.class}, 2);
+    Thread.sleep(500);
+    call("searchMusic", new Class[]{});
+    Thread.sleep(450);
+    screenshot("qa-music-search");
+    dismissActive();
+    // 11. Identity & Login screens
+    call("showIdentity", new Class[]{});
+    Thread.sleep(500);
+    screenshot("qa-identity");
+    call("showLogin", new Class[]{});
+    Thread.sleep(500);
+    screenshot("qa-login");
+    check(true, "QA sweep captured all screens");
   }
 
   private void homeTests() throws Exception {

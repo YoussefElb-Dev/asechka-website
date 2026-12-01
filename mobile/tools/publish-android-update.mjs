@@ -31,7 +31,7 @@ try {
 const name='Asechka-Android.apk';
 await copyFile(apk,join(folder,name));
 await writeFile(join(folder,name+'.sha256'),`${sha256}  ${name}\n`);
-const manifest={packageName,versionCode:Number(code),versionName,minSdk:Number(info.match(/sdkVersion:'(\d+)'/)?.[1]||23),url:`https://asechka-website.vercel.app/updates/${name}`,bytes:bytes.length,sha256,notes:process.env.ANDROID_RELEASE_NOTES||'Update inside Asechka; spelling suggestions across writing fields; word tiles fit the screen; centered chance dots; Google AI hints with a built-in fallback.'};
+const manifest={packageName,versionCode:Number(code),versionName,minSdk:Number(info.match(/sdkVersion:'(\d+)'/)?.[1]||23),url:`https://asechka-website.youssef-elboraei-2010.workers.dev/updates/${name}`,bytes:bytes.length,sha256,notes:process.env.ANDROID_RELEASE_NOTES||'Update inside Asechka; spelling suggestions across writing fields; word tiles fit the screen; centered chance dots; Google AI hints with a built-in fallback.'};
 await writeFile(join(folder,'android.json.tmp'),JSON.stringify(manifest,null,2)+'\n');
 await rename(join(folder,'android.json.tmp'),join(folder,'android.json'));
 console.log(`Prepared verified Android ${versionName} (${code}), ${bytes.length} bytes.`);

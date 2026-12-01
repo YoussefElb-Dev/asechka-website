@@ -36,6 +36,15 @@ final class HomeExtras {
   final Open open;
   final Handler main = new Handler(Looper.getMainLooper());
   static volatile boolean scrolling;
+  private static java.lang.ref.WeakReference<ObjectAnimator> activePulse = new java.lang.ref.WeakReference<>(null);
+
+  static void setScrolling(boolean isScrolling) {
+    scrolling = isScrolling;
+    ObjectAnimator pulse = activePulse.get();
+    if (pulse == null) return;
+    if (isScrolling && pulse.isRunning() && !pulse.isPaused()) pulse.pause();
+    else if (!isScrolling && pulse.isPaused()) pulse.resume();
+  }
   private long cachedStartMs;
   TextView counts, streak, milestoneText, partnerVibeText, elapsed, sinceLabel, cameraSub, vaultSub, milestoneNextText;
   MilestoneRingView milestoneRing;
@@ -98,7 +107,7 @@ final class HomeExtras {
   int pendingWrites, shownStreak;
   private long tapSerial;
   private boolean updating;
-  private String lastPromptSignature = "", lastJarSignature = "", lastMomentSignature = "", lastThrowbackSignature = "";
+  private String lastPromptSignature, lastJarSignature, lastMomentSignature, lastThrowbackSignature;
   private boolean promptSubmitting;
   private final java.util.concurrent.ConcurrentLinkedQueue<String[]> taps =
       new java.util.concurrent.ConcurrentLinkedQueue<>();
@@ -192,9 +201,9 @@ final class HomeExtras {
     ((LinearLayout.LayoutParams) heart.getLayoutParams()).topMargin = 0;
     heart.setGravity(Gravity.CENTER_HORIZONTAL);
     heart.setBackground(u.shape(Ui.PALE, 22, 0x1a6b5cb5));
-    heart.setPadding(u.dp(14), u.dp(13), u.dp(14), u.dp(12));
+    heart.setPadding(u.dp(14), u.dp(11), u.dp(14), u.dp(11));
     LinearLayout summary = u.column();
-    summary.setMinimumHeight(u.dp(36));
+    summary.setMinimumHeight(u.dp(32));
     summary.setGravity(Gravity.CENTER_HORIZONTAL);
     LinearLayout statsLine = u.row(8);
     statsLine.setGravity(Gravity.CENTER);
@@ -235,21 +244,35 @@ final class HomeExtras {
     send.setBackground(
         new android.graphics.drawable.RippleDrawable(
             android.content.res.ColorStateList.valueOf(0x1f6c5ce7), sendSurface, null));
-    send.setElevation(u.dp(2));
+    send.setElevation(0);
     send.setContentDescription("Send a heart to " + partner());
     send.setOnClickListener(v -> send(v, ""));
-    LinearLayout.LayoutParams sendParams = new LinearLayout.LayoutParams(-1, u.dp(48));
-    sendParams.setMargins(u.dp(4), u.dp(10), u.dp(4), 0);
+    LinearLayout.LayoutParams sendParams = new LinearLayout.LayoutParams(-1, u.dp(46));
+    sendParams.setMargins(u.dp(4), u.dp(8), u.dp(4), 0);
     heart.addView(send, sendParams);
     if (Motion.enabled(activity)) {
       heartPulse = ObjectAnimator.ofPropertyValuesHolder(
           send,
-          PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.025f),
-          PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.025f));
-      heartPulse.setDuration(900);
+          PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.02f),
+          PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.02f));
+      heartPulse.setDuration(1100);
+      heartPulse.setInterpolator(Motion.EASE);
       heartPulse.setRepeatMode(ValueAnimator.REVERSE);
       heartPulse.setRepeatCount(ValueAnimator.INFINITE);
-      heartPulse.start();
+      activePulse = new java.lang.ref.WeakReference<>(heartPulse);
+      send.addOnAttachStateChangeListener(
+          new View.OnAttachStateChangeListener() {
+            public void onViewAttachedToWindow(View v) {
+              if (heartPulse != null && !closed && Motion.enabled(activity) && !scrolling) {
+                if (heartPulse.isPaused()) heartPulse.resume();
+                else if (!heartPulse.isRunning()) heartPulse.start();
+              }
+            }
+
+            public void onViewDetachedFromWindow(View v) {
+              if (heartPulse != null && heartPulse.isRunning()) heartPulse.pause();
+            }
+          });
     }
 
     partnerVibeText = u.text("", 11, Ui.PURPLE);
@@ -290,13 +313,13 @@ final class HomeExtras {
     }
     Motion.install(vibeRow);
     vibeScroll.addView(vibeRow);
-    u.add(root, vibeScroll, 10);
+    u.add(root, vibeScroll, 8);
 
     // 2. Balanced Together Counter Card (Clock left + Milestone Progress Ring right)
     LinearLayout clock = u.card(root, Ui.BLUE);
     ((LinearLayout.LayoutParams) clock.getLayoutParams()).topMargin = u.dp(8);
     clock.setBackground(u.shape(Ui.BLUE, 20, 0x146b5cb5));
-    clock.setPadding(u.dp(14), u.dp(11), u.dp(14), u.dp(11));
+    clock.setPadding(u.dp(14), u.dp(9), u.dp(14), u.dp(9));
     LinearLayout clockRow = u.row(10);
     clockRow.setGravity(Gravity.CENTER_VERTICAL);
     LinearLayout clockCopy = u.column();
@@ -339,9 +362,9 @@ final class HomeExtras {
     // 3. Uniform Equal-Height 2-Column Cards: Disposable Camera & Time Vault
     LinearLayout special = u.row(10);
     LinearLayout camera = u.column();
-    camera.setPadding(u.dp(13), u.dp(13), u.dp(13), u.dp(13));
+    camera.setPadding(u.dp(12), u.dp(10), u.dp(12), u.dp(10));
     camera.setBackground(u.shape(Ui.PALE, 20, 0x1a6b5cb5));
-    camera.setMinimumHeight(u.dp(108));
+    camera.setMinimumHeight(u.dp(88));
     LinearLayout camTop = u.row(6);
     camTop.setGravity(Gravity.CENTER_VERTICAL);
     FrameLayout camIconWrap = new FrameLayout(activity);
@@ -364,9 +387,9 @@ final class HomeExtras {
     special.addView(camera, new LinearLayout.LayoutParams(0, -1, 1));
 
     LinearLayout vault = u.column();
-    vault.setPadding(u.dp(13), u.dp(13), u.dp(13), u.dp(13));
+    vault.setPadding(u.dp(12), u.dp(10), u.dp(12), u.dp(10));
     vault.setBackground(u.shape(Ui.BLUE, 20, 0x1a6b5cb5));
-    vault.setMinimumHeight(u.dp(108));
+    vault.setMinimumHeight(u.dp(88));
     LinearLayout vaultTop = u.row(6);
     vaultTop.setGravity(Gravity.CENTER_VERTICAL);
     FrameLayout vaultIconWrap = new FrameLayout(activity);
@@ -391,13 +414,17 @@ final class HomeExtras {
 
     // 4. Dynamic 2.8.0 Cards (exact iOS order: Love Jar -> Today's Question -> Song of the Moment -> On This Day)
     loveJarSlot = u.column();
-    u.add(root, loveJarSlot, 10);
+    loveJarSlot.setVisibility(View.GONE);
+    u.add(root, loveJarSlot, 8);
     promptSlot = u.column();
-    u.add(root, promptSlot, 10);
+    promptSlot.setVisibility(View.GONE);
+    u.add(root, promptSlot, 8);
     momentSlot = u.column();
-    u.add(root, momentSlot, 10);
+    momentSlot.setVisibility(View.GONE);
+    u.add(root, momentSlot, 8);
     throwbackSlot = u.column();
-    u.add(root, throwbackSlot, 10);
+    throwbackSlot.setVisibility(View.GONE);
+    u.add(root, throwbackSlot, 8);
 
     // 5. Streamlined 4 shortcuts (2x2 grid, identical to iOS HomeHub)
     String[] names = {"Secret vocab", "Open when…", "Little things", "Our beginning"};
@@ -408,34 +435,34 @@ final class HomeExtras {
     for (int i = 0; i < names.length; i++) {
       if (i % columns == 0) {
         row = u.row(7);
-        u.add(root, row, i == 0 ? 10 : 7);
+        u.add(root, row, i == 0 ? 8 : 6);
       }
       final int destination = destinations[i];
       LinearLayout tile = u.row(7);
       tile.setGravity(Gravity.CENTER);
-      tile.setMinimumHeight(u.dp(44));
+      tile.setMinimumHeight(u.dp(42));
       tile.setPadding(u.dp(8), 0, u.dp(8), 0);
       android.graphics.drawable.GradientDrawable surface = u.shape(Color.WHITE, 16);
       surface.setStroke(u.dp(1), 0x176b5cb5);
       tile.setBackground(
           new android.graphics.drawable.RippleDrawable(
               android.content.res.ColorStateList.valueOf(0x196b5cb5), surface, null));
-      tile.addView(Glyph.view(activity, symbols[i], Ui.PURPLE), new LinearLayout.LayoutParams(u.dp(16), u.dp(18)));
+      tile.addView(Glyph.view(activity, symbols[i], Ui.PURPLE), new LinearLayout.LayoutParams(u.dp(16), u.dp(16)));
       TextView label = u.text(names[i], 12, Ui.PURPLE);
-      Compat.font(label, R.font.dm_sans, 500);
+      Compat.font(label, R.font.dm_sans, 600);
       label.setGravity(Gravity.CENTER);
-      label.setMaxLines(2);
-      label.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
-      label.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
-      tile.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+      label.setMaxLines(1);
+      label.setSingleLine(true);
+      label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+      tile.addView(label, new LinearLayout.LayoutParams(-2, -2));
       tile.setContentDescription(names[i]);
       tile.setOnClickListener(v -> open.open(destination));
-      row.addView(tile, new LinearLayout.LayoutParams(0, u.dp(44), 1));
+      row.addView(tile, new LinearLayout.LayoutParams(0, u.dp(42), 1));
     }
 
     // 6. Live Location Card (at bottom of Home Hub, identical to iOS)
     locationCard = ((MainActivity) activity).locationCard();
-    u.add(root, locationCard.view(), 10);
+    u.add(root, locationCard.view(), 8);
 
     update();
     return root;
@@ -752,9 +779,16 @@ final class HomeExtras {
     if (sig.equals(lastPromptSignature)) return;
     lastPromptSignature = sig;
     promptSlot.removeAllViews();
-    if (prompt == null) return;
+    if (prompt == null) {
+      promptSlot.setVisibility(View.GONE);
+      return;
+    }
     String question = prompt.optString("prompt", prompt.optString("question", ""));
-    if (question.isEmpty()) return;
+    if (question.isEmpty()) {
+      promptSlot.setVisibility(View.GONE);
+      return;
+    }
+    promptSlot.setVisibility(View.VISIBLE);
     LinearLayout card = u.card(promptSlot, Color.WHITE);
     ((LinearLayout.LayoutParams) card.getLayoutParams()).topMargin = 0;
     u.add(card, u.label("TODAY’S 1-TAP QUESTION"), 0);
@@ -873,6 +907,11 @@ final class HomeExtras {
     if (sig.toString().equals(lastJarSignature)) return;
     lastJarSignature = sig.toString();
     loveJarSlot.removeAllViews();
+    if (pinned.isEmpty()) {
+      loveJarSlot.setVisibility(View.GONE);
+      return;
+    }
+    loveJarSlot.setVisibility(View.VISIBLE);
     LinearLayout card = u.card(loveJarSlot, Color.WHITE);
     ((LinearLayout.LayoutParams) card.getLayoutParams()).topMargin = 0;
     card.setBackground(u.shape(Color.WHITE, 18, 0xffe6e2f5));
@@ -907,13 +946,18 @@ final class HomeExtras {
     if (sig.equals(lastMomentSignature)) return;
     lastMomentSignature = sig;
     momentSlot.removeAllViews();
+    boolean hasSong = moment != null && !moment.optString("title").isEmpty();
+    if (!hasSong) {
+      momentSlot.setVisibility(View.GONE);
+      return;
+    }
+    momentSlot.setVisibility(View.VISIBLE);
     LinearLayout card = u.card(momentSlot, Color.WHITE);
     ((LinearLayout.LayoutParams) card.getLayoutParams()).topMargin = 0;
     card.setBackground(u.shape(Color.WHITE, 18, 0xffe6e2f5));
     card.setPadding(u.dp(12), u.dp(12), u.dp(12), u.dp(12));
     LinearLayout row = u.row(12);
     row.setGravity(Gravity.CENTER_VERTICAL);
-    boolean hasSong = moment != null && !moment.optString("title").isEmpty();
     if (hasSong) {
       ImageView art = new ImageView(activity);
       art.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -978,7 +1022,11 @@ final class HomeExtras {
     if (sig.equals(lastThrowbackSignature)) return;
     lastThrowbackSignature = sig;
     throwbackSlot.removeAllViews();
-    if (item == null) return;
+    if (item == null) {
+      throwbackSlot.setVisibility(View.GONE);
+      return;
+    }
+    throwbackSlot.setVisibility(View.VISIBLE);
     LinearLayout card = u.card(throwbackSlot, Ui.BLUE);
     ((LinearLayout.LayoutParams) card.getLayoutParams()).topMargin = 0;
     card.setBackground(u.shape(Ui.BLUE, 18, 0x1a6b5cb5));
@@ -1080,6 +1128,10 @@ final class HomeExtras {
   void close() {
     if (closed) return;
     closed = true;
+    if (heartPulse != null) {
+      heartPulse.cancel();
+      heartPulse = null;
+    }
     if (locationCard != null) locationCard.close();
     main.removeCallbacksAndMessages(null);
     heartWriter.execute(

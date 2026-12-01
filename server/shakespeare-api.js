@@ -68,7 +68,7 @@ export function createShakespeareAPI({ collection = new GitHubMemoriesStore() } 
       if (!post || post.text !== change.text || post.date !== change.date || post.note !== change.note) {
         throw new TogetherError('Asechka could not confirm this quote. Keep it and retry with the same ID.');
       }
-      return json({ id: post.id, posted: true, url: 'https://asechka-website.vercel.app/quotes.html' });
+      return json({ id: post.id, posted: true, url: new URL('/quotes.html', request.url).href });
     } catch (error) {
       return json({ error: error instanceof TogetherError ? error.message : 'Asechka could not confirm this quote. Keep it and try again.' },
         error instanceof TogetherError ? error.status : 503);

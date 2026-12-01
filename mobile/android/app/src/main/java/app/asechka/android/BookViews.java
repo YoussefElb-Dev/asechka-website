@@ -69,10 +69,14 @@ final class BookViews {
     titleCol.addView(u.label(personal ? "KEEPSAKES & LETTERS" : "INSIDE JOKES & PHRASES"));
     u.add(titleCol, u.title(personal ? "Since us" : "Secret vocab", 19), 2);
     header.addView(titleCol, new LinearLayout.LayoutParams(0, -2, 1));
-    Button refreshBtn = u.pillButton("↻", false, this::refresh);
+    FrameLayout refreshBtn = new FrameLayout(activity);
+    refreshBtn.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x226b5cb5), u.shape(Ui.PALE, 999, 0x1a6b5cb5), null));
+    refreshBtn.addView(Glyph.view(activity, "refresh", Ui.INK), new FrameLayout.LayoutParams(u.dp(17), u.dp(17), Gravity.CENTER));
     refreshBtn.setContentDescription("Refresh our pages");
-    refreshBtn.setPadding(u.dp(12), u.dp(6), u.dp(12), u.dp(6));
-    header.addView(refreshBtn);
+    refreshBtn.setClickable(true);
+    refreshBtn.setFocusable(true);
+    refreshBtn.setOnClickListener(v -> refresh());
+    header.addView(refreshBtn, new LinearLayout.LayoutParams(u.dp(38), u.dp(38)));
     header.addView(u.pillButton("Done", false, () -> window.dismiss()));
     outer.addView(header);
     content = u.column();
@@ -185,14 +189,18 @@ final class BookViews {
       heroTop.addView(manageBtn);
     }
     hero.addView(heroTop);
+    if (!personal) {
+      TextView vocabTitle = u.title("Secret vocab", 24);
+      u.add(hero, vocabTitle, 6);
+    }
     u.add(
         hero,
         u.title(
             personal
                 ? "All the days\nthat became ours."
-                : "Secret vocab.\nOur private dictionary.",
-            26),
-        8);
+                : "Our private\ndictionary.",
+            personal ? 26 : 20),
+        personal ? 8 : 4);
     u.add(
         hero,
         u.text(
@@ -362,7 +370,11 @@ final class BookViews {
     }
     if (kind.equals("Recipe")) {
       Spinner filter =
-          u.spinner(new String[] {"All recipes", "Still on our wish list", "Tried together"}, 0);
+          u.spinner(
+              new String[] {"All recipes", "Still on our wish list", "Tried together"},
+              0,
+              android.graphics.Color.WHITE,
+              0x226b5cb5);
       u.add(content, filter, 12);
       filter.setOnItemSelectedListener(
           new AdapterView.OnItemSelectedListener() {
@@ -797,7 +809,9 @@ final class BookViews {
                 new String[] {"Youssef", "Asechka", "Both of us"},
                 source.optString("who").equals("me")
                     ? 0
-                    : source.optString("who").equals("asechka") ? 1 : 2);
+                    : source.optString("who").equals("asechka") ? 1 : 2,
+                android.graphics.Color.WHITE,
+                0x226b5cb5);
         u.add(body, who, 8);
         field("note", "What made you proud?", source, 3000, true);
       }
@@ -897,7 +911,9 @@ final class BookViews {
       Spinner picker =
           u.spinner(
               new String[] {"Not rated", "1 / 5", "2 / 5", "3 / 5", "4 / 5", "5 / 5"},
-              ratings == null ? 0 : ratings.optInt(key));
+              ratings == null ? 0 : ratings.optInt(key),
+              android.graphics.Color.WHITE,
+              0x226b5cb5);
       u.add(body, picker, 5);
       return picker;
     }

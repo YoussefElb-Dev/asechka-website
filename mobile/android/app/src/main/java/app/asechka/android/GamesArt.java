@@ -12,9 +12,12 @@ final class GamesArt extends View {
   private final Bitmap cover;
   private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
   private final RectF destination = new RectF();
+  private final Path clip = new Path();
+  private final float cornerRadius;
 
   GamesArt(Context context, int game) {
     super(context);
+    this.cornerRadius = 14f * context.getResources().getDisplayMetrics().density;
     setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     Bitmap image = covers.get(game);
     if (image == null) {
@@ -34,6 +37,11 @@ final class GamesArt extends View {
     float scale = Math.min(getWidth() / (float) cover.getWidth(), getHeight() / (float) cover.getHeight());
     float width = cover.getWidth() * scale, height = cover.getHeight() * scale;
     destination.set((getWidth() - width) / 2, (getHeight() - height) / 2, (getWidth() + width) / 2, (getHeight() + height) / 2);
+    clip.rewind();
+    clip.addRoundRect(destination, cornerRadius, cornerRadius, Path.Direction.CW);
+    canvas.save();
+    canvas.clipPath(clip);
     canvas.drawBitmap(cover, null, destination, paint);
+    canvas.restore();
   }
 }

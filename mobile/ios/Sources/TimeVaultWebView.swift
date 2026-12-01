@@ -64,7 +64,7 @@ struct VaultBrowser:UIViewRepresentable {
     func updateUIView(_ web:WKWebView,context:Context){}
     static func dismantleUIView(_ web:WKWebView,coordinator:Coordinator){web.evaluateJavaScript("window.dispatchEvent(new Event('pagehide'))");web.stopLoading();web.configuration.websiteDataStore.httpCookieStore.getAllCookies{cookies in for cookie in cookies{web.configuration.websiteDataStore.httpCookieStore.delete(cookie)}}}
     final class Coordinator:NSObject,WKNavigationDelegate,WKUIDelegate {
-        func webView(_ webView:WKWebView,decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping(WKNavigationActionPolicy)->Void){guard let url=action.request.url else{decisionHandler(.cancel);return};decisionHandler(url.scheme=="https"&&url.host=="asechka-website.vercel.app" ? .allow:.cancel)}
-        func webView(_ webView:WKWebView,requestMediaCapturePermissionFor origin:WKSecurityOrigin,initiatedByFrame frame:WKFrameInfo,type:WKMediaCaptureType,decisionHandler:@escaping(WKPermissionDecision)->Void){decisionHandler(origin.host=="asechka-website.vercel.app"&&type == .camera ? .prompt:.deny)}
+        func webView(_ webView:WKWebView,decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping(WKNavigationActionPolicy)->Void){guard let url=action.request.url else{decisionHandler(.cancel);return};decisionHandler(url.scheme=="https"&&url.host=="asechka-website.youssef-elboraei-2010.workers.dev" ? .allow:.cancel)}
+        func webView(_ webView:WKWebView,requestMediaCapturePermissionFor origin:WKSecurityOrigin,initiatedByFrame frame:WKFrameInfo,type:WKMediaCaptureType,decisionHandler:@escaping(WKPermissionDecision)->Void){decisionHandler(origin.host=="asechka-website.youssef-elboraei-2010.workers.dev"&&type == .camera ? .prompt:.deny)}
     }
 }

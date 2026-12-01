@@ -62,10 +62,14 @@ public final class DisposableCameraActivity extends Activity {
     barTitle.addView(u.label("SHARED FILM ROLL"));
     u.add(barTitle,u.title("Our disposable camera",19),2);
     bar.addView(barTitle,new LinearLayout.LayoutParams(0,-2,1));
-    Button refreshTop=u.pillButton("↻",false,this::refresh);
+    FrameLayout refreshTop=new FrameLayout(this);
+    refreshTop.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x226b5cb5),u.shape(Ui.PALE,999,0x1a6b5cb5),null));
+    refreshTop.addView(Glyph.view(this,"refresh",Ui.INK),new FrameLayout.LayoutParams(u.dp(17),u.dp(17),Gravity.CENTER));
     refreshTop.setContentDescription("Refresh our camera");
-    refreshTop.setPadding(u.dp(12),u.dp(6),u.dp(12),u.dp(6));
-    bar.addView(refreshTop);
+    refreshTop.setClickable(true);
+    refreshTop.setFocusable(true);
+    refreshTop.setOnClickListener(v->refresh());
+    bar.addView(refreshTop,new LinearLayout.LayoutParams(u.dp(38),u.dp(38)));
     bar.addView(u.pillButton("Done",false,this::finish));
     u.add(root,bar,0);
     JSONObject roll=current(); int cap=capacity(roll); int count=roll == null ? 0 : shots(roll).length();
@@ -194,14 +198,14 @@ public final class DisposableCameraActivity extends Activity {
   private void openCamera(){
     if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.CAMERA},244);return;}
     if(Camera.getNumberOfCameras()==0){notice="This device doesn’t have an available camera.";render();return;}
-    cameraDialog=new Dialog(this,android.R.style.Theme_Material_Light_NoActionBar);LinearLayout surface=u.column();surface.setPadding(u.dp(18),u.dp(18),u.dp(18),u.dp(24));surface.setBackgroundColor(Ui.BG);
+    cameraDialog=u.fullScreenDialog();LinearLayout surface=u.column();surface.setBackgroundColor(Ui.BG);u.applyWindowInsets(surface,18,14,18,20);
     u.add(surface,u.button("← Close camera",false,()->cameraDialog.dismiss()),0);u.add(surface,u.title("Keep this moment.",26),12);
     preview=new SurfaceView(this);surface.addView(preview,new LinearLayout.LayoutParams(-1,0,1));
     caption=u.input("A note for later · optional","",240,false);u.add(surface,caption,12);
     shutter=u.button("Keep this moment ●",true,this::take);shutter.setEnabled(false);u.add(surface,shutter,10);
     Button flip=u.button("Flip camera ↻",false,()->{if(Camera.getNumberOfCameras()>1){releaseCamera();cameraId=(cameraId+1)%Camera.getNumberOfCameras();startCamera();}});u.add(surface,flip,8);u.add(surface,u.text("No previews. No retakes. Just a little surprise.",12,Ui.MUTED),8);
     preview.getHolder().addCallback(new SurfaceHolder.Callback(){public void surfaceCreated(SurfaceHolder holder){startCamera();}public void surfaceChanged(SurfaceHolder holder,int format,int width,int height){}public void surfaceDestroyed(SurfaceHolder holder){releaseCamera();}});
-    cameraDialog.setContentView(surface);cameraDialog.setOnDismissListener(d->{releaseCamera();cameraDialog=null;render();});cameraDialog.show();cameraDialog.getWindow().setLayout(-1,-1);
+    cameraDialog.setContentView(surface);cameraDialog.setOnDismissListener(d->{releaseCamera();cameraDialog=null;render();});cameraDialog.show();surface.requestApplyInsets();
   }
   private void startCamera(){try{
     camera=Camera.open(cameraId);Camera.CameraInfo info=new Camera.CameraInfo();Camera.getCameraInfo(cameraId,info);int degrees=getWindowManager().getDefaultDisplay().getRotation()*90;int rotation=info.facing==Camera.CameraInfo.CAMERA_FACING_FRONT ? (360-(info.orientation+degrees)%360)%360 : (info.orientation-degrees+360)%360;camera.setDisplayOrientation(rotation);imageRotation=info.facing==Camera.CameraInfo.CAMERA_FACING_FRONT ? (info.orientation-degrees+360)%360 : (info.orientation+degrees)%360;

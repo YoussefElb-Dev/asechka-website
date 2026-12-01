@@ -9,7 +9,7 @@ import entry from '../api/shakespeare.js';
 
 process.env.SITE_PASSWORD = 'test-only-site-code';
 process.env.SESSION_SECRET = randomBytes(48).toString('hex');
-const origin = 'https://asechka-website.vercel.app';
+const origin = 'https://asechka-website.youssef-elboraei-2010.workers.dev';
 const key = () => createHash('sha256').update(process.env.SESSION_SECRET + '\0' + process.env.SITE_PASSWORD).digest();
 const cookie = () => 'asechka_session=' + sessionToken(key());
 const input = (extra = {}) => ({ operationId: randomUUID(), text: 'You feel like home.\nإنت راحة قلبي. ♡', date: '2026-10-31', language: 'arz', ...extra });

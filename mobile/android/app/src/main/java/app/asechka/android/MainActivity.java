@@ -918,7 +918,7 @@ public class MainActivity extends Activity implements SocialFeed.Host {
   private void settings(View anchor) {
     Ui.Sheet sheet = u.sheet("Our little settings", "");
     sheet.item("App updates", "Version " + updater.version() + " · check for a new release", "↻", false, updater::show);
-    LinearLayout profile=u.row(14);profile.setPadding(u.dp(16),u.dp(16),u.dp(16),u.dp(16));profile.setBackground(u.shape(Color.WHITE,16));profile.addView(SocialFeed.avatar(this,actor(),50),new LinearLayout.LayoutParams(u.dp(50),u.dp(50)));LinearLayout copy=u.column();copy.addView(u.title(person(),17));u.add(copy,u.text("Our little universe",15,Ui.MUTED),4);profile.addView(copy);sheet.items.addView(profile);
+    LinearLayout profile=u.row(14);profile.setPadding(u.dp(16),u.dp(14),u.dp(16),u.dp(14));profile.setBackground(u.shape(Color.WHITE,20,0x1a6b5cb5));profile.addView(SocialFeed.avatar(this,actor(),50),new LinearLayout.LayoutParams(u.dp(50),u.dp(50)));LinearLayout copy=u.column();copy.addView(u.title(person(),17));u.add(copy,u.text("Our little universe",14,Ui.MUTED),3);profile.addView(copy);u.add(sheet.items,profile,8);
     sheet.section("Feel a little more");
     sheet.toggle("Haptic feedback",prefs().getBoolean("haptics",true),on->prefs().edit().putBoolean("haptics",on).apply());
     sheet.toggle("Pause gentle animations",prefs().getBoolean("motion-paused",false),on->{prefs().edit().putBoolean("motion-paused",on).apply();render(true);});
@@ -1121,7 +1121,7 @@ public class MainActivity extends Activity implements SocialFeed.Host {
       final float startW = pillW;
       animator = ValueAnimator.ofFloat(0f, 1f);
       animator.setDuration(260);
-      animator.setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f));
+      animator.setInterpolator(Motion.SPRING_OUT);
       animator.addUpdateListener(
           a -> {
             float t = (float) a.getAnimatedValue();
@@ -1204,7 +1204,7 @@ public class MainActivity extends Activity implements SocialFeed.Host {
                   .scaleX(1f)
                   .scaleY(1f)
                   .setDuration(motion() ? 240 : 0)
-                  .setInterpolator(new OvershootInterpolator(1.1f))
+                  .setInterpolator(Motion.OVERSHOOT)
                   .start();
             }
             return false;
@@ -1304,7 +1304,7 @@ public class MainActivity extends Activity implements SocialFeed.Host {
     if (bottom.isLaidOut() && hadPill && motion()) {
       ChangeBounds cb = new ChangeBounds();
       cb.setDuration(240);
-      cb.setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f));
+      cb.setInterpolator(Motion.SPRING_OUT);
       TransitionManager.beginDelayedTransition(bottom, cb);
     }
     for (int position = 0; position < order.length; position++) {
@@ -1469,8 +1469,9 @@ public class MainActivity extends Activity implements SocialFeed.Host {
     stories.setHorizontalScrollBarEnabled(false);
     stories.setClipChildren(false);
     stories.setClipToPadding(false);
-    LinearLayout row = u.row(8);
-    row.setPadding(u.dp(16), u.dp(home ? 0 : 4), u.dp(16), u.dp(home ? 8 : 10));
+    LinearLayout row = u.row(6);
+    int rowPadH = u.dp(home ? 16 : 14);
+    row.setPadding(rowPadH, u.dp(home ? 0 : 4), rowPadH, u.dp(home ? 8 : 10));
     String[] titles = {"Create", "Our corner", "Our days", savedPosts ? "All posts" : "Saved"};
     String[] symbols = {"plus", "heart", "sparkles", "bookmark"};
     for(int i=0;i<titles.length;i++){
@@ -1478,14 +1479,15 @@ public class MainActivity extends Activity implements SocialFeed.Host {
       final int action=i;
       LinearLayout story=u.column();story.setGravity(Gravity.CENTER);
       boolean activeSaved = i == 3 && savedPosts;
-      LinearLayout pill=u.row(6);pill.setGravity(Gravity.CENTER);pill.setPadding(u.dp(8),0,u.dp(8),0);
+      LinearLayout pill=u.row(5);pill.setGravity(Gravity.CENTER);pill.setPadding(u.dp(6),0,u.dp(6),0);
       pill.setBackground(u.shape(activeSaved ? Ui.PRIMARY : Color.WHITE, 100, activeSaved ? Ui.PRIMARY : 0x226b5cb5));
-      pill.addView(Glyph.view(this,symbols[i],activeSaved ? Color.WHITE : Ui.PURPLE),new LinearLayout.LayoutParams(u.dp(15),u.dp(15)));
+      pill.addView(Glyph.view(this,symbols[i],activeSaved ? Color.WHITE : Ui.PURPLE),new LinearLayout.LayoutParams(u.dp(14),u.dp(14)));
       TextView name=u.text(titles[i],12,activeSaved ? Color.WHITE : Ui.INK);Compat.font(name,R.font.dm_sans,600);name.setSingleLine(true);pill.addView(name);
-      story.addView(pill,new LinearLayout.LayoutParams(-1,u.dp(42)));
+      story.addView(pill,new LinearLayout.LayoutParams(-1,u.dp(40)));
       story.setContentDescription(titles[i]);
       story.setOnClickListener(v->{if(action==0)choosePost();if(action==1)ourCorner();if(action==2)select(3);if(action==3){savedPosts=!savedPosts;clearFeedCache(-1);render(false);}});
-      row.addView(story,new LinearLayout.LayoutParams(0,-2,1));
+      float weight = home ? 1f : (i == 1 ? 1.24f : i == 2 ? 1.04f : (i == 3 && savedPosts ? 1.02f : 0.86f));
+      row.addView(story,new LinearLayout.LayoutParams(0,-2,weight));
     }
     header.addView(row);
     LinearLayout intro = u.column();
@@ -1528,23 +1530,44 @@ public class MainActivity extends Activity implements SocialFeed.Host {
             15,
             Ui.MUTED),
         4);
+    if (screen == 5 && !savedPosts) {
+      u.add(intro, memoriesSwitcher(2), 14);
+    }
     if (screen == 1) {
       u.add(intro, memoriesSwitcher(memoryFilter), 14);
       if (memoryFilter == 1) {
         LinearLayout sections = u.row(3);sections.setBackground(u.shape(Ui.PALE,100,0x186b5cb5));sections.setPadding(u.dp(3),u.dp(3),u.dp(3),u.dp(3));
         String[] values = {"all", "memories", "photography"};
         String[] names = {"All", "Memories", "Photography"};
+        final Button[] sectionButtons = new Button[values.length];
         for (int i = 0; i < values.length; i++) {
           final String section = values[i];
           boolean activeSec = section.equals(photoSection);
           Button choice = u.textButton(names[i], () -> {
             photoSection = section;
-            clearFeedCache(1);
-            render(false);
+            for (int j = 0; j < values.length; j++) {
+              boolean activeJ = values[j].equals(photoSection);
+              sectionButtons[j].setTextColor(activeJ ? 0xff6c5ce7 : Ui.MUTED);
+              Compat.font(sectionButtons[j], R.font.dm_sans, activeJ ? 700 : 600);
+              sectionButtons[j].setBackground(
+                  u.shape(activeJ ? Color.WHITE : Color.TRANSPARENT, 100, activeJ ? 0x186b5cb5 : 0));
+              sectionButtons[j].setSelected(activeJ);
+            }
+            TextView headingLabel = (TextView) intro.getChildAt(0);
+            TextView headingTitle = (TextView) intro.getChildAt(1);
+            headingLabel.setText(
+                photoSection.equals("photography") ? "EVERYDAY FRAMES" : "OUR SHARED TIMELINE");
+            headingTitle.setText(
+                photoSection.equals("photography") ? "Photography." : "Our memories.");
+            if (feed != null) {
+              feed.photoSection(photoSection);
+              feed.submit(memories, false);
+            }
           });
           choice.setTextSize(12);choice.setTextColor(activeSec?0xff6c5ce7:Ui.MUTED);Compat.font(choice,R.font.dm_sans,activeSec?700:600);choice.setMinHeight(u.dp(32));choice.setMinimumHeight(u.dp(32));choice.setPadding(u.dp(6),0,u.dp(6),0);choice.setBackground(u.shape(activeSec?Color.WHITE:Color.TRANSPARENT,100,activeSec?0x186b5cb5:0));
           choice.setContentDescription("Photo collection: " + names[i]);
           choice.setSelected(activeSec);
+          sectionButtons[i] = choice;
           sections.addView(choice, new LinearLayout.LayoutParams(0, u.dp(32), 1));
         }
         u.add(intro, sections, 8);
@@ -1766,6 +1789,7 @@ public class MainActivity extends Activity implements SocialFeed.Host {
         if (idx == 3) {
           select(2);
         } else {
+          if (idx == 0) photoSection = "all";
           memoryFilter = idx;
           if (screen != 1) {
             select(1);
@@ -1935,7 +1959,8 @@ public class MainActivity extends Activity implements SocialFeed.Host {
     final String draftKey = "comment-draft:" + actor() + ":" + original.key();
     LinearLayout body = u.column();
     body.setPadding(u.dp(18), u.dp(12), u.dp(18), u.dp(16));
-    body.setBackground(u.shape(Ui.BG, 28, 0x266b5cb5));
+    body.setBackground(u.topRoundedShape(Ui.BG, 28, 0x246b5cb5));
+    body.setClipToOutline(true);
     View handle = new View(this);
     handle.setBackground(u.shape(0xffc8c8db, 3));
     LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(u.dp(38), u.dp(4));
@@ -1969,17 +1994,49 @@ public class MainActivity extends Activity implements SocialFeed.Host {
     Button send = u.pillButton("Send", true, null);
     entry.addView(send);
     u.add(body, entry, 8);
-    Dialog dialog = new Dialog(this);
+    Dialog dialog =
+        new Dialog(this) {
+          @Override
+          public boolean dispatchTouchEvent(MotionEvent ev) {
+            Ui.dismissKeyboardOnOutsideTap(MainActivity.this, getWindow(), ev, body);
+            return super.dispatchTouchEvent(ev);
+          }
+        };
     dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-    dialog.setContentView(body);
+    body.setClickable(true);
+    FrameLayout commentBackdrop = new FrameLayout(this);
+    commentBackdrop.setOnClickListener(v -> dialog.dismiss());
+    FrameLayout.LayoutParams cbp =
+        new FrameLayout.LayoutParams(
+            Math.min(getResources().getDisplayMetrics().widthPixels, u.dp(560)),
+            (int) (getResources().getDisplayMetrics().heightPixels * .82f),
+            Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+    commentBackdrop.addView(body, cbp);
+    dialog.setContentView(commentBackdrop);
     track(dialog);
     dialog.show();
-    dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-    dialog
-        .getWindow()
-        .setLayout(-1, (int) (getResources().getDisplayMetrics().heightPixels * .82f));
-    dialog.getWindow().setGravity(Gravity.BOTTOM);
-    dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+    Window cw = dialog.getWindow();
+    if (cw != null) {
+      u.configureDialogWindow(cw, true, Ui.BG, true);
+      cw.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+      cw.setLayout(-1, -1);
+      WindowManager.LayoutParams clp = cw.getAttributes();
+      clp.dimAmount = .32f;
+      clp.gravity = Gravity.BOTTOM;
+      cw.setAttributes(clp);
+      cw.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
+    }
+    commentBackdrop.setOnApplyWindowInsetsListener(
+        (v, insets) -> {
+          body.setPadding(u.dp(18), u.dp(12), u.dp(18), u.dp(14) + Ui.bottomInset(insets));
+          return insets;
+        });
+    commentBackdrop.requestApplyInsets();
+    if (motion()) {
+      body.setTranslationY(u.dp(56));
+      body.setAlpha(0f);
+      body.animate().translationY(0f).alpha(1f).withLayer().setDuration(240).setInterpolator(Motion.SPRING_OUT).start();
+    }
     Runnable[] update = {null};
     update[0] =
         () -> {
@@ -2264,7 +2321,7 @@ public class MainActivity extends Activity implements SocialFeed.Host {
       connectionMessage +=
           api.store.conflicts()
               ? " · changes need review"
-              : " · " + count + " changes waiting to sync";
+              : " · " + count + (count == 1 ? " change waiting to sync" : " changes waiting to sync");
     if (!error.isEmpty()) connectionMessage += " · " + error;
     if (notice != null) notice.setText(connectionMessage);
   }
@@ -2577,9 +2634,7 @@ public class MainActivity extends Activity implements SocialFeed.Host {
     Button letter = u.button(isAsnat() ? "Your letter" : "Letter to Asnat", true, this::letter);
     actions.addView(letter, new LinearLayout.LayoutParams(0, -2, 1));
     Button love = u.button("Send a little love ♡", false, () -> localLove(loveAnchor()));
-    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-    lp.leftMargin = u.dp(8);
-    actions.addView(love, lp);
+    actions.addView(love, new LinearLayout.LayoutParams(0, -2, 1));
     u.add(content, actions, 18);
     LinearLayout moment = u.card(content, Color.WHITE);
     u.add(moment, u.label("A LITTLE MOMENT, JUST FOR US"), 0);
@@ -2618,7 +2673,7 @@ public class MainActivity extends Activity implements SocialFeed.Host {
     Compat.font(kLabel, R.font.dm_sans, 700);
     keepsakesCard.addView(kLabel);
     u.add(keepsakesCard, u.button("Since us · letters & little things", true, () -> book.show(true)), 8);
-    shortcutRow.addView(keepsakesCard, new LinearLayout.LayoutParams(0, -2, 1));
+    shortcutRow.addView(keepsakesCard, new LinearLayout.LayoutParams(0, -1, 1));
     LinearLayout vocabCard = u.column();
     vocabCard.setPadding(u.dp(14), u.dp(14), u.dp(14), u.dp(14));
     vocabCard.setBackground(u.shape(Color.WHITE, 18, 0x226b5cb5));
@@ -2626,7 +2681,7 @@ public class MainActivity extends Activity implements SocialFeed.Host {
     Compat.font(vLabel, R.font.dm_sans, 700);
     vocabCard.addView(vLabel);
     u.add(vocabCard, u.button("Secret vocab", false, () -> book.show(false)), 8);
-    shortcutRow.addView(vocabCard, new LinearLayout.LayoutParams(0, -2, 1));
+    shortcutRow.addView(vocabCard, new LinearLayout.LayoutParams(0, -1, 1));
     u.add(content, shortcutRow, 18);
     birthdayCard(content);
     dailyCard(content);
@@ -3011,32 +3066,42 @@ public class MainActivity extends Activity implements SocialFeed.Host {
   }
 
   private void photoViewer(JSONArray photos, int initial) {
-    Dialog dialog = new Dialog(this, android.R.style.Theme_Material_Light_NoActionBar);
+    Dialog dialog = u.fullScreenDialog(0xFF15131D, false);
     LinearLayout layout = u.column();
     layout.setBackgroundColor(0xFF15131D);
-    layout.setPadding(u.dp(14), u.dp(16), u.dp(14), u.dp(20));
-    Button close = u.button("Close  ×", false, dialog::dismiss);
-    u.add(layout, close, 0);
+    u.applyWindowInsets(layout, 16, 12, 16, 16);
+    LinearLayout topBar = u.row(8);
+    TextView topCounter = u.text("", 13, 0xFFE2DCF0);
+    Compat.font(topCounter, R.font.dm_sans, 600);
+    topBar.addView(topCounter, new LinearLayout.LayoutParams(0, -2, 1));
+    Button close = u.pillButton("Close  ×", false, dialog::dismiss);
+    close.setTextColor(Color.WHITE);
+    close.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33ffffff), u.shape(0x2effffff, 999, 0x38ffffff), null));
+    topBar.addView(close);
+    u.add(layout, topBar, 0);
     Ui.ZoomImage image = new Ui.ZoomImage(this);
     layout.addView(image, new LinearLayout.LayoutParams(-1, 0, 1));
     TextView caption = u.text("", 16, Color.WHITE);
     u.add(layout, caption, 12);
     TextView count = u.text("Pinch to zoom · drag to explore", 12, 0xFFCAC2DB);
-    u.add(layout, count, 8);
+    u.add(layout, count, 6);
     final int[] index = {initial};
+    final int[] dir = {1};
     Runnable update =
         () -> {
           JSONObject item = at(photos, index[0]);
           image.reset();
           image.setContentDescription(item.optString("caption", "A picture of us"));
           images.load(photoSource(item), image);
-          Motion.enter(image, 1);
+          Motion.enter(image, dir[0]);
           caption.setText(item.optString("caption"));
-          count.setText((index[0] + 1) + " / " + photos.length() + (photos.length() > 1 ? "  ·  Swipe · pinch to zoom" : "  ·  Pinch to zoom"));
+          topCounter.setText((index[0] + 1) + " / " + photos.length());
+          count.setText(photos.length() > 1 ? "Swipe · pinch to zoom · drag to explore" : "Pinch to zoom · drag to explore");
         };
     image.setOnSwipe(
         delta -> {
           if (photos.length() > 1) {
+            dir[0] = delta;
             index[0] = Compat.wrap(index[0] + delta, photos.length());
             update.run();
           }
@@ -3047,17 +3112,23 @@ public class MainActivity extends Activity implements SocialFeed.Host {
             "← Previous",
             false,
             () -> {
+              dir[0] = -1;
               index[0] = Compat.wrap(index[0] - 1, photos.length());
               update.run();
             });
+    prev.setTextColor(Color.WHITE);
+    prev.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33ffffff), u.shape(0x26ffffff, 16, 0x2effffff), null));
     Button next =
         u.button(
             "Next →",
             false,
             () -> {
+              dir[0] = 1;
               index[0] = (index[0] + 1) % photos.length();
               update.run();
             });
+    next.setTextColor(Color.WHITE);
+    next.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33ffffff), u.shape(0x26ffffff, 16, 0x2effffff), null));
     controls.addView(prev, new LinearLayout.LayoutParams(0, -2, 1));
     controls.addView(next, new LinearLayout.LayoutParams(0, -2, 1));
     u.add(layout, controls, 14);
@@ -3065,16 +3136,6 @@ public class MainActivity extends Activity implements SocialFeed.Host {
     dialog.setContentView(layout);
     track(dialog);
     dialog.show();
-    dialog.getWindow().setLayout(-1, -1);
-    layout.setOnApplyWindowInsetsListener(
-        (v, insets) -> {
-          v.setPadding(
-              u.dp(14) + insets.getSystemWindowInsetLeft(),
-              u.dp(12) + insets.getSystemWindowInsetTop(),
-              u.dp(14) + insets.getSystemWindowInsetRight(),
-              u.dp(14) + insets.getSystemWindowInsetBottom());
-          return insets;
-        });
     layout.requestApplyInsets();
     update.run();
   }
@@ -3118,7 +3179,12 @@ public class MainActivity extends Activity implements SocialFeed.Host {
       }
     }
     Button find=u.button("Find a song for our Top 10",false,this::searchMusic);
-    Glyph.leading(find,"search",Ui.PURPLE,17,8);
+    Glyph searchGlyph=new Glyph("search",Ui.PURPLE);
+    searchGlyph.setBounds(0,0,u.dp(16),u.dp(16));
+    android.text.SpannableStringBuilder findLabel=new android.text.SpannableStringBuilder("  Find a song for our Top 10");
+    findLabel.setSpan(new android.text.style.ImageSpan(searchGlyph,Build.VERSION.SDK_INT>=29?android.text.style.DynamicDrawableSpan.ALIGN_CENTER:android.text.style.DynamicDrawableSpan.ALIGN_BASELINE),0,1,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    find.setText(findLabel);
+    find.setContentDescription("Find a song for our Top 10");
     u.add(content,find,16);
     if(music==null){empty(content,"Gathering our soundtrack…","Your saved songs will appear here.");return;}
     if(!writable(music))u.add(content,u.text("Shared saving is being connected. You can still search and listen.",13,Ui.MUTED),16);
@@ -3159,12 +3225,16 @@ public class MainActivity extends Activity implements SocialFeed.Host {
       if(song.optBoolean("pending"))u.add(card,u.text("Saved on phone · waiting to sync",12,Ui.PURPLE),14);
       if(!song.optString("note").isEmpty())u.add(card,u.text(song.optString("note"),15,Ui.INK),14);
       if(!song.optString("album").isEmpty())u.add(card,u.text(song.optString("album"),12,Ui.MUTED),12);
+      LinearLayout listenRow=u.row(8);
       Button apple=u.textButton("Listen on Apple Music",()->openLink(song.optString("trackUrl")));
-      apple.setGravity(Gravity.LEFT|Gravity.CENTER_VERTICAL);apple.setPadding(0,0,0,0);u.add(card,apple,5);
+      apple.setTextSize(12);apple.setPadding(u.dp(10),u.dp(6),u.dp(10),u.dp(6));apple.setSingleLine(true);apple.setEllipsize(android.text.TextUtils.TruncateAt.END);
       Button spotify=u.textButton("Find on Spotify",()->{
         try{openLink("https://open.spotify.com/search/"+URLEncoder.encode(song.optString("title")+" "+song.optString("artist"),"UTF-8"));}catch(Exception ignored){}
       });
-      spotify.setGravity(Gravity.LEFT|Gravity.CENTER_VERTICAL);spotify.setPadding(0,0,0,0);u.add(card,spotify,0);
+      spotify.setTextSize(12);spotify.setPadding(u.dp(10),u.dp(6),u.dp(10),u.dp(6));spotify.setSingleLine(true);spotify.setEllipsize(android.text.TextUtils.TruncateAt.END);
+      listenRow.addView(apple,new LinearLayout.LayoutParams(0,-2,1));
+      listenRow.addView(spotify,new LinearLayout.LayoutParams(0,-2,1));
+      u.add(card,listenRow,10);
     }
   }
 
@@ -3279,7 +3349,7 @@ public class MainActivity extends Activity implements SocialFeed.Host {
       spots[i - 1] =
           "#" + i + " · " + (existing == null ? "An empty place" : existing.optString("title"));
     }
-    Spinner rank = u.spinner(spots, preferred > 0 ? preferred - 1 : 0);
+    Spinner rank = u.spinner(spots, preferred > 0 ? preferred - 1 : 0, Ui.BG, 0x1a6b5cb5);
     u.add(body, rank, 8);
     u.add(body, u.label("A LITTLE NOTE · OPTIONAL"), 16);
     JSONObject existing = preferred > 0 ? trackAt(preferred) : null;
@@ -3509,13 +3579,14 @@ public class MainActivity extends Activity implements SocialFeed.Host {
           content,
           u.text("Shared saving is being connected. Our memories are safe.", 13, Ui.MUTED),
           14);
-    LinearLayout filters = u.row(2);filters.setBackground(u.shape(Ui.PALE,9));filters.setPadding(u.dp(2),u.dp(2),u.dp(2),u.dp(2));
+    LinearLayout filters = u.row(3);filters.setBackground(u.shape(Ui.PALE,100,0x146b5cb5));filters.setPadding(u.dp(4),u.dp(4),u.dp(4),u.dp(4));
     String[] choices = {"All", "Still dreaming", "Made memories"};
     for (int i = 0; i < 3; i++) {
       final int pick = i;
-      Button segment=u.textButton(choices[i],()->{filter=pick;render(true);});segment.setTextSize(12);segment.setTextColor(Ui.INK);segment.setMinHeight(u.dp(30));segment.setMinimumHeight(u.dp(30));segment.setPadding(u.dp(4),0,u.dp(4),0);segment.setBackground(u.shape(filter==i?Color.WHITE:Color.TRANSPARENT,7));filters.addView(segment,new LinearLayout.LayoutParams(0,u.dp(30),1));
+      boolean active = filter == i;
+      Button segment=u.textButton(choices[i],()->{filter=pick;render(true);});segment.setTextSize(12);Compat.font(segment,R.font.dm_sans,active?700:500);segment.setTextColor(active?0xff6c5ce7:Ui.MUTED);segment.setMinHeight(u.dp(34));segment.setMinimumHeight(u.dp(34));segment.setPadding(u.dp(6),0,u.dp(6),0);segment.setSingleLine(true);segment.setEllipsize(android.text.TextUtils.TruncateAt.END);segment.setBackground(active?u.shape(Color.WHITE,100,0x146b5cb5):null);filters.addView(segment,new LinearLayout.LayoutParams(0,u.dp(34),1));
     }
-    u.add(content,filters,20);
+    u.add(content,filters,18);
     JSONArray plans = array(together, "bucketList");
     int shown = 0;
     for (int i = 0; i < plans.length(); i++) {
@@ -3739,6 +3810,7 @@ public class MainActivity extends Activity implements SocialFeed.Host {
       selectedPhoto = draft.has("photo") ? draft.optString("photo") : null;
       LinearLayout shell = u.column();
       shell.setBackgroundColor(Ui.BG);
+      u.applyWindowInsets(shell, 0, 0, 0, 0);
       LinearLayout toolbar = u.row(10);
       toolbar.setGravity(Gravity.CENTER_VERTICAL);
       toolbar.setPadding(u.dp(18), u.dp(12), u.dp(18), u.dp(12));
@@ -3977,26 +4049,10 @@ public class MainActivity extends Activity implements SocialFeed.Host {
     void show() {
       track(dialog);
       dialog.show();
-      dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
-      dialog.getWindow().setLayout(-1, -1);
-      dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-      dialog
-          .getWindow()
-          .getDecorView()
-          .setOnApplyWindowInsetsListener(
-              (view, insets) -> {
-                if (Build.VERSION.SDK_INT >= 30) {
-                  android.graphics.Insets sys = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
-                  view.setPadding(sys.left, sys.top, sys.right, sys.bottom);
-                } else {
-                  view.setPadding(
-                      insets.getSystemWindowInsetLeft(),
-                      insets.getSystemWindowInsetTop(),
-                      insets.getSystemWindowInsetRight(),
-                      insets.getSystemWindowInsetBottom());
-                }
-                return insets;
-              });
+      if (dialog.getWindow() != null) {
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        dialog.getWindow().getDecorView().requestApplyInsets();
+      }
       dialog.setOnDismissListener(
           d -> {
             main.removeCallbacks(saveDraft);
@@ -4426,19 +4482,39 @@ public class MainActivity extends Activity implements SocialFeed.Host {
     TextView counter = u.text(wordDraft.length() + " / 1,500", 12, Ui.MUTED);
     counter.setGravity(Gravity.END);
     u.add(c, counter, 6);
+    int pickerLabelWidth =
+        Math.max(u.dp(64), Math.round(64 * getResources().getDisplayMetrics().scaledDensity));
     LinearLayout sourceRow = u.row(8);
-    sourceRow.setPadding(u.dp(14), u.dp(4), u.dp(10), u.dp(4));
-    sourceRow.setBackground(u.shape(Ui.BG, 14, 0x166b5cb5));
-    sourceRow.addView(u.title("Source", 14));
+    sourceRow.setGravity(Gravity.CENTER_VERTICAL);
+    sourceRow.setMinimumHeight(u.dp(50));
+    sourceRow.setPadding(u.dp(14), u.dp(3), u.dp(10), u.dp(3));
+    sourceRow.setBackground(u.shape(Ui.BG, 14, 0x186b5cb5));
+    TextView sourceLabel = u.text("Source", 15, Ui.INK);
+    Compat.font(sourceLabel, R.font.dm_sans, 600);
+    sourceLabel.setSingleLine(true);
+    sourceLabel.setIncludeFontPadding(false);
+    sourceLabel.setMinimumHeight(u.dp(44));
+    sourceLabel.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+    sourceLabel.setMinWidth(pickerLabelWidth);
+    sourceRow.addView(sourceLabel, new LinearLayout.LayoutParams(pickerLabelWidth, -2));
     sourceRow.addView(source, new LinearLayout.LayoutParams(0, -2, 1));
     u.add(c, sourceRow, 12);
     Spinner tone =
         u.spinner(
             new String[] {"Natural & everyday", "A little sweeter", "Soft & poetic"}, toneChoice);
     LinearLayout toneRow = u.row(8);
-    toneRow.setPadding(u.dp(14), u.dp(4), u.dp(10), u.dp(4));
-    toneRow.setBackground(u.shape(Ui.BG, 14, 0x166b5cb5));
-    toneRow.addView(u.title("Tone", 14));
+    toneRow.setGravity(Gravity.CENTER_VERTICAL);
+    toneRow.setMinimumHeight(u.dp(50));
+    toneRow.setPadding(u.dp(14), u.dp(3), u.dp(10), u.dp(3));
+    toneRow.setBackground(u.shape(Ui.BG, 14, 0x186b5cb5));
+    TextView toneLabel = u.text("Tone", 15, Ui.INK);
+    Compat.font(toneLabel, R.font.dm_sans, 600);
+    toneLabel.setSingleLine(true);
+    toneLabel.setIncludeFontPadding(false);
+    toneLabel.setMinimumHeight(u.dp(44));
+    toneLabel.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+    toneLabel.setMinWidth(pickerLabelWidth);
+    toneRow.addView(toneLabel, new LinearLayout.LayoutParams(pickerLabelWidth, -2));
     toneRow.addView(tone, new LinearLayout.LayoutParams(0, -2, 1));
     u.add(c, toneRow, 10);
     u.add(c, u.label("TARGET LANGUAGES"), 16);
@@ -4447,14 +4523,16 @@ public class MainActivity extends Activity implements SocialFeed.Host {
       final int index = i;
       targets[i] = new Switch(this);
       targets[i].setMinimumHeight(u.dp(46));
-      targets[i].setPadding(u.dp(12), u.dp(6), u.dp(12), u.dp(6));
-      targets[i].setBackground(u.shape(Ui.BG, 12, 0x126b5cb5));
+      targets[i].setGravity(Gravity.CENTER_VERTICAL);
+      targets[i].setIncludeFontPadding(false);
+      targets[i].setPadding(u.dp(14), u.dp(6), u.dp(12), u.dp(6));
+      targets[i].setBackground(u.shape(Ui.BG, 12, 0x146b5cb5));
       targets[i].setSplitTrack(false);
       targets[i].setThumbTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
       targets[i].setTrackTintList(
           new android.content.res.ColorStateList(
               new int[][] {new int[] {android.R.attr.state_checked}, new int[] {}},
-              new int[] {Ui.PURPLE, 0xffe4e5ea}));
+              new int[] {Ui.PURPLE, 0xffd0d5e4}));
       targets[i].setText(languageNames[i]);
       targets[i].setTextSize(15);
       Compat.font(targets[i], R.font.dm_sans, 500);
@@ -4491,12 +4569,14 @@ public class MainActivity extends Activity implements SocialFeed.Host {
     translatorStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     u.add(c, translatorStatus, 12);
     LinearLayout helperBtns = u.row(8);
-    helperBtns.addView(
-        u.textButton("Check the connection", this::checkTranslator),
-        new LinearLayout.LayoutParams(0, -2, 1));
-    helperBtns.addView(
-        u.textButton("Saved translations", this::translationHistory),
-        new LinearLayout.LayoutParams(0, -2, 1));
+    Button checkBtn = u.textButton("Check the connection", this::checkTranslator);
+    checkBtn.setTextSize(13);
+    checkBtn.setPadding(u.dp(10), u.dp(8), u.dp(10), u.dp(8));
+    Button savedBtn = u.textButton("Saved translations", this::translationHistory);
+    savedBtn.setTextSize(13);
+    savedBtn.setPadding(u.dp(10), u.dp(8), u.dp(10), u.dp(8));
+    helperBtns.addView(checkBtn, new LinearLayout.LayoutParams(0, -1, 1));
+    helperBtns.addView(savedBtn, new LinearLayout.LayoutParams(0, -1, 1));
     u.add(c, helperBtns, 10);
     u.add(
         content,

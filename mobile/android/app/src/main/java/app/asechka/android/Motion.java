@@ -13,6 +13,9 @@ final class Motion {
   private static final Set<View> bound = Collections.newSetFromMap(new WeakHashMap<>());
   private static final Set<View> revealed = Collections.newSetFromMap(new WeakHashMap<>());
   static final android.view.animation.Interpolator EASE = new PathInterpolator(.2f, 0f, 0f, 1f);
+  static final android.view.animation.Interpolator SPRING_OUT = new PathInterpolator(0.22f, 1f, 0.36f, 1f);
+  static final android.view.animation.Interpolator OVERSHOOT = new OvershootInterpolator(1.15f);
+  static final android.view.animation.Interpolator DECEL = new DecelerateInterpolator();
 
   static void customTouch(View view) {
     bound.add(view);
@@ -58,8 +61,8 @@ final class Motion {
               v.animate()
                   .scaleX(1)
                   .scaleY(1)
-                  .setDuration(enabled(v.getContext()) ? 280 : 0)
-                  .setInterpolator(new OvershootInterpolator(1.2f))
+                  .setDuration(enabled(v.getContext()) ? 240 : 0)
+                  .setInterpolator(OVERSHOOT)
                   .start();
             }
             return false;
@@ -103,7 +106,7 @@ final class Motion {
 
           {
             animator.setDuration(1000);
-            animator.setInterpolator(new DecelerateInterpolator());
+            animator.setInterpolator(DECEL);
             animator.addUpdateListener(
                 a -> {
                   progress = (float) a.getAnimatedValue();
@@ -167,7 +170,7 @@ final class Motion {
         .translationX(0)
         .withLayer()
         .setDuration(210)
-        .setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f))
+        .setInterpolator(SPRING_OUT)
         .start();
   }
 
@@ -188,7 +191,8 @@ final class Motion {
     view.animate()
         .alpha(0)
         .translationX(-direction * distance)
-        .setDuration(150)
+        .withLayer()
+        .setDuration(140)
         .setInterpolator(EASE)
         .withEndAction(
             () -> {
@@ -197,8 +201,9 @@ final class Motion {
               view.animate()
                   .alpha(1)
                   .translationX(0)
-                  .setDuration(330)
-                  .setInterpolator(EASE)
+                  .withLayer()
+                  .setDuration(260)
+                  .setInterpolator(SPRING_OUT)
                   .start();
             })
         .start();

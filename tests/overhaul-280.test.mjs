@@ -198,15 +198,15 @@ test('Vercel 12-function limit, version 2.8.0 (36) parity, scope rules, and JS/S
   assert.equal(vercel.ignoreCommand, 'node scripts/vercel-ignore.mjs');
   assert(vercel.rewrites.some(r => r.source === '/api/daily-memory' && r.destination.includes('__route=daily-memory')));
 
-  // Version parity 3.0.1 (49)
+  // Version parity 3.1.0 (50)
   const iosYml = await readFile(new URL('../mobile/ios/project.yml', import.meta.url), 'utf8');
   const gradle = await readFile(new URL('../mobile/android/app/build.gradle', import.meta.url), 'utf8');
   const buildPs1 = await readFile(new URL('../mobile/android/build.ps1', import.meta.url), 'utf8');
-  assert(/MARKETING_VERSION:\s*'?3\.0\.1'?/.test(iosYml));
-  assert(/CURRENT_PROJECT_VERSION:\s*'?49'?/.test(iosYml));
-  assert(gradle.includes('versionCode 49'));
-  assert(gradle.includes("versionName '3.0.1'"));
-  assert(buildPs1.includes("'49'") && buildPs1.includes("'3.0.1'"));
+  assert(/MARKETING_VERSION:\s*'?3\.1\.0'?/.test(iosYml));
+  assert(/CURRENT_PROJECT_VERSION:\s*'?50'?/.test(iosYml));
+  assert(gradle.includes('versionCode 50'));
+  assert(gradle.includes("versionName '3.1.0'"));
+  assert(buildPs1.includes("'50'") && buildPs1.includes("'3.1.0'"));
 
   // Scope check: Bucket List & Post Comments preserved; Tiny Victories & Recipes UI removed
   const togetherHtml = await readFile(new URL('../dist/together.html', import.meta.url), 'utf8');
@@ -221,7 +221,7 @@ test('Vercel 12-function limit, version 2.8.0 (36) parity, scope rules, and JS/S
   assert(!androidHome.includes('Tiny victories') && !androidHome.includes('Recipes for two'), 'Removed Tiny Victories & Recipes from Android Home');
 
   // Syntax check all JS/MJS files
-  for (const dir of ['api', 'server', 'dist', 'scripts', 'tests']) {
+  for (const dir of ['api', 'server', 'cloudflare', 'dist', 'scripts', 'tests']) {
     const entries = await readdir(new URL(`../${dir}`, import.meta.url));
     for (const file of entries) {
       if (!/\.m?js$/.test(file)) continue;

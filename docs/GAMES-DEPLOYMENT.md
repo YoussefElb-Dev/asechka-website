@@ -6,7 +6,7 @@ The portable Node/JSON server and Docker image remain local/self-hosted fallback
 
 ## Preferred: existing Vercel project
 
-The existing `asechka-website` project is now connected to the **asechka-games** Upstash database on its free persistent plan, in Washington, D.C. (`iad1`), with eviction disabled. Production and preview receive the encrypted connection settings and a separate Games signing secret. Preview match storage uses its own branch namespace. The deployed production socket is `wss://asechka-website.vercel.app/api/games-socket`.
+The existing `asechka-website` project is now connected to the **asechka-games** Upstash database on its free persistent plan, in Washington, D.C. (`iad1`), with eviction disabled. Production and preview receive the encrypted connection settings and a separate Games signing secret. Preview match storage uses its own branch namespace. The deployed production socket is `wss://asechka-website.youssef-elboraei-2010.workers.dev/api/games-socket` (hosted on Cloudflare Workers + Durable Objects `GamesHubDO`).
 
 The Hobby deployment includes routing middleware in its 12-function limit. Music search is therefore rewritten to the existing music handler; `/api/music-search` remains compatible with the website and native apps. Keep the exact socket function override before the general API glob in `vercel.json`.
 
@@ -40,7 +40,7 @@ On October 31, 2026, all six checks passed against production. Twenty-eight move
 | `GAMES_DATA_DIR` | Portable JSON fallback only | Persistent writable directory containing `matches.json`; default `.games-data` relative to the server working directory |
 | `GAMES_HOST` | Games service | Listen address; default `127.0.0.1`; use `0.0.0.0` inside a container |
 | `GAMES_PORT` | Games service | Listen port; default `8787` |
-| `GAMES_ALLOWED_ORIGINS` | Games service | Comma-separated exact browser origins; default `https://asechka-website.vercel.app`; native clients may omit Origin |
+| `GAMES_ALLOWED_ORIGINS` | Games service | Comma-separated exact browser origins; default `https://asechka-website.youssef-elboraei-2010.workers.dev`; native clients may omit Origin |
 | `NODE_ENV` | API/service | Set `production` in deployment; production ticket URLs require WSS |
 
 The existing website access credentials/cookie remain necessary. The preferred route uses the current Vercel account/project plus a configured Redis service. The portable process can use your own host. Provider credentials, API environment access, and Android/Apple distribution credentials remain operator configuration. Never place the token secret, Redis credentials, keystores, private keys, or full tickets in mobile resources, committed examples, screenshots, or logs.

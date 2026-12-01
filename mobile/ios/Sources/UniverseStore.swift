@@ -15,7 +15,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
 @MainActor final class UniverseStore: ObservableObject {
     let games = GamesStore()
     lazy var liveLocation=LiveLocationModel(universe:self)
-    static let site="https://asechka-website.vercel.app"
+    static let site="https://asechka-website.youssef-elboraei-2010.workers.dev"
     @Published var actor=UserDefaults.standard.string(forKey:"person") ?? ""
     @Published var unlocked=false
     @Published private(set) var requiresCode=false
@@ -298,7 +298,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         }
         return data
     }
-    func browserCookie()->HTTPCookie?{guard !cookie.isEmpty,let value=cookie.split(separator:"=",maxSplits:1).last else{return nil};return HTTPCookie(properties:[.domain:"asechka-website.vercel.app",.path:"/",.name:"asechka_session",.value:String(value),.secure:"TRUE",.expires:Date().addingTimeInterval(3600)])}
+    func browserCookie()->HTTPCookie?{guard !cookie.isEmpty,let value=cookie.split(separator:"=",maxSplits:1).last else{return nil};return HTTPCookie(properties:[.domain:"asechka-website.youssef-elboraei-2010.workers.dev",.path:"/",.name:"asechka_session",.value:String(value),.secure:"TRUE",.expires:Date().addingTimeInterval(3600)])}
     func requireCode(background:Bool=false){
         guard biometricEnabled else{if background{accessEpoch += 1};requiresCode=false;return}
         if biometricPrompt && !background{HeartRain.shared.stop();return}

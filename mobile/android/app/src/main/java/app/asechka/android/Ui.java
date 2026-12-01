@@ -67,7 +67,7 @@ final class Ui {
           };
       panel.setOrientation(LinearLayout.VERTICAL);
       panel.setPadding(dp(16), dp(10), dp(16), dp(14));
-      panel.setBackground(shape(BG, 30, 0x226b5cb5));
+      panel.setBackground(topRoundedShape(BG, 28, 0x226b5cb5));
       panel.setClipToOutline(true);
       View handle = new View(c);
       handle.setBackground(shape(0xffc8c8db, 3));
@@ -94,7 +94,16 @@ final class Ui {
       ScrollView scroller = scroll(items);
       scroller.setFillViewport(false);
       panel.addView(scroller, new LinearLayout.LayoutParams(-1, -2));
-      setContentView(panel);
+      panel.setClickable(true);
+      FrameLayout backdrop = new FrameLayout(c);
+      backdrop.setOnClickListener(v -> dismiss());
+      FrameLayout.LayoutParams bp =
+          new FrameLayout.LayoutParams(
+              Math.min(c.getResources().getDisplayMetrics().widthPixels, dp(560)),
+              -2,
+              Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+      backdrop.addView(panel, bp);
+      setContentView(backdrop);
       setCanceledOnTouchOutside(true);
     }
 
@@ -106,7 +115,7 @@ final class Ui {
 
     Sheet section(String title){TextView label=Ui.this.label(title);label.setPadding(dp(10),dp(16),dp(10),dp(2));add(items,label,0);return this;}
     Sheet toggle(String title,boolean checked,ToggleChange change){
-      Switch toggle=new Switch(c);toggle.setText(title);toggle.setTextSize(15);toggle.setTextColor(INK);Compat.font(toggle,R.font.dm_sans,500);toggle.setPadding(dp(16),dp(10),dp(16),dp(10));toggle.setMinimumHeight(dp(54));toggle.setBackground(shape(Color.WHITE,18,0x1a6b5cb5));toggle.setSplitTrack(false);toggle.setThumbTintList(ColorStateList.valueOf(Color.WHITE));toggle.setTrackTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{PURPLE,0xffe4e5ea}));toggle.setChecked(checked);toggle.setOnCheckedChangeListener((v,on)->change.set(on));add(items,toggle,8);return this;
+      Switch toggle=new Switch(c);toggle.setText(title);toggle.setTextSize(15);toggle.setTextColor(INK);toggle.setGravity(Gravity.CENTER_VERTICAL);toggle.setIncludeFontPadding(false);Compat.font(toggle,R.font.dm_sans,500);toggle.setPadding(dp(16),dp(10),dp(16),dp(10));toggle.setMinimumHeight(dp(54));toggle.setBackground(shape(Color.WHITE,18,0x1a6b5cb5));toggle.setSplitTrack(false);toggle.setThumbTintList(ColorStateList.valueOf(Color.WHITE));toggle.setTrackTintList(new ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{PURPLE,0xffd0d5e4}));toggle.setChecked(checked);toggle.setOnCheckedChangeListener((v,on)->change.set(on));add(items,toggle,8);return this;
     }
 
     Sheet note(String text) {
@@ -167,31 +176,32 @@ final class Ui {
       if (c instanceof MainActivity) ((MainActivity) c).raiseHearts();
       Window w = getWindow();
       if (w == null) return;
-      w.setBackgroundDrawableResource(android.R.color.transparent);
+      configureDialogWindow(w, true, BG, true);
       w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+      w.setLayout(-1, -1);
       WindowManager.LayoutParams p = w.getAttributes();
       p.dimAmount = .32f;
       p.gravity = Gravity.BOTTOM;
-      p.width = Math.min(c.getResources().getDisplayMetrics().widthPixels, dp(560));
-      p.height = -2;
       w.setAttributes(p);
-      panel.setOnApplyWindowInsetsListener(
+      View rootView = (View) panel.getParent();
+      rootView.setOnApplyWindowInsetsListener(
           (v, insets) -> {
-            int bottom = insets.getSystemWindowInsetBottom();
-            v.setPadding(dp(16), dp(10), dp(16), dp(12) + bottom);
+            int bottom = bottomInset(insets);
+            panel.setPadding(dp(16), dp(10), dp(16), dp(14) + bottom);
             return insets;
           });
-      panel.requestApplyInsets();
+      rootView.requestApplyInsets();
       Motion.install(panel);
       if (Motion.enabled(c)) {
-        panel.setTranslationY(dp(65));
+        panel.setTranslationY(dp(56));
         panel.setAlpha(0);
         panel
             .animate()
             .translationY(0)
             .alpha(1)
-            .setDuration(260)
-            .setInterpolator(Motion.EASE)
+            .withLayer()
+            .setDuration(240)
+            .setInterpolator(Motion.SPRING_OUT)
             .start();
       }
     }
@@ -209,9 +219,11 @@ final class Ui {
       if (isShowing() && Motion.enabled(c)) {
         panel
             .animate()
-            .translationY(dp(55))
+            .translationY(dp(48))
             .alpha(0)
+            .withLayer()
             .setDuration(170)
+            .setInterpolator(Motion.EASE)
             .withEndAction(this::safeSuperDismiss)
             .start();
       } else safeSuperDismiss();
@@ -284,6 +296,53 @@ final class Ui {
     GradientDrawable d = shape(color, radius);
     d.setStroke(Math.max(1, dp(1)), strokeColor);
     return d;
+  }
+
+  GradientDrawable topRoundedShape(int color, float radius, int strokeColor) {
+    GradientDrawable d = new GradientDrawable();
+    d.setColor(color);
+    float r = dp(radius);
+    d.setCornerRadii(new float[] {r, r, r, r, 0, 0, 0, 0});
+    if (strokeColor != 0) d.setStroke(Math.max(1, dp(1)), strokeColor);
+    return d;
+  }
+
+  static int bottomInset(WindowInsets insets) {
+    if (android.os.Build.VERSION.SDK_INT >= 30) {
+      android.graphics.Insets sys = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
+      return sys.bottom;
+    }
+    return insets.getSystemWindowInsetBottom();
+  }
+
+  void configureDialogWindow(Window w, boolean bottomSheet, int bgColor, boolean lightBars) {
+    if (w == null) return;
+    w.setBackgroundDrawable(bottomSheet ? new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT) : new android.graphics.drawable.ColorDrawable(bgColor));
+    w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+    w.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS | WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+    w.setNavigationBarColor(Color.TRANSPARENT);
+    w.setStatusBarColor(Color.TRANSPARENT);
+    if (android.os.Build.VERSION.SDK_INT >= 28) {
+      WindowManager.LayoutParams lp = w.getAttributes();
+      lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+      w.setAttributes(lp);
+    }
+    if (android.os.Build.VERSION.SDK_INT >= 30) {
+      w.setDecorFitsSystemWindows(false);
+      WindowInsetsController controller = w.getInsetsController();
+      if (controller != null) {
+        int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        controller.setSystemBarsAppearance(lightBars ? mask : 0, mask);
+      }
+    } else {
+      int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+      if (!bottomSheet) flags |= View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN;
+      if (lightBars) {
+        flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        if (android.os.Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+      }
+      w.getDecorView().setSystemUiVisibility(flags);
+    }
   }
 
   TextView text(String value, int size, int color) {
@@ -400,12 +459,26 @@ final class Ui {
   }
 
   Dialog fullScreenDialog() {
+    return fullScreenDialog(BG, true);
+  }
+
+  Dialog fullScreenDialog(int bgColor, boolean lightBars) {
     Dialog d =
         new Dialog(c, android.R.style.Theme_Material_Light_NoActionBar) {
           @Override
           public boolean dispatchTouchEvent(MotionEvent ev) {
             dismissKeyboardOnOutsideTap(c, getWindow(), ev, getWindow() == null ? null : getWindow().getDecorView());
             return super.dispatchTouchEvent(ev);
+          }
+
+          @Override
+          public void show() {
+            super.show();
+            Window w = getWindow();
+            if (w != null) {
+              w.setLayout(-1, -1);
+              configureDialogWindow(w, false, bgColor, lightBars);
+            }
           }
         };
     d.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -416,11 +489,16 @@ final class Ui {
     root.setPadding(dp(leftDp), dp(topDp), dp(rightDp), dp(bottomDp));
     root.setOnApplyWindowInsetsListener(
         (v, insets) -> {
-          v.setPadding(
-              dp(leftDp) + insets.getSystemWindowInsetLeft(),
-              dp(topDp) + insets.getSystemWindowInsetTop(),
-              dp(rightDp) + insets.getSystemWindowInsetRight(),
-              dp(bottomDp) + insets.getSystemWindowInsetBottom());
+          if (android.os.Build.VERSION.SDK_INT >= 30) {
+            android.graphics.Insets sys = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
+            v.setPadding(dp(leftDp) + sys.left, dp(topDp) + sys.top, dp(rightDp) + sys.right, dp(bottomDp) + sys.bottom);
+          } else {
+            v.setPadding(
+                dp(leftDp) + insets.getSystemWindowInsetLeft(),
+                dp(topDp) + insets.getSystemWindowInsetTop(),
+                dp(rightDp) + insets.getSystemWindowInsetRight(),
+                dp(bottomDp) + insets.getSystemWindowInsetBottom());
+          }
           return insets;
         });
   }
@@ -453,30 +531,70 @@ final class Ui {
   }
 
   Spinner spinner(String[] choices, int selected) {
+    return spinner(choices, selected, Color.TRANSPARENT, 0);
+  }
+
+  Spinner spinner(String[] choices, int selected, int fillColor, int strokeColor) {
     Spinner v = new Spinner(c);
+    boolean framed = fillColor != Color.TRANSPARENT;
     ArrayAdapter<String> adapter =
-        new ArrayAdapter<String>(c, android.R.layout.simple_spinner_dropdown_item, choices) {
-          private View font(View view) {
-            if (view instanceof TextView) {
-              Compat.font((TextView) view, R.font.dm_sans, 400);
-              ((TextView) view).setTextColor(INK);
-              ((TextView) view).setTextSize(15);
+        new ArrayAdapter<String>(c, android.R.layout.simple_spinner_item, choices) {
+          private TextView styled(int position, View convert, boolean dropdown) {
+            TextView t = convert instanceof TextView ? (TextView) convert : new TextView(c);
+            t.setText(getItem(position));
+            boolean active = dropdown && position == v.getSelectedItemPosition();
+            Compat.font(t, R.font.dm_sans, dropdown ? (active ? 650 : 400) : 500);
+            t.setTextColor(active ? PURPLE : INK);
+            t.setTextSize(15);
+            t.setIncludeFontPadding(false);
+            t.setSingleLine(true);
+            t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            t.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            t.setTextAlignment(View.TEXT_ALIGNMENT_VIEW_START);
+            if (dropdown) {
+              t.setPadding(dp(16), dp(12), dp(16), dp(12));
+              t.setMinimumHeight(dp(46));
+            } else {
+              t.setPadding(framed ? dp(14) : dp(4), 0, dp(28), 0);
+              t.setMinimumHeight(dp(44));
             }
-            return view;
+            return t;
           }
 
+          @Override
           public View getView(int position, View convert, ViewGroup parent) {
-            return font(super.getView(position, convert, parent));
+            return styled(position, convert, false);
           }
 
+          @Override
           public View getDropDownView(int position, View convert, ViewGroup parent) {
-            return font(super.getDropDownView(position, convert, parent));
+            return styled(position, convert, true);
           }
         };
     v.setAdapter(adapter);
-    v.setSelection(selected);
-    v.setMinimumHeight(dp(48));
-    v.setBackgroundTintList(ColorStateList.valueOf(PURPLE));
+    v.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+    v.setSelection(Math.max(0, Math.min(choices.length - 1, selected)));
+    v.setMinimumHeight(dp(44));
+    Glyph chevron = new Glyph("chevron.down", PURPLE);
+    android.graphics.drawable.Drawable base =
+        framed
+            ? (strokeColor != 0 ? shape(fillColor, 12, strokeColor) : shape(fillColor, 12))
+            : new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT);
+    android.graphics.drawable.LayerDrawable bg =
+        new android.graphics.drawable.LayerDrawable(
+            new android.graphics.drawable.Drawable[] {base, chevron}) {
+          @Override
+          public boolean getPadding(Rect padding) {
+            padding.set(0, 0, 0, 0);
+            return false;
+          }
+        };
+    bg.setLayerSize(1, dp(16), dp(16));
+    bg.setLayerGravity(1, Gravity.END | Gravity.CENTER_VERTICAL);
+    bg.setLayerInsetRight(1, framed ? dp(10) : dp(4));
+    v.setBackground(bg);
+    v.setPadding(0, 0, 0, 0);
+    v.setPopupBackgroundDrawable(shape(Color.WHITE, 16, 0x246b5cb5));
     return v;
   }
 

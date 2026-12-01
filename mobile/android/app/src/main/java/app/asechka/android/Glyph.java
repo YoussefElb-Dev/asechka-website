@@ -9,6 +9,14 @@ import android.widget.TextView;
 
 /** Original, consistently weighted line symbols for the shared visual language. */
 final class Glyph extends Drawable {
+  private static final ThreadLocal<Paint> PAINT = ThreadLocal.withInitial(() -> {
+    Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+    p.setStrokeCap(Paint.Cap.ROUND);
+    p.setStrokeJoin(Paint.Join.ROUND);
+    return p;
+  });
+  private static final ThreadLocal<Path> PATH = ThreadLocal.withInitial(Path::new);
+  private static final ThreadLocal<Path> STAR_PATH = ThreadLocal.withInitial(Path::new);
   private final String name;
   private final int color;
   Glyph(String name,int color){this.name=name;this.color=color;}
@@ -21,7 +29,7 @@ final class Glyph extends Drawable {
   static ImageView view(Context context,String name,int color){ImageView v=new ImageView(context);v.setImageDrawable(new Glyph(name,color));return v;}
   static void leading(TextView v,String name,int color,int size,int gap){Ui u=new Ui(v.getContext());Glyph d=new Glyph(name,color);d.setBounds(0,0,u.dp(size),u.dp(size));v.setCompoundDrawablesRelative(d,null,null,null);v.setCompoundDrawablePadding(u.dp(gap));}
   static void draw(Canvas c,String name,int color){
-    Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setColor(color);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.65f);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);Path q=new Path();
+    Paint p=PAINT.get();p.setColor(color);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.65f);Path q=PATH.get();q.rewind();
     switch(name){
       case "home": q.moveTo(2,10);q.lineTo(12,2);q.lineTo(22,10);q.moveTo(5,9);q.lineTo(5,22);q.lineTo(10,22);q.lineTo(10,15);q.lineTo(14,15);q.lineTo(14,22);q.lineTo(19,22);q.lineTo(19,9);break;
       case "photos": c.drawRoundRect(2,2,18,18,2,2,p);c.drawRoundRect(6,6,22,22,2,2,p);q.moveTo(7,18);q.lineTo(12,13);q.lineTo(16,17);q.lineTo(19,14);q.lineTo(22,17);c.drawCircle(11,10,1,p);break;
@@ -52,10 +60,11 @@ final class Glyph extends Drawable {
       case "more":p.setStyle(Paint.Style.FILL);for(int x=5;x<=19;x+=7)c.drawCircle(x,12,1.6f,p);return;
       case "close":q.moveTo(5,5);q.lineTo(19,19);q.moveTo(19,5);q.lineTo(5,19);break;
       case "chevron":q.moveTo(9,5);q.lineTo(16,12);q.lineTo(9,19);break;
+      case "chevron.down":p.setStrokeWidth(2f);q.moveTo(6,9);q.lineTo(12,15);q.lineTo(18,9);break;
       case "arrow.up.right":q.moveTo(5,19);q.lineTo(20,4);q.moveTo(9,4);q.lineTo(20,4);q.lineTo(20,15);break;
       default:c.drawCircle(12,12,8,p);
     }
     c.drawPath(q,p);
   }
-  private static void star(Canvas c,Paint p,float x,float y,float r){Path q=new Path();q.moveTo(x,y-r);q.quadTo(x,y,x+r,y);q.quadTo(x,y,x,y+r);q.quadTo(x,y,x-r,y);q.quadTo(x,y,x,y-r);Paint.Style old=p.getStyle();p.setStyle(Paint.Style.FILL);c.drawPath(q,p);p.setStyle(old);}
+  private static void star(Canvas c,Paint p,float x,float y,float r){Path q=STAR_PATH.get();q.rewind();q.moveTo(x,y-r);q.quadTo(x,y,x+r,y);q.quadTo(x,y,x,y+r);q.quadTo(x,y,x-r,y);q.quadTo(x,y,x,y-r);Paint.Style old=p.getStyle();p.setStyle(Paint.Style.FILL);c.drawPath(q,p);p.setStyle(old);}
 }

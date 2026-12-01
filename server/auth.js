@@ -36,7 +36,7 @@ export function validSession(cookieHeader, key, now = Date.now()) {
   return Number(expiry) > seconds && Number(expiry) <= seconds + LIFETIME && equal(signed, signature(`${expiry}.${nonce}`, key));
 }
 function cookieValue(token, request, expires = LIFETIME) {
-  const secure = new URL(request.url).protocol === 'https:' || process.env.VERCEL;
+  const secure = new URL(request.url).protocol === 'https:' || process.env.CLOUDFLARE_WORKERS || process.env.VERCEL;
   return `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${expires}${secure ? '; Secure' : ''}`;
 }
 function response(body, status = 200, extra = {}) {
@@ -48,7 +48,7 @@ function redirect(path, extra = {}) { return response(null, 303, { Location: pat
 // This is not a distributed rate limiter.
 const attempts = new Map();
 function allowedAttempt(request) {
-  const ip = request.headers.get('x-real-ip') || request.headers.get('x-forwarded-for')?.split(',')[0] || 'local';
+  const ip = request.headers.get('cf-connecting-ip') || request.headers.get('x-real-ip') || request.headers.get('x-forwarded-for')?.split(',')[0] || 'local';
   const now = Date.now();
   for (const [key, entry] of attempts) if (entry.until <= now) attempts.delete(key);
   if (attempts.size > 2000) attempts.clear();

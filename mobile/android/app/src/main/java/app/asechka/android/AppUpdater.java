@@ -16,7 +16,7 @@ import org.json.*;
 
 /** Sideload release updates, authenticated to the same private website as the app. */
 final class AppUpdater {
-  static final String ORIGIN = "https://asechka-website.vercel.app";
+  static final String ORIGIN = "https://asechka-website.youssef-elboraei-2010.workers.dev";
   static final String FEED = ORIGIN + "/updates/android.json";
   static final long MAX_BYTES = 200L * 1024 * 1024;
   final Activity activity;

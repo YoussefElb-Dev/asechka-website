@@ -21,7 +21,7 @@ import org.json.JSONObject;
 
 /** Native HTTPS API with encrypted persistent snapshots and an ordered durable outbox. */
 public final class ApiClient {
-  public static final String SITE = "https://asechka-website.vercel.app";
+  public static final String SITE = "https://asechka-website.youssef-elboraei-2010.workers.dev";
   private static final String KEY = "asechka-session-v1";
   private final SharedPreferences prefs;
   private final String base;
@@ -43,7 +43,7 @@ public final class ApiClient {
 
   String userAgent() {
     if (cachedUserAgent != null) return cachedUserAgent;
-    String version = "3.0.1";
+    String version = "3.1.0";
     try {
       String name = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName;
       if (name != null && !name.isEmpty()) version = name;

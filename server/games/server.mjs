@@ -5,7 +5,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { GamesService } from './service.mjs';
 import { verifyTicket, ticketSecret } from './tickets.mjs';
 
-export async function startGamesServer({port=Number(process.env.GAMES_PORT||8787),host=process.env.GAMES_HOST||'127.0.0.1',secret=ticketSecret(),directory=process.env.GAMES_DATA_DIR||resolve('.games-data'),allowedOrigins=(process.env.GAMES_ALLOWED_ORIGINS||'https://asechka-website.vercel.app').split(','),service:providedService=null,listen=true,path='/games'}={}){
+export async function startGamesServer({port=Number(process.env.GAMES_PORT||8787),host=process.env.GAMES_HOST||'127.0.0.1',secret=ticketSecret(),directory=process.env.GAMES_DATA_DIR||resolve('.games-data'),allowedOrigins=(process.env.GAMES_ALLOWED_ORIGINS||'https://asechka-website.youssef-elboraei-2010.workers.dev').split(','),service:providedService=null,listen=true,path='/games'}={}){
   if(typeof secret!=='string'||secret.length<32)throw new Error('Set GAMES_TOKEN_SECRET to at least 32 random characters.');
   const service=providedService || await new GamesService({directory}).init();
   const server=createServer((req,res)=>{res.setHeader('Cache-Control','no-store');res.setHeader('Content-Type','application/json');res.writeHead(req.url==='/health'?200:404);res.end(JSON.stringify(req.url==='/health'?{ok:true,protocol:1}:{error:'Not found'}));});

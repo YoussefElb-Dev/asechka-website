@@ -128,6 +128,7 @@ final class SocialFeed extends ListView {
     setScrollingCacheEnabled(false);
     setAnimationCacheEnabled(false);
     setSmoothScrollbarEnabled(true);
+    if (header instanceof ViewGroup) ((ViewGroup) header).setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
     addHeaderView(header, null, false);
     LinearLayout end = u.column();
     end.setPadding(u.dp(24), u.dp(28), u.dp(24), u.dp(30));
@@ -152,19 +153,11 @@ final class SocialFeed extends ListView {
         new AbsListView.OnScrollListener() {
           public void onScrollStateChanged(AbsListView view, int state) {
             scrollState = state;
-            HomeExtras.scrolling = state != SCROLL_STATE_IDLE;
+            HomeExtras.setScrolling(state != SCROLL_STATE_IDLE);
             if (state == SCROLL_STATE_IDLE && delayedData != null) {
               JSONObject latest = delayedData;
               delayedData = null;
               post(() -> submit(latest, true));
-            }
-            for (int i = 0; i < getChildCount(); i++) {
-              View child = getChildAt(i);
-              if (child.getTag() instanceof Holder) {
-                Holder h = (Holder) child.getTag();
-                ((Motion.LivingImage) h.photo).scrolling = state != SCROLL_STATE_IDLE;
-                h.photo.invalidate();
-              }
             }
           }
 
@@ -262,7 +255,7 @@ final class SocialFeed extends ListView {
           break;
         }
       setSelectionFromTop(Math.min(position, posts.size() + 1), top);
-    } else setSelection(0);
+    } else setSelectionFromTop(0, 0);
   }
 
   ArrayList<Post> items() {
@@ -471,8 +464,8 @@ final class SocialFeed extends ListView {
       caption.setEllipsize(android.text.TextUtils.TruncateAt.END);
       caption.setOnClickListener(
           v -> {
-            caption.setMaxLines(caption.getMaxLines() == 4 ? Integer.MAX_VALUE : 4);
             Motion.layout(post);
+            caption.setMaxLines(caption.getMaxLines() == 4 ? Integer.MAX_VALUE : 4);
           });
       u.add(captionBox, caption, 7);
       readMore = u.text("Read the whole quote", 12, Ui.PURPLE);
@@ -480,9 +473,9 @@ final class SocialFeed extends ListView {
       readMore.setGravity(Gravity.CENTER_VERTICAL);
       readMore.setOnClickListener(
           v -> {
+            Motion.layout(post);
             expanded = !expanded;
             showQuote();
-            Motion.layout(post);
           });
       u.add(captionBox, readMore, 0);
       comments = u.text("", 13, Ui.MUTED);
@@ -613,10 +606,13 @@ final class SocialFeed extends ListView {
   }
 
   static void setAvatar(TextView view, String actor) {
-    GradientDrawable circle = new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{Ui.PALE,Ui.BLUE});
-    circle.setShape(GradientDrawable.OVAL);
-    view.setBackground(circle);
-    view.setText(actor.equals("asnat") ? "A" : actor.equals("youssef") ? "Y" : "♡");
+    if (!(view.getBackground() instanceof GradientDrawable)) {
+      GradientDrawable circle = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{Ui.PALE, Ui.BLUE});
+      circle.setShape(GradientDrawable.OVAL);
+      view.setBackground(circle);
+    }
+    String label = actor.equals("asnat") ? "A" : actor.equals("youssef") ? "Y" : "♡";
+    if (!label.equals(view.getText().toString())) view.setText(label);
   }
 
   static final class Icon extends View {

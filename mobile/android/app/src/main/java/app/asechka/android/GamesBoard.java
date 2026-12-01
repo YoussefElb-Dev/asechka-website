@@ -13,6 +13,7 @@ final class GamesBoard extends View {
   interface Host { void move(JSONObject action); void selection(); void aim(float radians); void charge(float power, boolean release); }
   private final Host host;
   private final String actor;
+  private static final android.view.animation.Interpolator DROP_BOUNCE = new android.view.animation.OvershootInterpolator(.55f);
   private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
   private final Paint texturePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
   private String warmedGame = "";
@@ -130,7 +131,7 @@ final class GamesBoard extends View {
     if(animating&&cols!=3){
       float t=progress*progress*(3-2*progress),x=field.left+(animatedCell%cols+.5f)*size,y=field.top+(animatedCell/cols+.5f)*size;
       Object value=board.opt(animatedCell);
-      if(cols==7&&value instanceof Number){float bounce=new android.view.animation.OvershootInterpolator(.55f).getInterpolation(progress);disc(c,x,field.top-size+(y-field.top+size)*bounce,size*.37f,((Number)value).intValue(),false);}
+      if(cols==7&&value instanceof Number){float bounce=DROP_BOUNCE.getInterpolation(progress);disc(c,x,field.top-size+(y-field.top+size)*bounce,size*.37f,((Number)value).intValue(),false);}
       else if(cols==8&&value instanceof JSONObject){JSONObject piece=(JSONObject)value;float fromX=field.left+(animatedFrom%cols+.5f)*size,fromY=field.top+(animatedFrom/cols+.5f)*size;disc(c,fromX+(x-fromX)*t,fromY+(y-fromY)*t,size*.36f,piece.optInt("player"),piece.optBoolean("king"));}
     }
     if(animating&&isShown())postInvalidateOnAnimation();

@@ -18,7 +18,7 @@ export async function handleGamesSession(request) {
     for(const [k,v] of attempts)if(now-v.at>60_000)attempts.delete(k);
     const entry=attempts.get(key)||{at:now,count:0};entry.count++;attempts.set(key,entry);
     if(entry.count>30)return json({error:'Please wait a moment before reconnecting.'},429);
-    const url=process.env.GAMES_WS_URL || (process.env.REDIS_URL ? new URL('/api/games-socket',request.url).href.replace(/^http/,'ws') : undefined); const secret=ticketSecret();
+    const url=process.env.GAMES_WS_URL || ((process.env.CLOUDFLARE_WORKERS || process.env.REDIS_URL) ? new URL('/api/games-socket',request.url).href.replace(/^http/,'ws') : undefined); const secret=ticketSecret();
     if (!url || !secret || secret.length<32) return json({error:'Games need a configured real-time service. See mobile/GAMES.md.'},503);
     const parsed=new URL(url);
     if (parsed.protocol!=='wss:' && !(process.env.NODE_ENV!=='production' && parsed.protocol==='ws:' && ['127.0.0.1','localhost','10.0.2.2'].includes(parsed.hostname))) return json({error:'Games require a secure server address.'},503);

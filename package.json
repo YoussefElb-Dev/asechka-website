@@ -10,11 +10,16 @@
     "studio:terminal": "node publisher/studio.mjs",
     "games:server": "node server/games/server.mjs",
     "games:test": "node --test tests/games-*.test.mjs",
-    "games:benchmark": "node server/games/benchmark.mjs"
+    "games:benchmark": "node server/games/benchmark.mjs",
+    "cf:dev": "wrangler dev",
+    "cf:deploy": "wrangler deploy"
   },
   "dependencies": {
     "@vercel/functions": "3.11.3",
     "redis": "6.4.0",
     "ws": "8.23.0"
+  },
+  "devDependencies": {
+    "wrangler": "^4.170.0"
   }
 }
