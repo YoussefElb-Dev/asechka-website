@@ -1,10 +1,10 @@
 {
   "packageName": "app.asechka.android",
-  "versionCode": 49,
-  "versionName": "3.0.1",
+  "versionCode": 50,
+  "versionName": "3.1.0",
   "minSdk": 23,
   "url": "https://asechka-website.youssef-elboraei-2010.workers.dev/updates/Asechka-Android.apk",
-  "bytes": 12248684,
-  "sha256": "7cb67c5f55743a9571b7de221eee0a51cf407abf65f9fd3b0181ea383a026882",
-  "notes": "Asechka 3.0.1: fixes immediate startup crash on Android 11–16 devices and hardens launch stability."
+  "bytes": 12252617,
+  "sha256": "c3ea2eafbaf2770a04c211b84b0700885a180e007e60a999776ef1330eca4f05",
+  "notes": "Asechka 3.1.0: migrated backend to Cloudflare Workers + Durable Objects for faster, always-on sync, live location, time vault, and real-time multiplayer games."
 }
