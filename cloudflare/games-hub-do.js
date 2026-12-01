@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { GamesService } from '../server/games/service.mjs';
 import { verifyTicket, ticketSecret } from '../server/games/tickets.mjs';
 import { createHintGenerator } from '../server/games/ai-hints.mjs';
+import { cfFetch } from './cf-fetch.js';
 
 const MAX_SOCKETS = 200;
 const MAX_MESSAGE_BYTES = 16384;
@@ -75,7 +76,7 @@ export class GamesHubDO extends DurableObject {
     this.env = env;
     this.service = new SqliteGamesService({
       sql: ctx.storage.sql,
-      hintGenerator: createHintGenerator({ key: () => env.GEMINI_API_KEY || process.env.GEMINI_API_KEY }),
+      hintGenerator: createHintGenerator({ key: () => env.GEMINI_API_KEY || process.env.GEMINI_API_KEY, fetcher: cfFetch }),
     });
     this.service.onEvent((recipient, event) => this._deliverToActor(recipient, event));
   }

@@ -4,9 +4,13 @@
  * and the Location + VaultPresence eval scripts without requiring Redis.
  */
 export class DoKvClient {
-  constructor(stub) {
-    this.stub = stub;
+  constructor(stubOrGetter) {
+    this._getStub = typeof stubOrGetter === 'function' ? stubOrGetter : () => stubOrGetter;
     this._watched = new Map();
+  }
+
+  get stub() {
+    return this._getStub();
   }
 
   async get(key) {

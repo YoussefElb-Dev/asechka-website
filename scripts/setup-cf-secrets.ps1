@@ -8,7 +8,6 @@ Write-Host ''
 $specs = @(
   @{ Name = 'SITE_PASSWORD'; Prompt = 'SITE_PASSWORD (your shared couple door password)' },
   @{ Name = 'SESSION_SECRET'; Prompt = 'SESSION_SECRET (32+ chars; keep original for camera/vault, or press Enter to generate new)' },
-  @{ Name = 'MUSIC_GITHUB_TOKEN'; Prompt = 'MUSIC_GITHUB_TOKEN (GitHub fine-grained token with Contents Read/Write on asechka-website)' },
   @{ Name = 'GEMINI_API_KEY'; Prompt = 'GEMINI_API_KEY (Google AI Studio Gemini key for Love Translator & Hangman AI hints)' }
 )
 

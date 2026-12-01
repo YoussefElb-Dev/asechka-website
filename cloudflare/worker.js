@@ -5,6 +5,7 @@ import { GitHubTogetherStore } from '../server/together-store.js';
 import { createMemoriesAPI } from '../server/memories-api.js';
 import { GitHubMemoriesStore } from '../server/memories-store.js';
 import { createMusicAPI } from '../server/music-api.js';
+import { MusicCatalog } from '../server/music-catalog.js';
 import { GitHubMusicStore } from '../server/music-store.js';
 import { createJournalAPI } from '../server/journal-api.js';
 import { GitHubJournalStore } from '../server/journal-store.js';
@@ -21,6 +22,7 @@ import { createTranslationAPI } from '../server/translation-api.js';
 import { createShakespeareAPI } from '../server/shakespeare-api.js';
 import { handleGamesSession } from '../server/games-session-api.js';
 import { DoKvClient } from './do-kv-client.js';
+import { cfFetch } from './cf-fetch.js';
 
 export { StateStoreDO } from './state-store-do.js';
 export { GamesHubDO } from './games-hub-do.js';
@@ -44,58 +46,64 @@ function assetFallback(env) {
   };
 }
 
+// Cache stateless API helpers (in-memory rate/model caches), while always
+// obtaining fresh Durable Object stubs and ASSETS bindings per request
+// (Cloudflare Workers forbids reusing I/O stubs across different requests).
+const sharedMusicCatalog = new MusicCatalog({ fetcher: cfFetch });
+let sharedTranslation = null;
+
 function buildHandlers(env) {
-  const kvStub = env.STATE_STORE.get(env.STATE_STORE.idFromName('global'));
-  const kvClient = new DoKvClient(kvStub);
+  const kvClient = new DoKvClient(() => env.STATE_STORE.get(env.STATE_STORE.idFromName('global')));
   const fallback = assetFallback(env);
   const secret = () => env.SESSION_SECRET || process.env.SESSION_SECRET;
   const token = () => env.MUSIC_GITHUB_TOKEN || process.env.MUSIC_GITHUB_TOKEN;
   const geminiKey = () => env.GEMINI_API_KEY || process.env.GEMINI_API_KEY;
 
+  if (!sharedTranslation) {
+    sharedTranslation = createTranslationAPI({ key: () => process.env.GEMINI_API_KEY, fetcher: cfFetch });
+  }
+
   const togetherStore = new GitHubTogetherStore({
     token,
     secret,
+    fetcher: cfFetch,
     fallback,
     redisClient: kvClient,
     redisUrl: () => null,
     redisPrefix: 'asechka:together:v1',
   });
-  const memoriesStore = new GitHubMemoriesStore({ token, secret, fallback, redisUrl: () => null });
-  const musicStore = new GitHubMusicStore({ token, fallback: () => fallback('dist/music.json') });
-  const journalStore = new GitHubJournalStore({ token, secret, fallback, redisUrl: () => null });
-  const keepsakesStore = new GitHubKeepsakesStore({ token, secret, fallback, redisUrl: () => null });
-  const cameraStore = new GitHubCameraStore({ token, secret, fallback, redisUrl: () => null });
+  const memoriesStore = new GitHubMemoriesStore({ token, secret, fetcher: cfFetch, fallback, redisUrl: () => null });
+  const musicStore = new GitHubMusicStore({ token, fetcher: cfFetch, fallback: () => fallback('dist/music.json') });
+  const journalStore = new GitHubJournalStore({ token, secret, fetcher: cfFetch, fallback, redisUrl: () => null });
+  const keepsakesStore = new GitHubKeepsakesStore({ token, secret, fetcher: cfFetch, fallback, redisUrl: () => null });
+  const cameraStore = new GitHubCameraStore({ token, secret, fetcher: cfFetch, fallback, redisUrl: () => null });
   const locationStore = new RedisLocationStore({
     client: kvClient,
     url: null,
     prefix: 'asechka:location:v1',
     secret,
   });
-  const vaultStore = new GitHubVaultStore({ token, secret, fallback, redisUrl: () => null });
+  const vaultStore = new GitHubVaultStore({ token, secret, fetcher: cfFetch, fallback, redisUrl: () => null });
   const vaultPresence = new VaultPresence({ storage: locationStore });
 
   return {
     together: createTogetherAPI({ favorites: togetherStore }),
     memories: createMemoriesAPI({ collection: memoriesStore }),
-    music: createMusicAPI({ store: musicStore }),
+    music: createMusicAPI({ catalog: sharedMusicCatalog, store: musicStore }),
     journal: createJournalAPI({ collection: journalStore }),
     keepsakes: createKeepsakesAPI({ collection: keepsakesStore }),
     camera: createCameraAPI({ collection: cameraStore }),
     location: createLocationAPI({ store: locationStore }),
     vault: createVaultAPI({ collection: vaultStore, storage: locationStore, presence: vaultPresence }),
-    translation: createTranslationAPI({ key: geminiKey }),
+    translation: env.GEMINI_API_KEY && !process.env.GEMINI_API_KEY
+      ? createTranslationAPI({ key: geminiKey, fetcher: cfFetch })
+      : sharedTranslation,
     shakespeare: createShakespeareAPI({ collection: memoriesStore }),
   };
 }
 
-let cachedEnv = null;
-let cachedHandlers = null;
 function getHandlers(env) {
-  if (cachedEnv !== env || !cachedHandlers) {
-    cachedEnv = env;
-    cachedHandlers = buildHandlers(env);
-  }
-  return cachedHandlers;
+  return buildHandlers(env);
 }
 
 function allowedSocketOrigin(request, env) {
