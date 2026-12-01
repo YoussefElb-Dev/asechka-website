@@ -18,7 +18,7 @@ export function validatePosition(input, now=Date.now()) {
 export class RedisLocationStore {
   constructor({url=process.env.REDIS_URL, prefix=process.env.VERCEL_ENV==='preview' ? `asechka:location:preview:${process.env.VERCEL_GIT_COMMIT_REF || 'default'}` : 'asechka:location:v1', secret=()=>process.env.SESSION_SECRET, now=Date.now, client}={}) {Object.assign(this,{url,prefix,secret,now,client,_keySecret:'',_keyBuf:null,_viewCache:null});}
   key(){const secret=this.secret();if(!secret || secret.length<32)throw new Error('Location encryption is unavailable.');if(secret===this._keySecret&&this._keyBuf)return this._keyBuf;this._keyBuf=createHash('sha256').update('asechka-location-v1\0'+secret).digest();this._keySecret=secret;return this._keyBuf;}
-  seal(value){const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',this.key(),iv);cipher.setAAD(Buffer.from(this.prefix));const encrypted=Buffer.concat([cipher.update(JSON.stringify(value)),cipher.final()]);return Buffer.concat([iv,cipher.getAuthTag(),encrypted]).toString('base64');}
+  seal(value){const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',this.key(),iv);cipher.setAAD(Buffer.from(this.prefix));const encrypted=Buffer.concat([cipher.update(Buffer.from(JSON.stringify(value),'utf8')),cipher.final()]);return Buffer.concat([iv,cipher.getAuthTag(),encrypted]).toString('base64');}
   open(raw){if(!raw)return null;const b=Buffer.from(raw,'base64'),cipher=createDecipheriv('aes-256-gcm',this.key(),b.subarray(0,12));cipher.setAAD(Buffer.from(this.prefix));cipher.setAuthTag(b.subarray(12,28));return JSON.parse(Buffer.concat([cipher.update(b.subarray(28)),cipher.final()]).toString());}
   async connect(){
     if(this.client)return this.client;
