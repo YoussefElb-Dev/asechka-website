@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-02T04:00:51.470Z",
+  "updatedAt": "2026-12-02T04:01:17.720Z",
   "quotes": [
     {
       "id": "3745774f-430b-4e5b-aaf5-6c51d122c325",
@@ -1140,6 +1140,13 @@
           }
         ]
       }
+    },
+    {
+      "id": "0b3a0f2e-ae42-4978-b72a-0d27bdf1859d",
+      "date": "2026-11-28",
+      "createdAt": "2026-12-02T04:01:17.720Z",
+      "author": "youssef",
+      "text": "I would watch the sunrise through a thousand winters if it meant seeing your face in its first light. I would stand beneath the rain until the rivers swallowed the earth, just to feel a little closer to you. And if you were a star, I would let my eyes wander through the endless night, knowing that no matter how many constellations filled the sky, they would always find their way back to you. You are the kind of beauty that makes even nature feel like it's trying to imitate you."
     }
   ],
   "photos": [
