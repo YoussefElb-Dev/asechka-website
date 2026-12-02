@@ -46,7 +46,9 @@ final class HomeExtras {
     else if (!isScrolling && pulse.isPaused()) pulse.resume();
   }
   private long cachedStartMs;
-  TextView counts, streak, milestoneText, partnerVibeText, elapsed, sinceLabel, cameraSub, vaultSub, milestoneNextText;
+  TextView counts, streak, milestoneText, partnerVibeText, myVibeText, elapsed, sinceLabel, cameraSub, vaultSub, milestoneNextText;
+  final Map<String, TextView> vibeChips = new LinkedHashMap<>();
+  String selectedVibeId = "", pendingVibeId = "";
   MilestoneRingView milestoneRing;
   ObjectAnimator heartPulse;
   LinearLayout promptSlot, loveJarSlot, momentSlot, throwbackSlot;
@@ -285,6 +287,16 @@ final class HomeExtras {
     vibePillParams.topMargin = u.dp(8);
     heart.addView(partnerVibeText, vibePillParams);
 
+    myVibeText = u.text("", 11, Color.WHITE);
+    Compat.font(myVibeText, R.font.dm_sans, 600);
+    myVibeText.setGravity(Gravity.CENTER);
+    myVibeText.setPadding(u.dp(10), u.dp(4), u.dp(10), u.dp(4));
+    myVibeText.setBackground(u.shape(Ui.PURPLE, 100));
+    myVibeText.setVisibility(View.GONE);
+    LinearLayout.LayoutParams myVibePillParams = new LinearLayout.LayoutParams(-2, -2);
+    myVibePillParams.topMargin = u.dp(6);
+    heart.addView(myVibeText, myVibePillParams);
+
     // 1b. Standalone Vibe Row directly below Heart Card (matching iOS HomeHub)
     HorizontalScrollView vibeScroll = new HorizontalScrollView(activity);
     vibeScroll.setHorizontalScrollBarEnabled(false);
@@ -292,25 +304,41 @@ final class HomeExtras {
     vibeScroll.setClipChildren(false);
     LinearLayout vibeRow = u.row(6);
     vibeRow.setPadding(u.dp(2), u.dp(2), u.dp(2), u.dp(2));
+    vibeChips.clear();
     for (String[] vibe : VIBES) {
       final String vibeId = vibe[0], vibeSymbol = vibe[1], vibeLabel = vibe[2];
       TextView chip = u.text(vibeSymbol + " " + vibeLabel, 11, Ui.INK);
-      Compat.font(chip, R.font.dm_sans, 500);
       chip.setPadding(u.dp(10), u.dp(6), u.dp(10), u.dp(6));
-      android.graphics.drawable.GradientDrawable bg = u.shape(Color.WHITE, 100);
-      bg.setStroke(u.dp(1), 0x246b5cb5);
-      chip.setBackground(
-          new android.graphics.drawable.RippleDrawable(
-              android.content.res.ColorStateList.valueOf(0x1f6c5ce7), bg, null));
-      chip.setContentDescription("Send heart vibe: " + vibeLabel);
       chip.setOnClickListener(
           v -> {
+            pendingVibeId = vibeId;
+            selectedVibeId = vibeId;
+            renderVibeChips();
+            renderOwnVibe(vibeId, vibeSymbol, vibeLabel);
             send(v, vibeId);
             Toast.makeText(activity, vibeSymbol + " Sent “" + vibeLabel + "” to " + partner(), Toast.LENGTH_SHORT)
                 .show();
           });
+      vibeChips.put(vibeId, chip);
       vibeRow.addView(chip);
     }
+    TextView burstChip = u.text("+10 ♡", 11, Ui.PURPLE);
+    Compat.font(burstChip, R.font.dm_sans, 600);
+    burstChip.setPadding(u.dp(10), u.dp(6), u.dp(10), u.dp(6));
+    android.graphics.drawable.GradientDrawable burstBg = u.shape(Ui.PALE, 100);
+    burstBg.setStroke(u.dp(1), 0x386b5cb5);
+    burstChip.setBackground(
+        new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x1f6c5ce7), burstBg, null));
+    burstChip.setContentDescription("Send a burst of 10 hearts");
+    burstChip.setOnClickListener(
+        v -> {
+          send(v, "", 10);
+          Toast.makeText(activity, "Sent a burst of 10 hearts to " + partner() + " ♡", Toast.LENGTH_SHORT)
+              .show();
+        });
+    vibeRow.addView(burstChip);
+    renderVibeChips();
     Motion.install(vibeRow);
     vibeScroll.addView(vibeRow);
     u.add(root, vibeScroll, 8);
@@ -469,31 +497,39 @@ final class HomeExtras {
   }
 
   void send(View anchor) {
-    send(anchor, "");
+    send(anchor, "", 1);
   }
 
   void send(View anchor, String vibe) {
+    send(anchor, vibe, 1);
+  }
+
+  void send(View anchor, String vibe, int amount) {
     if (closed) return;
+    int add = Math.max(1, Math.min(1000, amount));
     main.removeCallbacks(settle);
     String who = from(), day = HeartCounts.day(System.currentTimeMillis());
     if (counts != null) {
       if (!day.equals(shownDay)) update();
-      shownOwn++;
-      shownTotalAllTime++;
+      shownOwn += add;
+      shownTotalAllTime += add;
       if (!shownTodayComplete) {
         shownStreak = shownStreak > 0 ? shownStreak + 1 : 1;
         shownTodayComplete = true;
       }
       renderCounts();
     }
-    Motion.haptic(anchor, false);
+    Motion.haptic(anchor, add > 1);
     if (Motion.enabled(activity)) {
       if (rain == null) rain = ((MainActivity) activity).hearts();
       rain.emit(anchor);
+      if (add > 1) main.postDelayed(() -> { if (!closed && rain != null) rain.emit(anchor); }, 110);
     }
-    pendingWrites++;
+    pendingWrites += add;
     tapSerial++;
-    taps.add(new String[] {who, day, vibe == null ? "" : vibe});
+    for (int i = 0; i < add; i++) {
+      taps.add(new String[] {who, day, i == 0 && vibe != null ? vibe : ""});
+    }
     drainTaps();
   }
 
@@ -538,6 +574,7 @@ final class HomeExtras {
                         .show();
                   }
                   if (pendingWrites == 0) {
+                    if (failedCount > 0) pendingVibeId = "";
                     if (!closed) main.postDelayed(settle, 80);
                     main.removeCallbacks(flush);
                     main.postDelayed(flush, closed ? 0 : 35);
@@ -556,6 +593,39 @@ final class HomeExtras {
     long[] marks = {100, 500, 1000, 2500, 5000, 10000, 20000, 30000, 40000, 50000, 75000, 100000, 250000, 500000, 1000000};
     for (long m : marks) if (total < m) return m;
     return ((total / 100000) + 1) * 100000;
+  }
+
+  void renderVibeChips() {
+    String active = !pendingVibeId.isEmpty() ? pendingVibeId : selectedVibeId;
+    for (String[] vibe : VIBES) {
+      String id = vibe[0], label = vibe[2];
+      TextView chip = vibeChips.get(id);
+      if (chip == null) continue;
+      boolean selected = id.equals(active);
+      Compat.font(chip, R.font.dm_sans, selected ? 600 : 500);
+      chip.setTextColor(selected ? Color.WHITE : Ui.INK);
+      android.graphics.drawable.GradientDrawable bg =
+          u.shape(selected ? Ui.PURPLE : Color.WHITE, 100);
+      bg.setStroke(u.dp(1), selected ? Ui.PURPLE : 0x246b5cb5);
+      chip.setBackground(
+          new android.graphics.drawable.RippleDrawable(
+              android.content.res.ColorStateList.valueOf(selected ? 0x33ffffff : 0x1f6c5ce7),
+              bg,
+              null));
+      chip.setSelected(selected);
+      chip.setContentDescription(
+          selected ? "Selected mood: " + label : "Send heart vibe: " + label);
+    }
+  }
+
+  void renderOwnVibe(String vibeId, String symbol, String label) {
+    if (myVibeText == null) return;
+    if (vibeId == null || vibeId.isEmpty()) {
+      myVibeText.setVisibility(View.GONE);
+      return;
+    }
+    myVibeText.setText("You: " + symbol + " " + label);
+    myVibeText.setVisibility(View.VISIBLE);
   }
 
   void renderCounts() {
@@ -644,7 +714,7 @@ final class HomeExtras {
                 shownTodayComplete = shared.todayComplete;
                 renderCounts();
 
-                // Partner active vibe (within 24 hours, matching backend)
+                // Partner & own active vibes (within 24 hours, matching backend)
                 JSONObject vibes = d.optJSONObject("heartVibes");
                 JSONObject partnerVibe = vibes == null ? null : vibes.optJSONObject(partnerKey());
                 if (partnerVibe != null && !partnerVibe.optString("vibe").isEmpty()) {
@@ -661,6 +731,30 @@ final class HomeExtras {
                 } else {
                   partnerVibeText.setVisibility(View.GONE);
                 }
+                JSONObject ownVibe = vibes == null ? null : vibes.optJSONObject(own);
+                String activeOwnId = "", activeOwnSym = "", activeOwnLbl = "";
+                if (ownVibe != null && !ownVibe.optString("vibe").isEmpty()) {
+                  long sentMs = Dates.instant(ownVibe.optString("sentAt"));
+                  if (sentMs <= 0 || System.currentTimeMillis() - sentMs <= 24L * 3600L * 1000L) {
+                    activeOwnId = ownVibe.optString("vibe");
+                    String[] meta = vibeMeta(activeOwnId);
+                    activeOwnSym = ownVibe.optString("symbol", meta[0]);
+                    activeOwnLbl = ownVibe.optString("label", meta[1]);
+                  }
+                }
+                selectedVibeId = activeOwnId;
+                if (pendingVibeId.equals(activeOwnId) || pendingWrites == 0) pendingVibeId = "";
+                String shownOwnId = !pendingVibeId.isEmpty() ? pendingVibeId : selectedVibeId;
+                if (!shownOwnId.isEmpty()) {
+                  String[] shownMeta =
+                      shownOwnId.equals(activeOwnId) && !activeOwnLbl.isEmpty()
+                          ? new String[] {activeOwnSym, activeOwnLbl}
+                          : vibeMeta(shownOwnId);
+                  renderOwnVibe(shownOwnId, shownMeta[0], shownMeta[1]);
+                } else {
+                  renderOwnVibe("", "", "");
+                }
+                renderVibeChips();
 
                 // Camera subtitle badge (matches server/camera-store.js rolls array)
                 if (cameraSub != null && savedCamera != null) {

@@ -98,7 +98,9 @@ export class GitHubJournalStore extends GitHubTogetherStore {
       const commit = await this.github('/git/commits', 'POST', { message: change.action.startsWith('remove') ? 'Remove an entry from our little book' : 'Save a little victory, recipe or inside joke', tree: tree.sha, parents: [sha] }); if (!SHA.test(commit.sha)) fail();
       try {
         await this.github('/git/refs/heads/main', 'PATCH', { sha: commit.sha, force: false });
-        this.cache.clear(); this.photos.clear(); return update.data;
+        this.cache.clear(); this.photos.clear();
+        this.cache.set('dist/journal.json', { data: structuredClone(update.data), until: this.now() + 300_000 });
+        return update.data;
       } catch (error) { this.cache.clear(); if (!(error instanceof TogetherError) || error.status !== 409 || attempt === 2) throw error; }
     }
   }

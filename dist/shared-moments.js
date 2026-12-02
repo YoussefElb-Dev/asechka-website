@@ -19,8 +19,9 @@ const VIBES = [
   { id: 'proud', label: 'Proud', symbol: '✨' },
   { id: 'kiss', label: 'Kiss', symbol: '💋' },
 ];
+const VIBE_TTL_MS = 24 * 60 * 60 * 1000;
 
-let shared = null, fingerprint = '', side = '', selectedVibe = '', busy = false, filter = 'all', editing = null, returnFocus = null, chosenPhoto = null, photoBusy = false;
+let shared = null, fingerprint = '', side = '', pendingVibe = { side: '', vibe: '' }, busy = false, filter = 'all', editing = null, returnFocus = null, chosenPhoto = null, photoBusy = false;
 let lastNotified = { heartAt: null, messageId: null, promptAnswered: false };
 let notifyEnabled = false;
 try { side = localStorage.getItem('asechka-heart-side') || ''; } catch {}
@@ -34,8 +35,8 @@ const heartQueue = new HeartOutbox({
   save: items => localStorage.setItem('asechka-heart-outbox', JSON.stringify(items)),
 });
 
-function queueHeartFlush() {
-  if (!heartTimer) heartTimer = setTimeout(() => { heartTimer = null; flushHearts(); }, 600);
+function queueHeartFlush(delay = 120) {
+  if (!heartTimer) heartTimer = setTimeout(() => { heartTimer = null; flushHearts(); }, delay);
 }
 
 async function flushHearts() {
@@ -46,15 +47,18 @@ async function flushHearts() {
   try {
     while (heartQueue.items.length) {
       const body = heartQueue.seal();
-      if (selectedVibe && body.from === side) body.vibe = selectedVibe;
+      const sentVibe = pendingVibe.vibe && body.from === pendingVibe.side ? pendingVibe.vibe : '';
+      if (sentVibe) body.vibe = sentVibe;
       try {
-        installState(await api('/api/together', body));
-        if (body.vibe) { selectedVibe = ''; renderVibes(); }
+        const saved = await api('/api/together', body);
+        if (sentVibe && pendingVibe.side === body.from && pendingVibe.vibe === sentVibe) pendingVibe = { side: '', vibe: '' };
+        installState(saved);
       } catch (error) {
         if (error.status !== 409) throw error;
         const recovered = await api('/api/together?heartOperation=' + encodeURIComponent(body.operationId) + (actorFromSide(side) ? '&actor=' + actorFromSide(side) : ''));
         const receipt = recovered.heartReceipt;
         if (!receipt || receipt.operationId !== body.operationId || receipt.from !== body.from || String(receipt.count) !== String(body.count) || receipt.day !== body.day) throw error;
+        if (sentVibe && pendingVibe.side === body.from && pendingVibe.vibe === sentVibe) pendingVibe = { side: '', vibe: '' };
         installState(recovered);
       }
       heartQueue.acknowledge(body.operationId);
@@ -70,7 +74,7 @@ async function flushHearts() {
 }
 
 window.addEventListener('online', () => { loadShared({ quiet: true }); flushHearts(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { clearTimeout(heartTimer); heartTimer = null; flushHearts(); } else queueHeartFlush(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { clearTimeout(heartTimer); heartTimer = null; flushHearts(); } else { loadShared({ quiet: true }); queueHeartFlush(40); } });
 
 class RequestError extends Error { constructor(message, status) { super(message); this.status = status; } }
 async function api(path, body, extraHeader = {}) {
@@ -124,8 +128,12 @@ function maybeNotifyPartnerActivity(next) {
 
 function installState(data) {
   if (data.version !== 1 || !Array.isArray(data.bucketList) || !data.hearts) throw new RequestError('Our little plans couldn’t be read. Try again shortly.', 503);
-  if (shared?.updatedAt && data.updatedAt && shared.updatedAt > data.updatedAt) return;
-  if (shared?.updatedAt === data.updatedAt && (shared?.streakStatus?.asOf || '') > (data.streakStatus?.asOf || '')) return;
+  const prevAsOf = shared?.streakStatus?.asOf || '';
+  const nextAsOf = data.streakStatus?.asOf || '';
+  const prevUpdatedMs = Date.parse(shared?.updatedAt || '') || 0;
+  const prevInFuture = prevUpdatedMs > Date.now() + 60_000;
+  if (!prevInFuture && shared?.updatedAt && data.updatedAt && shared.updatedAt > data.updatedAt && (!nextAsOf || prevAsOf >= nextAsOf)) return;
+  if (shared?.updatedAt === data.updatedAt && prevAsOf > nextAsOf) return;
   maybeNotifyPartnerActivity(data);
   shared = data;
   try {
@@ -182,42 +190,96 @@ function renderStreak() {
 function renderMilestones() {
   const host = $('[data-heart-milestones]'); if (!host) return;
   const summary = shared?.heartSummary;
-  if (!summary || !summary.total) { host.hidden = true; return; }
-  const m = summary.milestones || {};
+  const queuedTotal = heartQueue.items.reduce((sum, item) => sum + (Number(item.count) || 0), 0);
+  const total = (summary?.total || 0) + queuedTotal;
+  if (!total) { host.hidden = true; return; }
+  const m = summary?.milestones || {};
   host.hidden = false;
   host.classList.toggle('is-celebrating', Boolean(m.celebratingHeart || m.celebratingStreak));
-  const parts = [`${summary.total.toLocaleString()} total hearts ♡`];
+  const parts = [`${total.toLocaleString()} total hearts ♡`];
   if (m.celebratingHeart) parts.push(`✦ ${m.reachedHeart.toLocaleString()} milestone reached!`);
-  else if (m.nextHeart) parts.push(`${m.heartsToNext.toLocaleString()} to ${m.nextHeart.toLocaleString()}`);
+  else if (m.nextHeart) parts.push(`${Math.max(0, m.nextHeart - total).toLocaleString()} to ${m.nextHeart.toLocaleString()}`);
   if (m.celebratingStreak) parts.push(`✦ ${m.reachedStreak}-day streak!`);
   else if (m.nextStreak && m.streakToNext <= 15) parts.push(`${m.streakToNext}d to ${m.nextStreak}-day streak`);
   host.textContent = parts.join(' · ');
 }
 
-function renderVibes() {
-  const host = $('[data-heart-vibes]'); if (!host) return;
+function activeVibeFor(targetSide) {
+  if (!targetSide) return null;
+  if (pendingVibe.side === targetSide && pendingVibe.vibe) {
+    const meta = VIBES.find(v => v.id === pendingVibe.vibe);
+    if (meta) return { vibe: meta.id, label: meta.label, symbol: meta.symbol, pending: true };
+  }
+  const raw = shared?.heartVibes?.[targetSide];
+  if (!raw || !raw.vibe) return null;
+  const ms = Date.parse(raw.sentAt || '');
+  if (Number.isFinite(ms) && Date.now() - ms > VIBE_TTL_MS) return null;
+  const meta = VIBES.find(v => v.id === raw.vibe);
+  return {
+    vibe: raw.vibe,
+    label: raw.label || meta?.label || raw.vibe,
+    symbol: raw.symbol || meta?.symbol || '♡',
+    sentAt: raw.sentAt,
+  };
+}
+
+function ensureVibeButtons(host) {
+  if (host.dataset.built === '1') return;
   host.replaceChildren();
   for (const v of VIBES) {
     const btn = node('button', 'heart-vibe-chip', `${v.symbol} ${v.label}`);
     btn.type = 'button';
-    btn.setAttribute('aria-pressed', String(selectedVibe === v.id));
-    btn.disabled = !side || !isWritable();
+    btn.dataset.vibeId = v.id;
+    btn.setAttribute('aria-pressed', 'false');
     btn.addEventListener('click', () => {
-      selectedVibe = selectedVibe === v.id ? '' : v.id;
-      renderVibes();
-      if (selectedVibe && side && isWritable()) {
-        const heartBtn = $('[data-send-heart]');
-        if (heartBtn) floatHearts(heartBtn);
-        try {
-          heartQueue.tap(side);
-          renderHearts();
-          const status = $('[data-heart-status]');
-          if (status) status.textContent = `Sending ${v.symbol} ${v.label} with your heart…`;
-          queueHeartFlush();
-        } catch {}
-      }
+      if (!side || !isWritable()) return;
+      pendingVibe = { side, vibe: v.id };
+      const heartBtn = $('[data-send-heart]');
+      if (heartBtn) floatHearts(heartBtn);
+      try {
+        heartQueue.tap(side);
+        renderHearts();
+        const status = $('[data-heart-status]');
+        if (status) status.textContent = `Sending ${v.symbol} ${v.label} with your heart…`;
+        queueHeartFlush(60);
+      } catch {}
     });
     host.append(btn);
+  }
+  const burstBtn = node('button', 'heart-vibe-chip heart-burst-chip', '+10 ♡');
+  burstBtn.type = 'button';
+  burstBtn.dataset.heartBurst = '10';
+  burstBtn.setAttribute('aria-label', 'Send a burst of 10 hearts');
+  burstBtn.addEventListener('click', () => {
+    if (!side || !isWritable()) return;
+    const heartBtn = $('[data-send-heart]');
+    if (heartBtn) { floatHearts(heartBtn); setTimeout(() => floatHearts(heartBtn), 110); }
+    try {
+      heartQueue.tap(side, undefined, 10);
+      renderHearts();
+      const status = $('[data-heart-status]');
+      if (status) status.textContent = 'Sent a burst of 10 little hearts! ♡';
+      queueHeartFlush(60);
+    } catch {}
+  });
+  host.append(burstBtn);
+  host.dataset.built = '1';
+}
+
+function renderVibes() {
+  const host = $('[data-heart-vibes]'); if (!host) return;
+  ensureVibeButtons(host);
+  const active = activeVibeFor(side)?.vibe || '';
+  const disabled = !side || !isWritable();
+  for (const btn of host.querySelectorAll('[data-vibe-id]')) {
+    const v = VIBES.find(item => item.id === btn.dataset.vibeId);
+    const selected = Boolean(active && btn.dataset.vibeId === active);
+    btn.setAttribute('aria-pressed', String(selected));
+    btn.disabled = disabled;
+    if (v) btn.setAttribute('aria-label', selected ? `${v.label} (selected mood)` : `Send ${v.label} mood with a heart`);
+  }
+  for (const burst of host.querySelectorAll('[data-heart-burst]')) {
+    burst.disabled = disabled;
   }
 }
 
@@ -281,7 +343,8 @@ function renderHearts() {
   if (!side) { message.append(node('span', '', 'Your little hearts will wait here for each other.')); if (own) own.textContent = ''; return; }
   const partnerSide = side === 'me' ? 'asechka' : 'me';
   const incoming = shared?.hearts[partnerSide];
-  const partnerVibe = shared?.heartVibes?.[partnerSide];
+  const partnerVibe = activeVibeFor(partnerSide);
+  const ownVibe = activeVibeFor(side);
   if (incoming) {
     message.append(node('span', '', side === 'me' ? 'Asnat was thinking of you. ♡ ' : 'Youssef was thinking of you. ♡ '));
     const time = node('time', '', timeText(incoming.sentAt)); time.dateTime = incoming.sentAt; message.append(time);
@@ -289,6 +352,7 @@ function renderHearts() {
   } else {
     message.append(node('span', '', side === 'me' ? 'A little place for a heart from Asnat.' : 'A little place for a heart from Youssef.'));
   }
+  if (ownVibe) message.append(node('span', 'heart-vibe-badge is-own', `You: ${ownVibe.symbol} ${ownVibe.label}`));
   const pending = heartQueue.items.filter(item => item.from === side).reduce((sum, item) => sum + item.count, 0);
   const sent = shared?.hearts[side];
   if (own) own.textContent = sent || pending ? `Your last little heart: ${sent ? timeText(sent.sentAt) : 'just now'}${pending ? ' (' + pending + ' saved on this device)' : ''}` : '';
@@ -351,6 +415,13 @@ function fillJarDialog() {
   const statusLine = node('p', 'prompt-feedback', actor ? `Writing as ${personName(actor)}.` : 'Choose your side on the heart bar first.');
   const form = node('form', 'jar-form');
   const textarea = node('textarea', ''); textarea.maxLength = 1000; textarea.placeholder = 'Write a note to keep in our Love Jar…'; textarea.required = true;
+  const quickRow = node('div', 'heart-vibe-bar');
+  for (const preset of ['Thinking of you right now ♡', 'So proud of you always ✨', 'Miss you so much 🥺', 'Goodnight my love 🌙']) {
+    const chip = node('button', 'heart-vibe-chip', preset);
+    chip.type = 'button';
+    chip.onclick = () => { textarea.value = preset; textarea.focus(); };
+    quickRow.append(chip);
+  }
   const modes = node('div', 'jar-mode-row');
   const jarRadio = Object.assign(document.createElement('input'), { type: 'radio', name: 'jar-mode', value: 'jar', checked: true });
   const onceRadio = Object.assign(document.createElement('input'), { type: 'radio', name: 'jar-mode', value: 'once' });
@@ -358,7 +429,7 @@ function fillJarDialog() {
   const l2 = node('label', ''); l2.append(onceRadio, document.createTextNode(' Read once (secret)'));
   modes.append(l1, l2);
   const submit = node('button', 'hub-action-btn', 'Drop into Love Jar ♡'); submit.type = 'submit'; submit.disabled = !actor || !isWritable();
-  form.append(textarea, modes, submit, statusLine);
+  form.append(quickRow, textarea, modes, submit, statusLine);
   form.onsubmit = async event => {
     event.preventDefault();
     if (!actor || !textarea.value.trim()) return;
@@ -686,6 +757,6 @@ $('#close-bucket-photo')?.addEventListener('click', () => $('#bucket-lightbox').
 $('#bucket-lightbox')?.addEventListener('close', () => { document.body.classList.remove('shared-dialog-open'); returnFocus?.focus({ preventScroll: true }); });
 
 loadShared(); loadMemory(); loadMomentSong(); loadCameraBadge(); renderHearts(); renderPinnedNote(); renderDailyPrompt(); queueHeartFlush();
-setInterval(() => { if (!document.hidden && !busy && !heartSending && !dialog?.open) { loadShared({ quiet: true }); queueHeartFlush(); } }, 30000);
-setInterval(() => { if (!document.hidden && !busy) { loadMemory(); loadMomentSong(); loadCameraBadge(); } }, 300000);
-window.addEventListener('focus', () => { if (!busy && !dialog?.open) { loadShared({ quiet: true }); loadMemory(); loadMomentSong(); loadCameraBadge(); } });
+setInterval(() => { if (!document.hidden && !busy && !heartSending && !dialog?.open) { loadShared({ quiet: true }); queueHeartFlush(); } }, 8000);
+setInterval(() => { if (!document.hidden && !busy) { loadMemory(); loadMomentSong(); loadCameraBadge(); } }, 120000);
+window.addEventListener('focus', () => { if (!busy && !dialog?.open) { loadShared({ quiet: true }); queueHeartFlush(40); loadMemory(); loadMomentSong(); loadCameraBadge(); } });

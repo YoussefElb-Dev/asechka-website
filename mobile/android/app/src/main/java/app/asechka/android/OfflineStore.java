@@ -199,18 +199,21 @@ final class OfflineStore {
       // A GET started before a heart POST must not overwrite the newer saved ledger.
       if (path.equals("/api/together")) {
         JSONObject current = base(path);
-        if (current != null
-            && current.optString("updatedAt").compareTo(data.optString("updatedAt")) > 0) return;
-      }
-      if (path.equals("/api/together")) {
-        JSONObject current = base(path);
         JSONObject before = current == null ? null : current.optJSONObject("streakStatus"),
             after = data.optJSONObject("streakStatus");
+        String beforeAsOf = before == null ? "" : before.optString("asOf");
+        String afterAsOf = after == null ? "" : after.optString("asOf");
+        long curUpdatedMs = current == null ? 0 : Dates.instant(current.optString("updatedAt"));
+        boolean curFuture = curUpdatedMs > System.currentTimeMillis() + 60000L;
+        if (!curFuture
+            && current != null
+            && current.optString("updatedAt").compareTo(data.optString("updatedAt")) > 0
+            && (afterAsOf.isEmpty() || beforeAsOf.compareTo(afterAsOf) >= 0)) return;
         if (current != null
             && current.optString("updatedAt").equals(data.optString("updatedAt"))
             && before != null
             && after != null
-            && before.optString("asOf").compareTo(after.optString("asOf")) > 0) return;
+            && beforeAsOf.compareTo(afterAsOf) > 0) return;
       }
       JSONObject clean = copy(data);
       clean.remove("_offline");

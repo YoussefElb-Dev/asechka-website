@@ -322,6 +322,23 @@ final class Messages {
     updateMode.run();
     ui.add(box, seg, 12);
     EditText text = ui.input("Something only you could say…", "", 1000, true);
+    HorizontalScrollView presetScroll = new HorizontalScrollView(activity);
+    presetScroll.setHorizontalScrollBarEnabled(false);
+    LinearLayout presetRow = ui.row(6);
+    for (final String preset : new String[] {
+      "Thinking of you right now ♡",
+      "So proud of you always ✨",
+      "Miss you so much 🥺",
+      "Goodnight my love 🌙"
+    }) {
+      TextView chip = ui.text(preset, 11, Ui.INK);
+      chip.setPadding(ui.dp(10), ui.dp(6), ui.dp(10), ui.dp(6));
+      chip.setBackground(ui.shape(android.graphics.Color.WHITE, 100, 0x246b5cb5));
+      chip.setOnClickListener(v -> { text.setText(preset); text.setSelection(preset.length()); });
+      presetRow.addView(chip);
+    }
+    presetScroll.addView(presetRow);
+    ui.add(box, presetScroll, 10);
     text.setMinLines(4);
     text.setMaxLines(8);
     text.setBackground(ui.shape(android.graphics.Color.WHITE, 18, 0x1e6b5cb5));

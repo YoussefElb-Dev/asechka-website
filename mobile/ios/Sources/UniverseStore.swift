@@ -136,8 +136,14 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         let saved=vault.read("snapshot:/api/together")
         if let saved, saved==data { lastTogetherBytes=data; return false }
         let incoming=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] ?? [:]
-        if let saved, let current=(try? JSONSerialization.jsonObject(with:saved)) as? [String:Any],
-           ((current["updatedAt"] as? String ?? "") > (incoming["updatedAt"] as? String ?? "")) {return false}
+        if let saved, let current=(try? JSONSerialization.jsonObject(with:saved)) as? [String:Any] {
+            let curUpdated = current["updatedAt"] as? String ?? ""
+            let incUpdated = incoming["updatedAt"] as? String ?? ""
+            let curAsOf = (current["streakStatus"] as? [String:Any])?["asOf"] as? String ?? ""
+            let incAsOf = (incoming["streakStatus"] as? [String:Any])?["asOf"] as? String ?? ""
+            let curFuture = (BookDates.instant(curUpdated)?.timeIntervalSinceNow ?? 0) > 60
+            if !curFuture && curUpdated > incUpdated && (incAsOf.isEmpty || curAsOf >= incAsOf) { return false }
+        }
         try vault.write("snapshot:/api/together",data)
         lastTogetherBytes=data
         return true
@@ -443,16 +449,36 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         await sync()
         var succeeded=false
         let togetherPath=actor.isEmpty ? "/api/together":"/api/together?actor="+actor
-        for (key,path) in [("/api/memories","/api/memories"),("/api/music","/api/music"),("/api/together",togetherPath),("/api/daily-memory","/api/daily-memory"),("/api/keepsakes","/api/keepsakes"),("/api/journal","/api/journal"),("/api/camera","/api/camera"),("/api/vault","/api/vault")] {
-            do{let data=try await request(path);guard !locked else{return};succeeded=true;if key=="/api/together"{try saveTogether(data)}else{try vault.write("snapshot:"+key,data)}}
-            catch{if key != "/api/vault",vault.read("snapshot:"+key)==nil {self.error=error.localizedDescription}}
+        let endpoints=[("/api/memories","/api/memories"),("/api/music","/api/music"),("/api/together",togetherPath),("/api/daily-memory","/api/daily-memory"),("/api/keepsakes","/api/keepsakes"),("/api/journal","/api/journal"),("/api/camera","/api/camera"),("/api/vault","/api/vault")]
+        let results=await withTaskGroup(of:(String,Data?,Error?).self){group in
+            for (key,path) in endpoints {
+                group.addTask{
+                    do { return (key,try await self.request(path),nil) }
+                    catch { return (key,nil,error) }
+                }
+            }
+            var out:[(String,Data?,Error?)]=[]
+            for await item in group { out.append(item) }
+            return out
+        }
+        for (key,data,err) in results {
+            guard !locked else{return}
+            if let data {
+                succeeded=true
+                do {
+                    if key=="/api/together"{try saveTogether(data)}else{try vault.write("snapshot:"+key,data)}
+                } catch { if key != "/api/vault",vault.read("snapshot:"+key)==nil {self.error=error.localizedDescription} }
+            } else if let err, key != "/api/vault", vault.read("snapshot:"+key)==nil {
+                self.error=err.localizedDescription
+            }
         }
         guard !locked else{return}
         if succeeded {
             let now=Date(); lastSyncedAt=now
             UserDefaults.standard.set(now.timeIntervalSince1970,forKey:"last-synced-at")
         }
-        restore();checkForPartnerNotifications();await prefetch()
+        restore();checkForPartnerNotifications()
+        Task { await self.prefetch() }
         Task { _ = await self.checkForUpdate(manual: false) }
     }
     func checkForUpdate(manual:Bool=false)async -> String? {
@@ -484,15 +510,16 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         guard unlocked,!locked,online else{return}
         if let data=try? await request("/api/vault") { try? vault.write("snapshot:/api/vault",data); restore() }
     }
-    func sendHeart(vibe:String?=nil)throws {
+    func sendHeart(vibe:String?=nil,count:Int=1)throws {
         let from=actor=="asnat" ? "asechka":"me"
+        let add=max(1,min(1000,count))
         if let vibe,!vibe.isEmpty {
             let day=HeartLedger.day()
-            try enqueue("/api/together",["action":"sendHeart","from":from,"day":day,"count":1,"vibe":vibe])
+            try enqueue("/api/together",["action":"sendHeart","from":from,"day":day,"count":add,"vibe":vibe])
             return
         }
         let key=from+"|"+HeartLedger.day()
-        heartTaps[key,default:0]+=1
+        heartTaps[key,default:0]+=add
         guard heartCommit==nil else{return}
         heartCommit=Task{try? await Task.sleep(nanoseconds:16_000_000);guard !Task.isCancelled else{return};flushHeartTaps()}
     }
@@ -586,7 +613,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
                 var next=pending;next.removeAll{$0.id==first.id};try vault.save("outbox",next);pending=next
                 sealedHearts.remove(first.id);try? vault.save("heart-sealed",Array(sealedHearts))
             }catch {
-                retryAfter=Date().addingTimeInterval(5)
+                retryAfter=Date().addingTimeInterval(1.5)
                 if isHeart,(error as? ServerError)?.status==409 {
                     if await reconcileHeart(first){continue}
                     break

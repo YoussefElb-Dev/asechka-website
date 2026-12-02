@@ -241,7 +241,8 @@ export class GitHubCameraStore extends GitHubTogetherStore {
       const parent = await this.github(`/git/commits/${sha}`);
       if (!SHA.test(parent.tree?.sha || '')) fail('Our camera connection couldn’t be read.');
       const key = cameraKey(this.secret());
-      const entries = [{ path: 'private/camera.json', mode: '100644', type: 'blob', content: JSON.stringify(storedCamera(update.data, key), null, 2) + '\n' }];
+      const stored = storedCamera(update.data, key);
+      const entries = [{ path: 'private/camera.json', mode: '100644', type: 'blob', content: JSON.stringify(stored, null, 2) + '\n' }];
       if (change.photo) {
         blob ||= await this.github('/git/blobs', 'POST', { encoding: 'base64', content: sealFilm(change.photo, key).toString('base64') });
         if (!SHA.test(blob.sha || '')) fail('Our camera connection couldn’t be read.');
@@ -251,7 +252,12 @@ export class GitHubCameraStore extends GitHubTogetherStore {
       if (!SHA.test(tree.sha || '')) fail('Our camera connection couldn’t be read.');
       const commit = await this.github('/git/commits', 'POST', { message: 'Keep a moment in our shared film camera', tree: tree.sha, parents: [sha] });
       if (!SHA.test(commit.sha || '')) fail('Our camera connection couldn’t be read.');
-      try { await this.github('/git/refs/heads/main', 'PATCH', { sha: commit.sha, force: false }); this.cache.clear(); return update.data; }
+      try {
+        await this.github('/git/refs/heads/main', 'PATCH', { sha: commit.sha, force: false });
+        this.cache.clear();
+        this.cache.set('private/camera.json', { data: structuredClone(stored), until: this.now() + 300_000 });
+        return update.data;
+      }
       catch (error) { this.cache.clear(); if (!(error instanceof TogetherError) || error.status !== 409 || attempt === 4) throw error; }
     }
   }

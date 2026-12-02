@@ -47,7 +47,7 @@ export class GitHubVaultStore extends GitHubCameraStore {
       if(input.action==='file')input.file.chunks.forEach((c,i)=>entries.push({path:`private/vault/${input.vaultId}/${input.operationId}/${i}.bin`,mode:'100644',type:'blob',sha:c.sha}));
       const tree=await this.github('/git/trees','POST',{base_tree:parent.tree.sha,tree:entries});if(!SHA.test(tree.sha||''))fail('Vault could not be saved.',503);
       const commit=await this.github('/git/commits','POST',{message:'Seal a memory in our time vault',tree:tree.sha,parents:[sha]});if(!SHA.test(commit.sha||''))fail('Vault could not be saved.',503);
-      try{await this.github('/git/refs/heads/main','PATCH',{sha:commit.sha,force:false});this.cache.clear();return update.data;}catch(e){this.cache.clear();if(e.status!==409||attempt===4)throw e;}
+      try{await this.github('/git/refs/heads/main','PATCH',{sha:commit.sha,force:false});this.cache.clear();this.cache.set('private/vault.json',{data:{version:1,sealed},until:this.now()+300_000});return update.data;}catch(e){this.cache.clear();if(e.status!==409||attempt===4)throw e;}
     }
   }
   async blob(bytes){const value=await this.github('/git/blobs','POST',{encoding:'base64',content:sealFilm(bytes,vaultKey(this.secret())).toString('base64')});if(!SHA.test(value.sha||''))fail('This file could not be saved.',503);return {sha:value.sha,size:bytes.length};}

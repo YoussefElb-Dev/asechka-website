@@ -50,6 +50,10 @@ function assetFallback(env) {
 // obtaining fresh Durable Object stubs and ASSETS bindings per request
 // (Cloudflare Workers forbids reusing I/O stubs across different requests).
 const sharedMusicCatalog = new MusicCatalog({ fetcher: cfFetch });
+const sharedJsonCache = new Map();
+const sharedPhotoCache = new Map();
+const sharedHotCacheRef = { value: null };
+const sharedMusicCacheRef = { value: null };
 let sharedTranslation = null;
 
 function buildHandlers(env) {
@@ -71,19 +75,23 @@ function buildHandlers(env) {
     redisClient: kvClient,
     redisUrl: () => null,
     redisPrefix: 'asechka:together:v1',
+    cache: sharedJsonCache,
+    photos: sharedPhotoCache,
+    hotCacheRef: sharedHotCacheRef,
+    preferFallbackBase: true,
   });
-  const memoriesStore = new GitHubMemoriesStore({ token, secret, fetcher: cfFetch, fallback, redisUrl: () => null });
-  const musicStore = new GitHubMusicStore({ token, fetcher: cfFetch, fallback: () => fallback('dist/music.json') });
-  const journalStore = new GitHubJournalStore({ token, secret, fetcher: cfFetch, fallback, redisUrl: () => null });
-  const keepsakesStore = new GitHubKeepsakesStore({ token, secret, fetcher: cfFetch, fallback, redisUrl: () => null });
-  const cameraStore = new GitHubCameraStore({ token, secret, fetcher: cfFetch, fallback, redisUrl: () => null });
+  const memoriesStore = new GitHubMemoriesStore({ token, secret, fetcher: cfFetch, fallback, redisUrl: () => null, cache: sharedJsonCache, photos: sharedPhotoCache });
+  const musicStore = new GitHubMusicStore({ token, fetcher: cfFetch, fallback: () => fallback('dist/music.json'), cacheRef: sharedMusicCacheRef });
+  const journalStore = new GitHubJournalStore({ token, secret, fetcher: cfFetch, fallback, redisUrl: () => null, cache: sharedJsonCache, photos: sharedPhotoCache });
+  const keepsakesStore = new GitHubKeepsakesStore({ token, secret, fetcher: cfFetch, fallback, redisUrl: () => null, cache: sharedJsonCache, photos: sharedPhotoCache });
+  const cameraStore = new GitHubCameraStore({ token, secret, fetcher: cfFetch, fallback, redisUrl: () => null, cache: sharedJsonCache, photos: sharedPhotoCache });
   const locationStore = new RedisLocationStore({
     client: kvClient,
     url: null,
     prefix: 'asechka:location:v1',
     secret,
   });
-  const vaultStore = new GitHubVaultStore({ token, secret, fetcher: cfFetch, fallback, redisUrl: () => null });
+  const vaultStore = new GitHubVaultStore({ token, secret, fetcher: cfFetch, fallback, redisUrl: () => null, cache: sharedJsonCache, photos: sharedPhotoCache });
   const vaultPresence = new VaultPresence({ storage: locationStore });
 
   return {

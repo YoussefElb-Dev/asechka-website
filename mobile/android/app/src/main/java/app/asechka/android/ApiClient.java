@@ -305,7 +305,7 @@ public final class ApiClient {
         boolean heart =
             path.equals("/api/together")
                 && entry.getJSONObject("body").optString("action").equals("sendHeart");
-        if (heart && heartBatches++ >= 2) break;
+        if (heart && heartBatches++ >= 12) break;
         try {
           String postPath = path;
           if (postPath.equals("/api/together")) {
@@ -317,7 +317,7 @@ public final class ApiClient {
           store.acknowledge(entry, response);
         } catch (ApiError error) {
           synchronized (syncing) {
-            retryAt.put(base, System.currentTimeMillis() + 5000);
+            retryAt.put(base, System.currentTimeMillis() + 1500);
           }
           if (heart && error.status == 409) {
             try {

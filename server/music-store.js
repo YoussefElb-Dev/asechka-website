@@ -91,9 +91,11 @@ export function changeMusic(base, change, track, id = randomUUID()) {
 }
 
 export class GitHubMusicStore {
-  constructor({ token = () => process.env.MUSIC_GITHUB_TOKEN, fetcher = fetch, fallback = () => readFile(new URL('../dist/music.json', import.meta.url), 'utf8'), now = () => Date.now() } = {}) {
-    this.token = token; this.fetcher = fetcher; this.fallback = fallback; this.now = now; this.cached = null;
+  constructor({ token = () => process.env.MUSIC_GITHUB_TOKEN, fetcher = fetch, fallback = () => readFile(new URL('../dist/music.json', import.meta.url), 'utf8'), now = () => Date.now(), cacheRef = null } = {}) {
+    this.token = token; this.fetcher = fetcher; this.fallback = fallback; this.now = now; this._cacheRef = cacheRef || { value: null };
   }
+  get cached() { return this._cacheRef.value; }
+  set cached(v) { this._cacheRef.value = v; }
   get writable() { return !!this.token(); }
   async github(method, body) {
     let result;
@@ -134,11 +136,14 @@ export class GitHubMusicStore {
           : change.action === 'clearMoment' ? 'Clear our song of the moment'
           : change.action === 'remove' ? `Clear music spot ${change.rank} for Asechka`
           : `Save music spot ${change.rank} for Asechka`;
-        await this.github('PUT', {
+        const saved = await this.github('PUT', {
           message,
           branch: 'main', sha, content: Buffer.from(JSON.stringify(update.data, null, 2) + '\n').toString('base64'),
         });
-        this.cached = null;
+        const nextSha = saved?.content?.sha;
+        this.cached = nextSha && /^[a-f0-9]{40}$/.test(nextSha)
+          ? { value: { data: structuredClone(update.data), sha: nextSha }, until: this.now() + 300_000 }
+          : null;
         return update.data;
       } catch (error) {
         this.cached = null;

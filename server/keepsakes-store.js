@@ -95,7 +95,9 @@ export class GitHubKeepsakesStore extends GitHubTogetherStore {
       if (!SHA.test(commit.sha)) throw new TogetherError('This little note couldn’t be saved.');
       try {
         await this.github('/git/refs/heads/main', 'PATCH', { sha: commit.sha, force: false });
-        this.cache.clear(); return update.data;
+        this.cache.clear();
+        this.cache.set('dist/keepsakes.json', { data: structuredClone(update.data), until: this.now() + 300_000 });
+        return update.data;
       } catch (error) {
         this.cache.clear(); if (!(error instanceof TogetherError) || error.status !== 409 || attempt === 2) throw error;
       }

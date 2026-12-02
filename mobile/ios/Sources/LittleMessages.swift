@@ -26,6 +26,15 @@ struct MessageHub:View {
             if keepInJar {
                 Toggle("Pin this note to Home",isOn:$pinToHome).font(.subheadline)
             }
+            ScrollView(.horizontal,showsIndicators:false){
+                HStack(spacing:6){
+                    ForEach(["Thinking of you right now ♡","So proud of you always ✨","Miss you so much 🥺","Goodnight my love 🌙"],id:\.self){preset in
+                        Button{Touch.tap();text=preset}label:{
+                            Text(preset).font(.system(size:11,weight:.medium)).padding(.horizontal,10).padding(.vertical,6).background(Color.white,in:Capsule()).overlay(Capsule().stroke(Palette.purple.opacity(0.16),lineWidth:1)).foregroundColor(Palette.ink)
+                        }
+                    }
+                }
+            }
             TextEditor(text:$text).frame(minHeight:160).padding(12).scrollContentBackground(.hidden).background(.white,in:RoundedRectangle(cornerRadius:22)).overlay(RoundedRectangle(cornerRadius:22).stroke(Palette.lavender)).accessibilityLabel("Your little message")
                 .onChange(of:text){if $0.count>1000{text=String($0.prefix(1000))};try? universe.vault.save("message-draft:"+universe.actor,text)}
             HStack{Text("\(text.count) / 1,000");Spacer();Text("Resets at midnight Eastern")}.font(.caption).foregroundColor(Palette.muted)

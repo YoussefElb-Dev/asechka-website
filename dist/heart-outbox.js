@@ -9,10 +9,11 @@ export class HeartOutbox {
     const stored=load();this.items=Array.isArray(stored)?stored.filter(x=>['me','asechka'].includes(x.from)&&/^\d{4}-\d{2}-\d{2}$/.test(x.day)&&typeof x.operationId==='string'&&Number.isSafeInteger(x.count)&&x.count>0&&x.count<=1000000):[];
   }
   commit(next){this.save(next);this.items=next;}
-  tap(from,day=heartDay()){
+  tap(from,day=heartDay(),amount=1){
     if(!['me','asechka'].includes(from))throw new Error('Choose your side first.');
-    const next=this.items.map(x=>({...x})),batch=[...next].reverse().find(x=>!x.sealed&&x.from===from&&x.day===day&&x.count<1000000);
-    if(batch)batch.count++;else next.push({from,day,count:1,operationId:this.uuid(),sealed:false});
+    const add=Number.isSafeInteger(amount)&&amount>0?Math.min(1000,amount):1;
+    const next=this.items.map(x=>({...x})),batch=[...next].reverse().find(x=>!x.sealed&&x.from===from&&x.day===day&&x.count+add<=1000000);
+    if(batch)batch.count+=add;else next.push({from,day,count:add,operationId:this.uuid(),sealed:false});
     this.commit(next);
   }
   seal(){

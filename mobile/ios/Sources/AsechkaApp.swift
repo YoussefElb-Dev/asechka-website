@@ -131,7 +131,7 @@ struct RootView:View {
             guard phase == .active else{return}
             while !Task.isCancelled {
                 if universe.unlocked && !universe.requiresCode{await universe.refreshSharedHearts()}
-                do{try await Task.sleep(nanoseconds:20_000_000_000)}catch{return}
+                do{try await Task.sleep(nanoseconds:6_000_000_000)}catch{return}
             }
         }
         .task(id:phase){
@@ -190,7 +190,7 @@ struct RootView:View {
                         .background(Color.white.opacity(0.9),in:Circle())
                         .overlay(Circle().stroke(Palette.purple.opacity(0.10),lineWidth:1))
                 }.accessibilityLabel("Messages")
-                Button{Touch.tap();connection=true}label:{
+                Button{Touch.tap(true);Task{await universe.forceRefresh()}}label:{
                     Image(systemName:"arrow.clockwise")
                         .font(.system(size:15,weight:.semibold))
                         .foregroundColor(Palette.ink.opacity(0.82))

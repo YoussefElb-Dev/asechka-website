@@ -215,6 +215,15 @@ test('Vercel 12-function limit, version 2.8.0 (36) parity, scope rules, and JS/S
   const iosBook = await readFile(new URL('../mobile/ios/Sources/BookViews.swift', import.meta.url), 'utf8');
   const androidHome = await readFile(new URL('../mobile/android/app/src/main/java/app/asechka/android/HomeExtras.java', import.meta.url), 'utf8');
   assert(togetherHtml.includes('bucket') || togetherHtml.includes('wish'), 'Bucket list preserved on web');
+
+  // Selected mood visibility, +10 heart burst, and restored streak across Web, iOS, and Android
+  const sharedMomentsJs = await readFile(new URL('../dist/shared-moments.js', import.meta.url), 'utf8');
+  const iosHome = await readFile(new URL('../mobile/ios/Sources/HomeHub.swift', import.meta.url), 'utf8');
+  const togetherJson = JSON.parse(await readFile(new URL('../dist/together.json', import.meta.url), 'utf8'));
+  assert(sharedMomentsJs.includes('activeVibeFor(side)') && sharedMomentsJs.includes('heart-vibe-badge is-own') && sharedMomentsJs.includes('+10 ♡'), 'Web keeps active mood selected, shows own badge, and offers +10 heart burst');
+  assert(iosHome.includes('activeVibe(for:from)') && iosHome.includes('vibeBadges(myVibe:myVibe,partnerVibe:partnerVibe)') && iosHome.includes('You: \\(myVibe.symbol)') && iosHome.includes('+10 ♡'), 'iOS highlights selected mood chip, shows own mood pill, and offers +10 heart burst');
+  assert(androidHome.includes('renderVibeChips()') && androidHome.includes('renderOwnVibe(') && androidHome.includes('+10 ♡'), 'Android highlights selected mood chip, shows own mood pill, and offers +10 heart burst');
+  assert(togetherJson.streakStatus.days >= 50 && togetherJson.streakStatus.lives === 2 && togetherJson.streakStatus.lastResetOn === null, 'Restored continuous 50+ day shared heart streak with 2 lives');
   assert(!journalHtml.includes('Tiny victories') && !journalHtml.includes('Recipes for two'), 'Removed Tiny Victories & Recipes from web journal');
   assert(!indexHtml.includes('Tiny victories') && !indexHtml.includes('Recipes for two'), 'Removed Tiny Victories & Recipes from web home');
   assert(!iosBook.includes('Tiny victories') && !iosBook.includes('Recipes for two'), 'Removed Tiny Victories & Recipes from iOS');

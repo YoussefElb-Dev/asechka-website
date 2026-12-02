@@ -172,7 +172,8 @@ export function changeTogether(base, change, now = new Date()) {
     }
   }
   saveSharedStreak(data, now);
-  data.updatedAt = time;
+  const baseMs = Date.parse(base.updatedAt || '') || 0;
+  data.updatedAt = baseMs > now.getTime() ? base.updatedAt : time;
   return { data, changed: true };
 }
 
@@ -234,6 +235,9 @@ export function mergeHotState(base, hot) {
       }
     }
   }
+  if (Array.isArray(hot.bucketList) && (hot.bucketList.length > 0 || (Date.parse(hot.updatedAt || 0) >= Date.parse(base.updatedAt || 0)))) {
+    merged.bucketList = structuredClone(hot.bucketList);
+  }
   if (hot.updatedAt && (!merged.updatedAt || Date.parse(hot.updatedAt) > Date.parse(merged.updatedAt))) {
     merged.updatedAt = hot.updatedAt;
   }
@@ -242,6 +246,7 @@ export function mergeHotState(base, hot) {
 
 function extractHotState(data) {
   return {
+    bucketList: data.bucketList || [],
     hearts: data.hearts,
     heartDays: data.heartDays || {},
     heartOperations: data.heartOperations || {},
@@ -262,6 +267,10 @@ export class GitHubTogetherStore {
     redisClient = null,
     redisPrefix = process.env.VERCEL_ENV === 'preview' ? `asechka:together:preview:${process.env.VERCEL_GIT_COMMIT_REF || 'default'}` : 'asechka:together:v1',
     secret = () => process.env.SESSION_SECRET,
+    cache = null,
+    photos = null,
+    hotCacheRef = null,
+    preferFallbackBase = false,
   } = {}) {
     this.token = token;
     this.fetcher = fetcher;
@@ -272,12 +281,15 @@ export class GitHubTogetherStore {
     this.redisPrefix = redisPrefix;
     this.secret = secret;
     this.redisConnecting = null;
-    this.cache = new Map();
-    this.photos = new Map();
-    this.hotCache = null;
+    this.cache = cache || new Map();
+    this.photos = photos || new Map();
+    this._hotCacheRef = hotCacheRef || { value: null };
+    this.preferFallbackBase = preferFallbackBase;
     this._hotKeySecret = '';
     this._hotKeyBuf = null;
   }
+  get hotCache() { return this._hotCacheRef.value; }
+  set hotCache(v) { this._hotCacheRef.value = v; }
   get writable() { return !!this.token() || (this.constructor === GitHubTogetherStore && this.hasRedis()); }
   hasRedis() { return Boolean(this.redisClient || (typeof this.redisUrl === 'function' ? this.redisUrl() : this.redisUrl)); }
   hotKey() { return `${this.redisPrefix}:hot`; }
@@ -342,7 +354,7 @@ export class GitHubTogetherStore {
       const client = await this.connectRedis();
       if (!client) return null;
       const value = this.openHot(await client.get(this.hotKey()));
-      this.hotCache = { value, until: this.now() + 2500 };
+      this.hotCache = { value, until: this.now() + 1500 };
       return value;
     } catch {
       return null;
@@ -353,7 +365,7 @@ export class GitHubTogetherStore {
     if (!client) return false;
     const hot = extractHotState(data);
     await client.set(this.hotKey(), this.sealHot(hot));
-    this.hotCache = { value: hot, until: this.now() + 2500 };
+    this.hotCache = { value: hot, until: this.now() + 1500 };
     return true;
   }
   async github(path, method = 'GET', body) {
@@ -385,11 +397,23 @@ export class GitHubTogetherStore {
     let data;
     try { data = JSON.parse((await this.file(path, ref)).toString('utf8')); }
     catch (error) { if (error instanceof TogetherError) throw error; throw new TogetherError('Our saved memories couldn’t be read. Nothing has been changed.'); }
-    if (ref === 'main') this.cache.set(path, { data, until: this.now() + 120_000 });
-    return data;
+    if (ref === 'main') this.cache.set(path, { data, until: this.now() + 300_000 });
+    return structuredClone(data);
+  }
+  async baseTogether(options = {}) {
+    if (this.preferFallbackBase && this.hasRedis() && (!options.ref || options.ref === 'main') && !options.skipHot) {
+      const cached = this.cache.get('dist/together.json');
+      if (cached?.until > this.now()) return checkedTogether(structuredClone(cached.data));
+      try {
+        const data = checkedTogether(JSON.parse(await this.fallback('dist/together.json')));
+        this.cache.set('dist/together.json', { data, until: this.now() + 300_000 });
+        return structuredClone(data);
+      } catch {}
+    }
+    return checkedTogether(await this.jsonFile('dist/together.json', options));
   }
   async read(options = {}) {
-    const base = checkedTogether(await this.jsonFile('dist/together.json', options));
+    const base = await this.baseTogether(options);
     if (options.skipHot) return base;
     const hot = await this.readHot({ fresh: Boolean(options.fresh || options.freshHot) });
     return hot ? checkedTogether(mergeHotState(base, hot)) : base;
@@ -420,7 +444,7 @@ export class GitHubTogetherStore {
   async changeHotInRedis(change) {
     const client = await this.connectRedis();
     if (!client) return null;
-    const base = checkedTogether(await this.jsonFile('dist/together.json'));
+    const base = await this.baseTogether();
     const key = this.hotKey();
     const useWatch = typeof client.watch === 'function' && typeof client.multi === 'function';
     for (let attempt = 0; attempt < 4; attempt++) {
@@ -437,11 +461,11 @@ export class GitHubTogetherStore {
         const payload = this.sealHot(hotState);
         if (useWatch) {
           const result = await client.multi().set(key, payload).exec();
-          if (result !== null) { this.hotCache = { value: hotState, until: this.now() + 2500 }; return update.data; }
+          if (result !== null) { this.hotCache = { value: hotState, until: this.now() + 1500 }; return update.data; }
           continue;
         }
         await client.set(key, payload);
-        this.hotCache = { value: hotState, until: this.now() + 2500 };
+        this.hotCache = { value: hotState, until: this.now() + 1500 };
         return update.data;
       } catch (error) {
         if (useWatch && typeof client.unwatch === 'function') await client.unwatch().catch(() => {});
@@ -495,6 +519,7 @@ export class GitHubTogetherStore {
       try {
         await this.github('/git/refs/heads/main', 'PATCH', { sha: commit.sha, force: false });
         this.cache.clear();
+        this.cache.set('dist/together.json', { data: structuredClone(update.data), until: this.now() + 300_000 });
         if (this.hasRedis()) { try { await this.writeHot(update.data); } catch {} }
         return update.data;
       } catch (error) {

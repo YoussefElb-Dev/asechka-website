@@ -178,7 +178,7 @@ public class MainActivity extends Activity implements SocialFeed.Host {
                       });
                 });
           }
-          main.postDelayed(this, 20000);
+          main.postDelayed(this, 6000);
         }
       };
   private final Runnable clock =
@@ -2217,7 +2217,7 @@ public class MainActivity extends Activity implements SocialFeed.Host {
     request(
         () -> {
           api.syncPending();
-          JSONObject result = new JSONObject();
+          final JSONObject result = new JSONObject();
           String[] paths = {
             "/memories.json",
             "/api/music",
@@ -2228,11 +2228,29 @@ public class MainActivity extends Activity implements SocialFeed.Host {
             "/api/camera",
             "/api/vault"
           };
-          for (String path : paths) {
+          List<Future<?>> futures = new ArrayList<>();
+          for (final String path : paths) {
+            futures.add(
+                work.submit(
+                    () -> {
+                      try {
+                        JSONObject val = api.get(path);
+                        synchronized (result) {
+                          result.put(path, val);
+                        }
+                      } catch (Exception error) {
+                        if (!path.equals("/api/vault")) {
+                          synchronized (result) {
+                            result.put("error", message(error));
+                          }
+                        }
+                      }
+                    }));
+          }
+          for (Future<?> f : futures) {
             try {
-              result.put(path, api.get(path));
-            } catch (Exception error) {
-              if (!path.equals("/api/vault")) result.put("error", message(error));
+              f.get(20, TimeUnit.SECONDS);
+            } catch (Exception ignored) {
             }
           }
           return result;

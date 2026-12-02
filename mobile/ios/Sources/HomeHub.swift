@@ -42,6 +42,27 @@ struct HomeHub:View {
         if let v=vibes.first(where:{$0.0==key}){return (v.1,v.2)}
         return ("♡","Thinking of you")
     }
+    private func activeVibe(for key:String)->HeartVibeInfo? {
+        guard let info=universe.heartVibes[key],!info.vibe.isEmpty else{return nil}
+        if let sent=BookDates.instant(info.sentAt),Date().timeIntervalSince(sent)>86_400{return nil}
+        return info
+    }
+    @ViewBuilder private func vibeBadges(myVibe:HeartVibeInfo?,partnerVibe:HeartVibeInfo?)->some View {
+        if let partnerVibe {
+            Text("\(partnerVibe.symbol) \(universe.partner): \(partnerVibe.label)")
+                .font(.system(size:11,weight:.semibold)).foregroundColor(Palette.purple)
+                .padding(.horizontal,10).padding(.vertical,4)
+                .background(Color.white.opacity(0.7),in:Capsule())
+                .lineLimit(1)
+        }
+        if let myVibe {
+            Text("You: \(myVibe.symbol) \(myVibe.label)")
+                .font(.system(size:11,weight:.semibold)).foregroundColor(.white)
+                .padding(.horizontal,10).padding(.vertical,4)
+                .background(Palette.purple,in:Capsule())
+                .lineLimit(1)
+        }
+    }
     private var routes:[(String,String,String,Bool,Int)]{[
         ("Secret vocab","Our inside-joke dictionary","text.book.closed",false,0),
         ("Open when…","A letter for every feeling","envelope",true,1),
@@ -179,11 +200,13 @@ struct HomeHub:View {
             HeartSendButton()
                 .padding(.horizontal,4)
 
-            if let partnerVibe=universe.heartVibes[other] {
-                Text("\(partnerVibe.symbol) \(universe.partner): \(partnerVibe.label)")
-                    .font(.system(size:11,weight:.semibold)).foregroundColor(Palette.purple)
-                    .padding(.horizontal,10).padding(.vertical,4)
-                    .background(Color.white.opacity(0.7),in:Capsule())
+            let myVibe=activeVibe(for:from)
+            let partnerVibe=activeVibe(for:other)
+            if myVibe != nil || partnerVibe != nil {
+                ViewThatFits(in:.horizontal){
+                    HStack(spacing:6){ vibeBadges(myVibe:myVibe,partnerVibe:partnerVibe) }
+                    VStack(spacing:6){ vibeBadges(myVibe:myVibe,partnerVibe:partnerVibe) }
+                }
             }
         }
         .padding(.horizontal,14).padding(.vertical,13)
@@ -191,13 +214,32 @@ struct HomeHub:View {
         .overlay(RoundedRectangle(cornerRadius:22,style:.continuous).stroke(Palette.purple.opacity(0.10),lineWidth:1))
     }
     private var vibeRow:some View {
-        ScrollView(.horizontal,showsIndicators:false){
+        let selected=activeVibe(for:from)?.vibe
+        return ScrollView(.horizontal,showsIndicators:false){
             HStack(spacing:6){
                 ForEach(Self.vibes,id:\.0){v in
+                    let isSelected=selected==v.0
                     Button{Touch.tap(true);do{try universe.sendHeart(vibe:v.0)}catch{universe.error=error.localizedDescription}}label:{
-                        Text("\(v.1) \(v.2)").font(.system(size:11,weight:.medium)).padding(.horizontal,10).padding(.vertical,6).background(.white,in:Capsule()).overlay(Capsule().stroke(Palette.purple.opacity(0.14),lineWidth:1)).foregroundColor(Palette.ink)
+                        Text("\(v.1) \(v.2)")
+                            .font(.system(size:11,weight:isSelected ? .semibold:.medium))
+                            .padding(.horizontal,10).padding(.vertical,6)
+                            .background(isSelected ? Palette.purple:Color.white,in:Capsule())
+                            .overlay(Capsule().stroke(isSelected ? Palette.purple:Palette.purple.opacity(0.14),lineWidth:1))
+                            .foregroundColor(isSelected ? .white:Palette.ink)
                     }
+                    .accessibilityLabel("\(v.2) mood")
+                    .accessibilityValue(isSelected ? "Selected" : "")
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
+                Button{Touch.tap(true);HeartRain.shared.burst(from:CGPoint(x:UIScreen.main.bounds.midX,y:220));do{try universe.sendHeart(count:10)}catch{universe.error=error.localizedDescription}}label:{
+                    Text("+10 ♡")
+                        .font(.system(size:11,weight:.semibold))
+                        .padding(.horizontal,10).padding(.vertical,6)
+                        .background(Palette.lavender,in:Capsule())
+                        .overlay(Capsule().stroke(Palette.purple.opacity(0.24),lineWidth:1))
+                        .foregroundColor(Palette.purple)
+                }
+                .accessibilityLabel("Send a burst of 10 hearts")
             }.padding(.horizontal,2).padding(.vertical,2)
         }
     }
