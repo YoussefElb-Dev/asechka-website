@@ -65,7 +65,7 @@ export function changeJournal(base, change, now = new Date()) {
   return { data: checkedJournal(data), changed: true };
 }
 export class GitHubJournalStore extends GitHubTogetherStore {
-  async read(options) { return checkedJournal(await this.jsonFile('dist/journal.json', options)); }
+  async read(options) { return this.edgeJsonFile('dist/journal.json', checkedJournal, options); }
   async photo(id) {
     if (!UUID.test(id || '')) fail('This recipe picture couldn’t be found.', 404);
     const data = await this.read({ fresh: true });
@@ -100,6 +100,7 @@ export class GitHubJournalStore extends GitHubTogetherStore {
         await this.github('/git/refs/heads/main', 'PATCH', { sha: commit.sha, force: false });
         this.cache.clear(); this.photos.clear();
         this.cache.set('dist/journal.json', { data: structuredClone(update.data), until: this.now() + 300_000 });
+        await this.saveEdgeSnapshot('dist/journal.json', update.data);
         return update.data;
       } catch (error) { this.cache.clear(); if (!(error instanceof TogetherError) || error.status !== 409 || attempt === 2) throw error; }
     }

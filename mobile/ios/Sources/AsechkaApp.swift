@@ -122,6 +122,7 @@ struct RootView:View {
         .task(id:"\(universe.actor)|\(universe.unlocked)|\(universe.requiresCode)|\(universe.online)|\(phase == .active)"){
             universe.games.configure(universe,active:phase == .active)
             universe.liveLocation.configure(active:phase == .active)
+            universe.configureLiveSocket(active:phase == .active)
         }
         .alert("A little moment",isPresented:Binding(get:{universe.error != nil},set:{if !$0{universe.error=nil}})) {
             Button("OK",role:.cancel){universe.error=nil}
@@ -173,11 +174,24 @@ struct RootView:View {
                             .transition(.opacity.combined(with:.scale(scale:0.88,anchor:.leading)))
                     }
                 }.animation(reduced ? nil:.spring(response:0.28,dampingFraction:0.82),value:tab)
-                Button{Touch.tap();connection=true}label:{
-                    HStack(spacing:5){
-                        Circle().fill(universe.online ? Color(red:46/255,green:196/255,blue:126/255):Palette.muted).frame(width:6,height:6)
-                        Text(universe.message).font(.system(size:11,weight:.medium)).foregroundColor(Palette.muted).lineLimit(1)
+                Button{
+                    Touch.tap(true)
+                    if !universe.online || !universe.pending.isEmpty {
+                        if universe.pending.contains(where:{$0.error != nil}) { connection=true }
+                        else { Task{await universe.forceRefresh()} }
+                    } else {
+                        connection=true
                     }
+                }label:{
+                    let isQueued = !universe.pending.isEmpty
+                    let dotColor = (!universe.online || isQueued) ? Color(red:224/255,green:139/255,blue:44/255) : Color(red:46/255,green:196/255,blue:126/255)
+                    HStack(spacing:5){
+                        Circle().fill(dotColor).frame(width:6,height:6)
+                        Text(universe.message).font(.system(size:11,weight:.semibold)).foregroundColor((!universe.online || isQueued) ? Color(red:138/255,green:83/255,blue:17/255) : Palette.muted).lineLimit(1)
+                    }
+                    .padding(.horizontal,8).padding(.vertical,3)
+                    .background(Color.white.opacity(0.85),in:Capsule())
+                    .overlay(Capsule().stroke(Palette.purple.opacity(0.12),lineWidth:1))
                 }.buttonStyle(.plain)
             }
             Spacer(minLength:4)

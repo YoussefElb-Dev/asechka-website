@@ -6,22 +6,73 @@ struct UniverseEntry: TimelineEntry { let date: Date; let value: WidgetSnapshot 
 struct UniverseProvider: TimelineProvider {
     func placeholder(in context: Context) -> UniverseEntry { UniverseEntry(date: Date(), value: .preview) }
     func getSnapshot(in context: Context, completion: @escaping (UniverseEntry) -> Void) {
-        completion(UniverseEntry(date: Date(), value: context.isPreview ? .preview : .load()))
+        if context.isPreview {
+            completion(UniverseEntry(date: Date(), value: .preview))
+            return
+        }
+        let local = WidgetSnapshot.load()
+        completion(UniverseEntry(date: Date(), value: local))
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<UniverseEntry>) -> Void) {
-        let now = Date(), snapshot = WidgetSnapshot.load()
-        // Explicit day and quote boundaries keep cached counters correct across midnight.
-        var dates = (0..<9).map { now.addingTimeInterval(Double($0) * 3600) }
-        var eastern = Calendar(identifier: .gregorian)
-        eastern.timeZone = TimeZone(identifier: "America/New_York")!
-        if let midnight = eastern.date(byAdding: .day, value: 1, to: eastern.startOfDay(for: now)) { dates.append(midnight) }
-        dates.append(Date(timeIntervalSince1970: (floor(now.timeIntervalSince1970 / 21600) + 1) * 21600))
-        if snapshot.since > 0 {
-            let days = max(0, floor((now.timeIntervalSince1970 - snapshot.since) / 86400))
-            dates.append(Date(timeIntervalSince1970: snapshot.since + (days + 1) * 86400))
+        let initial = WidgetSnapshot.load()
+        Self.fetchRemoteSnapshot(fallback: initial) { snapshot in
+            let now = Date()
+            var dates = (0..<9).map { now.addingTimeInterval(Double($0) * 3600) }
+            var eastern = Calendar(identifier: .gregorian)
+            eastern.timeZone = TimeZone(identifier: "America/New_York")!
+            if let midnight = eastern.date(byAdding: .day, value: 1, to: eastern.startOfDay(for: now)) { dates.append(midnight) }
+            dates.append(Date(timeIntervalSince1970: (floor(now.timeIntervalSince1970 / 21600) + 1) * 21600))
+            if snapshot.since > 0 {
+                let days = max(0, floor((now.timeIntervalSince1970 - snapshot.since) / 86400))
+                dates.append(Date(timeIntervalSince1970: snapshot.since + (days + 1) * 86400))
+            }
+            let entries = Set(dates.filter { $0 >= now && $0 <= now.addingTimeInterval(9 * 3600) }).sorted().map { UniverseEntry(date: $0, value: snapshot) }
+            completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(900))))
         }
-        let entries = Set(dates.filter { $0 >= now && $0 <= now.addingTimeInterval(9 * 3600) }).sorted().map { UniverseEntry(date: $0, value: snapshot) }
-        completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(1800))))
+    }
+    private static func fetchRemoteSnapshot(fallback: WidgetSnapshot, completion: @escaping (WidgetSnapshot) -> Void) {
+        guard let url = URL(string: "https://asechka-website.youssef-elboraei-2010.workers.dev/api/together") else {
+            completion(fallback)
+            return
+        }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 6
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue("asechka-ios-widget-v1", forHTTPHeaderField: "X-Asechka-Widget-Key")
+        URLSession.shared.dataTask(with: req) { data, response, _ in
+            guard let data,
+                  let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+                completion(fallback)
+                return
+            }
+            var updated = fallback
+            if let a = json["asnat"] as? Int { updated.asnat = a }
+            if let y = json["youssef"] as? Int { updated.youssef = y }
+            if let ta = json["todayAsnat"] as? Int { updated.todayAsnat = ta }
+            if let ty = json["todayYoussef"] as? Int { updated.todayYoussef = ty }
+            if let la = json["lastAsnat"] as? String, !la.isEmpty { updated.lastAsnat = la }
+            if let ly = json["lastYoussef"] as? String, !ly.isEmpty { updated.lastYoussef = ly }
+            if let d = json["days"] as? Int { updated.days = d }
+            if let l = json["lives"] as? Int { updated.lives = l }
+            if let tc = json["todayComplete"] as? Bool { updated.todayComplete = tc }
+            if let day = json["day"] as? String, !day.isEmpty { updated.day = day }
+            if let rawLedger = json["ledger"] as? [String: [String: Any]] {
+                var parsed: [String: [String: Int]] = [:]
+                for (k, v) in rawLedger {
+                    var row: [String: Int] = [:]
+                    if let m = v["me"] as? Int { row["me"] = m }
+                    if let a = v["asechka"] as? Int { row["asechka"] = a }
+                    parsed[k] = row
+                }
+                if !parsed.isEmpty { updated.ledger = parsed }
+            }
+            if updated.since <= 0 { updated.since = 1792184460 }
+            updated.saved = Date().timeIntervalSince1970
+            WidgetSnapshot.saveLocalCache(updated)
+            completion(updated)
+        }.resume()
     }
 }
 
@@ -95,7 +146,7 @@ struct UniverseWidget: Widget {
         }
         .configurationDisplayName(WidgetPresentation.titles[kind])
         .description("Our saved moments, side by side. Tap to open Asechka.")
-        .supportedFamilies([.systemMedium])
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
         .contentMarginsDisabled()
     }
     private var widgetBackground: some View {

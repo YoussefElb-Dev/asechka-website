@@ -127,7 +127,7 @@ function checkSize(data) {
   if (Buffer.byteLength(JSON.stringify(data), 'utf8') > 900000) throw new TogetherError('Our collection needs more room before saving this memory. Your draft is still here.', 409);
 }
 export class GitHubMemoriesStore extends GitHubTogetherStore {
-  async read(options) { return checkedMemories(await this.jsonFile('dist/memories.json', options)); }
+  async read(options) { return this.edgeJsonFile('dist/memories.json', checkedMemories, options); }
   async change(input) {
     if (!this.writable) throw new TogetherError('Shared saving needs its connection restored. Your draft is still here.');
     const change = checkedMemoryChange(input); let photoBlob;
@@ -153,6 +153,7 @@ export class GitHubMemoriesStore extends GitHubTogetherStore {
         await this.github('/git/refs/heads/main', 'PATCH', { sha: commit.sha, force: false });
         this.cache.clear();
         this.cache.set('dist/memories.json', { data: structuredClone(update.data), until: this.now() + 300_000 });
+        await this.saveEdgeSnapshot('dist/memories.json', update.data);
         return update.data;
       } catch (error) {
         this.cache.clear();

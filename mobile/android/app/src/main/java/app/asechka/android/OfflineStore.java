@@ -714,6 +714,19 @@ final class OfflineStore {
             prompt.put("revealed", both);
           } else if (action.equals("sendHeart")) {
             HeartCounts.apply(data, b, entry.getLong("createdAt"));
+          } else if (action.equals("setStatusNote")) {
+            JSONObject notes = data.optJSONObject("statusNotes");
+            if (notes == null) { notes = new JSONObject(); data.put("statusNotes", notes); }
+            String who = b.optString("from", "me");
+            String txt = b.optString("text", "").trim();
+            if (txt.isEmpty()) notes.put(who, JSONObject.NULL);
+            else notes.put(who, json("text", txt, "sentAt", Dates.timestamp(entry.getLong("createdAt"))));
+          } else if (action.equals("sendNudge")) {
+            JSONObject nudges = data.optJSONObject("nudges");
+            if (nudges == null) { nudges = new JSONObject(); data.put("nudges", nudges); }
+            String who = b.optString("from", "me");
+            String txt = b.optString("text", "").trim();
+            nudges.put(who, json("id", b.optString("operationId"), "from", who, "to", who.equals("me") ? "asechka" : "me", "text", txt.isEmpty() ? "Thinking of you right now 💫" : txt, "sentAt", Dates.timestamp(entry.getLong("createdAt"))));
           } else {
             JSONArray list = data.optJSONArray("bucketList"), next = new JSONArray();
             JSONObject item = null;

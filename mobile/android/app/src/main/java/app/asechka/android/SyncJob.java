@@ -110,6 +110,24 @@ public final class SyncJob extends JobService {
         changed = true;
       }
     }
+
+    JSONObject nudges = together.optJSONObject("nudges");
+    JSONObject partnerNudge = nudges == null ? null : nudges.optJSONObject(otherKey);
+    if (partnerNudge != null) {
+      String nudgeId = partnerNudge.optString("id", "");
+      String prevNudge = prefs.getString("notif-last-nudge", "");
+      if (!nudgeId.isEmpty() && !prevNudge.isEmpty() && !nudgeId.equals(prevNudge)) {
+        postNotification(
+            context,
+            4014,
+            "💫 " + partnerName + " nudged you!",
+            partnerNudge.optString("text", "Thinking of you right now 💫"));
+      }
+      if (!nudgeId.isEmpty()) {
+        editor.putString("notif-last-nudge", nudgeId);
+        changed = true;
+      }
+    }
     if (changed) editor.apply();
   }
 

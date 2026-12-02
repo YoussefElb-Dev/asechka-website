@@ -39,6 +39,9 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     @Published var bookmarks:Set<String>=[]
     @Published var hearts:[String:String]=[:]
     @Published var heartVibes:[String:HeartVibeInfo]=[:]
+    @Published var statusNotes:[String:StatusNoteInfo]=[:]
+    @Published var nudges:[String:NudgeInfo]=[:]
+    @Published var liveConnected=false
     @Published var heartDays:[String:[String:Int]]=[:]
     @Published var heartStreakPolicy:[String:Any]=[:]
     @Published var serverHeartDay=""
@@ -61,6 +64,9 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     private var lastPartnerHeartSeen=""
     private var lastNoteSeen=""
     private var lastPromptSeen=""
+    private var lastNudgeSeen=""
+    private var liveSocketTask:URLSessionWebSocketTask?
+    private var liveLoopTask:Task<Void,Never>?
     var lastSyncedLabel:String {
         guard let date=lastSyncedAt else{return "Not synced yet"}
         if Date().timeIntervalSince(date) < 15 { return "Synced just now" }
@@ -68,10 +74,11 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         return "Synced " + formatter.localizedString(for: date, relativeTo: Date())
     }
     private func loadNotificationMarkers() {
-        guard !actor.isEmpty else { lastPartnerHeartSeen=""; lastNoteSeen=""; lastPromptSeen=""; return }
+        guard !actor.isEmpty else { lastPartnerHeartSeen=""; lastNoteSeen=""; lastPromptSeen=""; lastNudgeSeen=""; return }
         lastPartnerHeartSeen=UserDefaults.standard.string(forKey:"notif-last-heart-"+actor) ?? ""
         lastNoteSeen=UserDefaults.standard.string(forKey:"notif-last-note-"+actor) ?? ""
         lastPromptSeen=UserDefaults.standard.string(forKey:"notif-last-prompt-"+actor) ?? ""
+        lastNudgeSeen=UserDefaults.standard.string(forKey:"notif-last-nudge-"+actor) ?? ""
     }
     func sharedHeartStreak(at date:Date=Date())->SharedHeartStreak {
         let today=online && !serverHeartDay.isEmpty && abs(date.timeIntervalSince(serverHeartAsOf ?? .distantPast))<90 ? serverHeartDay:HeartLedger.day(date)
@@ -128,6 +135,17 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
             if stamp != lastPromptSeen {
                 lastPromptSeen=stamp
                 UserDefaults.standard.set(stamp,forKey:"notif-last-prompt-"+actor)
+            }
+        }
+        if let nudge=nudges[otherKey],!nudge.id.isEmpty {
+            if !lastNudgeSeen.isEmpty && nudge.id != lastNudgeSeen {
+                Touch.tap(true)
+                HeartRain.shared.burst(from:CGPoint(x:UIScreen.main.bounds.midX,y:220))
+                notifyLocal(id:"nudge-"+nudge.id,title:"💫 \(partner) nudged you!",body:nudge.text)
+            }
+            if nudge.id != lastNudgeSeen {
+                lastNudgeSeen=nudge.id
+                UserDefaults.standard.set(nudge.id,forKey:"notif-last-nudge-"+actor)
             }
         }
     }
@@ -191,6 +209,55 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         let value=text.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !value.isEmpty,value.count<=400 else{throw ServerError(message:"Write a short answer, up to 400 characters.",status:400)}
         try enqueue("/api/together",["action":"answerPrompt","actor":actor,"text":value,"day":dailyPrompt?.day ?? HeartLedger.day()])
+    }
+    func setStatusNote(_ text:String)throws {
+        let from=actor=="asnat" ? "asechka":"me"
+        let clean=String(text.trimmingCharacters(in:.whitespacesAndNewlines).prefix(80))
+        try enqueue("/api/together",["action":"setStatusNote","from":from,"text":clean])
+    }
+    func sendNudge(_ text:String="")throws {
+        let from=actor=="asnat" ? "asechka":"me"
+        let clean=String(text.trimmingCharacters(in:.whitespacesAndNewlines).prefix(80))
+        try enqueue("/api/together",["action":"sendNudge","from":from,"text":clean.isEmpty ? "Thinking of you right now 💫" : clean])
+    }
+    func configureLiveSocket(active:Bool) {
+        liveLoopTask?.cancel(); liveLoopTask=nil
+        liveSocketTask?.cancel(with:.goingAway,reason:nil); liveSocketTask=nil
+        liveConnected=false
+        guard active,unlocked,!locked,!requiresCode,online,!cookie.isEmpty else{status();return}
+        liveLoopTask=Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self,self.unlocked,!self.locked,!self.requiresCode,self.online,!self.cookie.isEmpty else{break}
+                await self.runLiveSocketCycle()
+                if Task.isCancelled { break }
+                try? await Task.sleep(nanoseconds:3_500_000_000)
+            }
+        }
+    }
+    private func runLiveSocketCycle()async {
+        let wsBase=Self.site.replacingOccurrences(of:"https://",with:"wss://").replacingOccurrences(of:"http://",with:"ws://")
+        guard let url=URL(string:wsBase+"/api/together") else{return}
+        var req=URLRequest(url:url)
+        req.setValue(Self.site,forHTTPHeaderField:"Origin")
+        req.setValue(cookie,forHTTPHeaderField:"Cookie")
+        let task=session.webSocketTask(with:req)
+        liveSocketTask=task
+        task.resume()
+        liveConnected=true; status()
+        defer {
+            if liveSocketTask===task { liveSocketTask=nil }
+            liveConnected=false; status()
+        }
+        while !Task.isCancelled {
+            do {
+                let msg=try await task.receive()
+                if case .string(let text)=msg, text.contains("\"sync\"") {
+                    await refreshSharedHearts()
+                }
+            } catch {
+                break
+            }
+        }
     }
     func setMomentSong(_ song:Song,note:String="")throws {
         let trimmed=String(note.trimmingCharacters(in:.whitespacesAndNewlines).prefix(240))
@@ -276,8 +343,20 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     func choose(_ value:String){actor=value;UserDefaults.standard.set(value,forKey:"person");lastTogetherBytes=nil;loadNotificationMarkers();loadBookmarks();restore()}
     func loadBookmarks(){bookmarks=Set(vault.value("bookmarks:"+actor,as:[String].self) ?? [])}
     func bookmark(_ post:Post){if !bookmarks.insert(post.key).inserted{bookmarks.remove(post.key)};do{try vault.save("bookmarks:"+actor,Array(bookmarks))}catch{self.error=error.localizedDescription}}
-    func status(){message = !online ? "Offline · showing saved content" : cookie.isEmpty ? "Reconnect with our code to sync" : "Up to date · saved on this phone"
-        if !pending.isEmpty {message += pending.contains(where:{$0.error != nil}) ? " · changes need review" : " · \(pending.count) waiting to sync"}
+    func status(){
+        if !online {
+            message = !pending.isEmpty ? "Offline · \(pending.count) queued — Tap to retry" : "Offline · showing saved content"
+            return
+        }
+        if cookie.isEmpty {
+            message = "Reconnect with our code to sync"
+            return
+        }
+        if !pending.isEmpty {
+            message = pending.contains(where:{$0.error != nil}) ? "Changes need review — Tap" : "Syncing \(pending.count) queued — Tap to retry"
+            return
+        }
+        message = (liveConnected ? "Live · " : "") + lastSyncedLabel
     }
     func request(_ path:String,body:Data?=nil,form:Bool=false)async throws->Data {
         guard path.hasPrefix("/"),!path.hasPrefix("//"),!path.contains("\\"),let url=URL(string:Self.site+path)else{throw URLError(.badURL)}
@@ -367,7 +446,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     }
     func lock(){WidgetBridge.clear();requireCode();locked=true;unlocked=false;try? vault.save("locked",true);cookie="";vault.remove("session")}
     func restore(){
-        littleMessages=[]; pinnedNote=nil; dailyPrompt=nil; heartVibes=[:]
+        littleMessages=[]; pinnedNote=nil; dailyPrompt=nil; heartVibes=[:]; statusNotes=[:]; nudges=[:]
         heartDays=[:];heartReceipts=[];heartStreakPolicy=[:];serverHeartDay="";serverHeartAsOf=nil
         memories=vault.value("snapshot:/api/memories",as:Memories.self) ?? bundledMemories()
         if let musicData=vault.read("snapshot:/api/music"),let decoded=try? JSONDecoder().decode(SongList.self,from:musicData) {
@@ -381,6 +460,16 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
             if let rawVibes=json["heartVibes"] as? [String:Any] {
                 for (k,v) in rawVibes {
                     if !(v is NSNull),let encoded=try? JSONSerialization.data(withJSONObject:v),let info=try? JSONDecoder().decode(HeartVibeInfo.self,from:encoded){heartVibes[k]=info}
+                }
+            }
+            if let rawStatus=json["statusNotes"] as? [String:Any] {
+                for (k,v) in rawStatus {
+                    if !(v is NSNull),let encoded=try? JSONSerialization.data(withJSONObject:v),let info=try? JSONDecoder().decode(StatusNoteInfo.self,from:encoded){statusNotes[k]=info}
+                }
+            }
+            if let rawNudges=json["nudges"] as? [String:Any] {
+                for (k,v) in rawNudges {
+                    if !(v is NSNull),let encoded=try? JSONSerialization.data(withJSONObject:v),let info=try? JSONDecoder().decode(NudgeInfo.self,from:encoded){nudges[k]=info}
                 }
             }
             let values=json["hearts"] as? [String:Any] ?? [:]
@@ -586,7 +675,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
             if !heartTaps.isEmpty { flushHeartTaps() }
             guard let first=pending.first?.error==nil ? pending.first:pending.first(where:{change in
                 guard change.error==nil,change.path=="/api/together",let body=(try? JSONSerialization.jsonObject(with:change.body)) as? [String:Any] else{return false}
-                return ["sendHeart","sendMessage","closeMessage","pinMessage","answerPrompt"].contains(body["action"] as? String ?? "")
+                return ["sendHeart","sendMessage","closeMessage","pinMessage","answerPrompt","setStatusNote","sendNudge"].contains(body["action"] as? String ?? "")
             }) else{break}
             let isHeart=((try? JSONSerialization.jsonObject(with:first.body)) as? [String:Any])?["action"] as? String=="sendHeart"
             if isHeart{batches += 1;if batches>12{break}}
@@ -672,6 +761,19 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
                 p.answers[who]=DailyPromptAnswer(answered:true,answeredAt:change.createdAt,text:text)
                 p.revealed = (p.answers["asnat"]?.answered == true && p.answers["youssef"]?.answered == true)
                 dailyPrompt = p; return
+            }
+            if action=="setStatusNote" {
+                let from=b["from"] as? String ?? (actor=="asnat" ? "asechka":"me")
+                let text=(b["text"] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
+                if text.isEmpty { statusNotes.removeValue(forKey:from) }
+                else { statusNotes[from]=StatusNoteInfo(text:text,sentAt:change.createdAt) }
+                return
+            }
+            if action=="sendNudge" {
+                let from=b["from"] as? String ?? (actor=="asnat" ? "asechka":"me")
+                let text=(b["text"] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
+                nudges[from]=NudgeInfo(id:b["operationId"] as? String ?? change.id,from:from,to:from=="me" ? "asechka":"me",text:text.isEmpty ? "Thinking of you right now 💫":text,sentAt:change.createdAt)
+                return
             }
             if action=="sendHeart" {
                 HeartLedger.apply(b,to:&heartDays,receipts:heartReceipts,createdAt:change.createdAt)

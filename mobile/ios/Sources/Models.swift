@@ -25,6 +25,24 @@ struct HeartVibeInfo: Codable, Equatable {
     var symbol: String
     var sentAt: String
 }
+struct StatusNoteInfo: Codable, Equatable {
+    var text: String
+    var sentAt: String
+}
+struct NudgeInfo: Codable, Equatable {
+    var id: String
+    var from: String
+    var to: String
+    var text: String
+    var sentAt: String
+}
+struct DailyPromptHistoryItem: Codable, Identifiable, Equatable {
+    var day: String
+    var prompt: String
+    var asnat: String?
+    var youssef: String?
+    var id: String { day }
+}
 struct DailyPromptAnswer: Codable, Equatable {
     var answered: Bool
     var answeredAt: String?
@@ -35,6 +53,7 @@ struct DailyPromptState: Codable, Equatable {
     var prompt: String
     var revealed: Bool
     var answers: [String: DailyPromptAnswer]
+    var history: [DailyPromptHistoryItem]?
 }
 enum PhotoCollection: String, Codable, CaseIterable, Identifiable {
     case memories, photography

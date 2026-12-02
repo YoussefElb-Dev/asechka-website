@@ -34,7 +34,54 @@ export class StateStoreDO extends DurableObject {
     if (result === 'OK' && options?.EX) {
       await this._scheduleExpiryAlarm(options.EX);
     }
+    if (result === 'OK' && typeof key === 'string' && (key.endsWith(':hot') || key.startsWith('asechka:snapshot:'))) {
+      this._broadcastSync(key);
+    }
     return result;
+  }
+
+  _broadcastSync(key) {
+    try {
+      const sockets = this.ctx.getWebSockets ? this.ctx.getWebSockets() : [];
+      if (!sockets.length) return;
+      const msg = JSON.stringify({
+        type: 'sync',
+        channel: key.includes('together') ? 'together' : 'all',
+        ts: Date.now(),
+      });
+      for (const ws of sockets) {
+        try { ws.send(msg); } catch {}
+      }
+    } catch {}
+  }
+
+  async fetch(request) {
+    if (request.headers.get('upgrade')?.toLowerCase() === 'websocket') {
+      const pair = new WebSocketPair();
+      const [client, server] = Object.values(pair);
+      this.ctx.acceptWebSocket(server);
+      try {
+        server.send(JSON.stringify({ type: 'connected', ts: Date.now() }));
+      } catch {}
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    return new Response('Expected WebSocket', { status: 426 });
+  }
+
+  async webSocketMessage(ws, message) {
+    try {
+      if (message === 'ping' || (typeof message === 'string' && message.includes('"ping"'))) {
+        ws.send(JSON.stringify({ type: 'pong', ts: Date.now() }));
+      }
+    } catch {}
+  }
+
+  async webSocketClose(ws, code, reason) {
+    try { ws.close(code, reason); } catch {}
+  }
+
+  async webSocketError(ws) {
+    try { ws.close(1011, 'Socket error'); } catch {}
   }
 
   async kvDel(keys) {

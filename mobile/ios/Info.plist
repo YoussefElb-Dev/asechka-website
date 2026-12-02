@@ -22,5 +22,7 @@
 <key>NSPhotoLibraryUsageDescription</key><string>Choose a photo to share in our private little universe.</string>
 <key>NSFaceIDUsageDescription</key><string>Use Face ID to open our private little universe when optional biometric locking is enabled.</string>
 <key>ITSAppUsesNonExemptEncryption</key><false/>
+<key>UIFileSharingEnabled</key><true/>
+<key>LSSupportsOpeningDocumentsInPlace</key><true/>
 <key>UIUserInterfaceStyle</key><string>Light</string>
 </dict></plist>

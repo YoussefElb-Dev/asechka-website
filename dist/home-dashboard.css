@@ -51,6 +51,27 @@
 .jar-item-head{display:flex;justify-content:space-between;align-items:center;gap:8px;font:600 11px 'DM Sans',sans-serif;color:#6b5cb5;margin-bottom:4px}
 .jar-item p{margin:0;font:14px/1.5 'DM Sans',sans-serif;white-space:pre-wrap}
 .jar-item-actions{display:flex;gap:8px;margin-top:8px}
+.sync-status-pill{display:inline-flex;align-items:center;gap:6px;border:1px solid #dcd7f0;border-radius:999px;background:#fff;color:#4a5878;font:600 11px 'DM Sans',sans-serif;padding:5px 11px;min-height:32px;cursor:pointer;transition:background .15s,border-color .15s}
+.sync-status-pill:hover{background:#f5f2ff}
+.sync-status-dot{width:7px;height:7px;border-radius:50%;background:#2ca568;box-shadow:0 0 0 3px #2ca56824}
+.sync-status-pill.is-queued .sync-status-dot,.sync-status-pill.is-offline .sync-status-dot{background:#e08b2c;box-shadow:0 0 0 3px #e08b2c26}
+.sync-status-pill.is-offline{border-color:#f0d8bd;background:#fffaf3;color:#8a5311}
+.streak-shield-banner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;flex:1 0 100%;background:linear-gradient(90deg,#fff7ec,#f7f2ff);border:1px solid #edd9c0;border-radius:14px;padding:8px 12px;font:600 11.5px/1.4 'DM Sans',sans-serif;color:#5c4328}
+.streak-shield-banner.is-safe{background:linear-gradient(90deg,#eefaf3,#f3f0ff);border-color:#ccead8;color:#256141}
+.streak-shield-actions{display:flex;align-items:center;gap:6px}
+.streak-shield-btn{border:1px solid #d4cdf0;border-radius:999px;background:#fff;color:#6b5cb5;font:600 11px 'DM Sans',sans-serif;padding:4px 10px;min-height:28px;cursor:pointer}
+.streak-shield-btn:hover{background:#eeebf8}
+.heart-status-note-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;flex:1 0 100%;font:11.5px/1.4 'DM Sans',sans-serif;color:#4a5878;padding-top:2px}
+.heart-status-pill{display:inline-flex;align-items:center;gap:5px;background:#f7f5ff;border:1px solid #e4dff5;border-radius:999px;padding:3px 10px;color:#4f438c;font:500 11px 'DM Sans',sans-serif}
+.heart-status-pill strong{color:#6b5cb5;font-weight:700}
+.heart-vibe-chip.heart-nudge-chip{background:#fff4fa;border-color:#f0cde2;color:#9c3b72}
+.heart-vibe-chip.heart-nudge-chip:hover{background:#fde8f4}
+.heart-vibe-chip.heart-status-chip{background:#f3f6ff;border-color:#d5e0fa;color:#3f599c}
+.prompt-card-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;padding-top:6px;border-top:1px solid #f0edf9}
+.prompt-history-list{display:grid;gap:12px;margin-top:12px}
+.prompt-history-item{background:#f7f9ff;border:1px solid #e4e1f0;border-radius:16px;padding:12px;display:grid;gap:6px}
+.prompt-history-head{display:flex;justify-content:space-between;align-items:center;gap:8px;font:700 11px 'DM Sans',sans-serif;color:#6b5cb5}
+.prompt-history-question{margin:0;font:700 14px/1.35 'Manrope',sans-serif;color:#263451}
 @media(min-width:900px){.home-overview,.home-dashboard .home-shared-days,.home-dashboard .since-us-strip{max-width:1000px}.home-choices{grid-template-columns:repeat(8,minmax(0,1fr))}.location-map{height:240px}.home-dashboard .site-header{max-width:1100px}.home-dashboard .little-things{padding-top:35px}}
 @media(max-width:740px){.home-hub-grid{grid-template-columns:1fr}}
 @media(max-width:600px){body.home-dashboard .since-us-strip{flex-direction:row;justify-content:space-between}.home-dashboard .since-strip-copy{max-width:45%}.home-dashboard .site-header{flex-wrap:nowrap;gap:12px}.home-dashboard .site-header nav{display:none}.home-dashboard .site-header .brand{font-size:23px}.home-dashboard .since-strip-copy time{font-size:8px}.home-dashboard .since-us-strip{display:flex;gap:8px;padding:8px 10px}.home-dashboard .since-digits{gap:4px}.home-dashboard .since-digits strong{font-size:18px}.home-dashboard .since-digits span{font-size:8px}.home-dashboard .since-strip-copy>span{display:none}.home-dashboard .since-strip-copy a{font-size:11px}.home-overview .home-heading{margin-bottom:7px}.home-heading h1{font-size:18px}.home-heading span{font-size:20px}.home-choices{gap:6px}.home-choices a,.home-choices .choice-button{font-size:10px;min-height:44px;padding:4px}.location-map{height:170px}.location-heading{gap:5px;padding-inline:10px}.location-heading h2{font-size:12px}.location-heading select{font-size:11px;width:91px}.location-heading button{font-size:11px}.location-people{font-size:10px;padding:6px 10px}.location-status{font-size:9px;padding-inline:10px}.home-dashboard .little-things{padding-top:24px}}

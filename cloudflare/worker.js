@@ -80,10 +80,10 @@ function buildHandlers(env) {
     hotCacheRef: sharedHotCacheRef,
     preferFallbackBase: true,
   });
-  const memoriesStore = new GitHubMemoriesStore({ token, secret, fetcher: cfFetch, fallback, redisUrl: () => null, cache: sharedJsonCache, photos: sharedPhotoCache });
-  const musicStore = new GitHubMusicStore({ token, fetcher: cfFetch, fallback: () => fallback('dist/music.json'), cacheRef: sharedMusicCacheRef });
-  const journalStore = new GitHubJournalStore({ token, secret, fetcher: cfFetch, fallback, redisUrl: () => null, cache: sharedJsonCache, photos: sharedPhotoCache });
-  const keepsakesStore = new GitHubKeepsakesStore({ token, secret, fetcher: cfFetch, fallback, redisUrl: () => null, cache: sharedJsonCache, photos: sharedPhotoCache });
+  const memoriesStore = new GitHubMemoriesStore({ token, secret, fetcher: cfFetch, fallback, redisClient: kvClient, redisUrl: () => null, cache: sharedJsonCache, photos: sharedPhotoCache, preferFallbackBase: true });
+  const musicStore = new GitHubMusicStore({ token, fetcher: cfFetch, fallback: () => fallback('dist/music.json'), cacheRef: sharedMusicCacheRef, redisClient: kvClient, preferFallbackBase: true });
+  const journalStore = new GitHubJournalStore({ token, secret, fetcher: cfFetch, fallback, redisClient: kvClient, redisUrl: () => null, cache: sharedJsonCache, photos: sharedPhotoCache, preferFallbackBase: true });
+  const keepsakesStore = new GitHubKeepsakesStore({ token, secret, fetcher: cfFetch, fallback, redisClient: kvClient, redisUrl: () => null, cache: sharedJsonCache, photos: sharedPhotoCache, preferFallbackBase: true });
   const cameraStore = new GitHubCameraStore({ token, secret, fetcher: cfFetch, fallback, redisUrl: () => null, cache: sharedJsonCache, photos: sharedPhotoCache });
   const locationStore = new RedisLocationStore({
     client: kvClient,
@@ -135,7 +135,7 @@ export default {
       return new Response('Bad request', { status: 400, headers: privateHeaders });
     }
 
-    // 1. Real-time WebSocket multiplayer hub (Durable Object with Hibernation)
+    // 1. Real-time WebSocket multiplayer hub & live couple sync hub (Durable Objects with Hibernation)
     if (pathname === '/api/games-socket') {
       if (request.method === 'GET' && request.headers.get('upgrade')?.toLowerCase() === 'websocket') {
         if (!allowedSocketOrigin(request, env)) {
@@ -145,6 +145,15 @@ export default {
         return hub.fetch(request);
       }
       return Response.json({ error: 'WebSocket upgrade required.' }, { status: 426, headers: privateHeaders });
+    }
+    if (pathname === '/api/together' && request.method === 'GET' && request.headers.get('upgrade')?.toLowerCase() === 'websocket') {
+      const denied = await authorize(request);
+      if (denied) return denied;
+      if (!allowedSocketOrigin(request, env)) {
+        return new Response('Forbidden', { status: 403, headers: privateHeaders });
+      }
+      const stateStore = env.STATE_STORE.get(env.STATE_STORE.idFromName('global'));
+      return stateStore.fetch(request);
     }
 
     // 2. Games session ticket endpoint

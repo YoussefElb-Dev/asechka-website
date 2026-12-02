@@ -91,8 +91,8 @@ export function changeMusic(base, change, track, id = randomUUID()) {
 }
 
 export class GitHubMusicStore {
-  constructor({ token = () => process.env.MUSIC_GITHUB_TOKEN, fetcher = fetch, fallback = () => readFile(new URL('../dist/music.json', import.meta.url), 'utf8'), now = () => Date.now(), cacheRef = null } = {}) {
-    this.token = token; this.fetcher = fetcher; this.fallback = fallback; this.now = now; this._cacheRef = cacheRef || { value: null };
+  constructor({ token = () => process.env.MUSIC_GITHUB_TOKEN, fetcher = fetch, fallback = () => readFile(new URL('../dist/music.json', import.meta.url), 'utf8'), now = () => Date.now(), cacheRef = null, redisClient = null, preferFallbackBase = false } = {}) {
+    this.token = token; this.fetcher = fetcher; this.fallback = fallback; this.now = now; this._cacheRef = cacheRef || { value: null }; this.redisClient = redisClient; this.preferFallbackBase = preferFallbackBase;
   }
   get cached() { return this._cacheRef.value; }
   set cached(v) { this._cacheRef.value = v; }
@@ -115,13 +115,32 @@ export class GitHubMusicStore {
   async read({ fresh = false } = {}) {
     if (!this.writable) return { data: checkedMusic(JSON.parse(await this.fallback())), sha: null };
     if (!fresh && this.cached?.until > this.now()) return this.cached.value;
+    if (this.preferFallbackBase && !fresh) {
+      try {
+        if (this.redisClient) {
+          const snap = await this.redisClient.get('asechka:snapshot:dist/music.json');
+          if (snap) {
+            const data = checkedMusic(JSON.parse(snap));
+            const value = { data, sha: null };
+            this.cached = { value, until: this.now() + 300_000 };
+            return value;
+          }
+        }
+      } catch {}
+      try {
+        const data = checkedMusic(JSON.parse(await this.fallback()));
+        const value = { data, sha: null };
+        this.cached = { value, until: this.now() + 300_000 };
+        return value;
+      } catch {}
+    }
     const file = await this.github('GET');
     if (file.type !== 'file' || file.encoding !== 'base64' || typeof file.content !== 'string' || file.size > 100_000 || !/^[a-f0-9]{40}$/.test(file.sha)) throw new MusicError('Our saved music couldn’t be read. Nothing has been changed.');
     let data;
     try { data = checkedMusic(JSON.parse(Buffer.from(file.content, 'base64').toString('utf8'))); }
     catch { throw new MusicError('Our saved music couldn’t be read. Nothing has been changed.'); }
     const value = { data, sha: file.sha };
-    this.cached = { value, until: this.now() + 120_000 };
+    this.cached = { value, until: this.now() + 300_000 };
     return value;
   }
   async change(input, track) {
@@ -144,6 +163,9 @@ export class GitHubMusicStore {
         this.cached = nextSha && /^[a-f0-9]{40}$/.test(nextSha)
           ? { value: { data: structuredClone(update.data), sha: nextSha }, until: this.now() + 300_000 }
           : null;
+        if (this.redisClient) {
+          try { await this.redisClient.set('asechka:snapshot:dist/music.json', JSON.stringify(update.data)); } catch {}
+        }
         return update.data;
       } catch (error) {
         this.cached = null;

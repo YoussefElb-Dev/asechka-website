@@ -173,12 +173,13 @@ public class MainActivity extends Activity implements SocialFeed.Host {
                         if (didChange) {
                           if (homeExtras != null) homeExtras.update();
                           if (messages != null) messages.check();
+                          if (appUnlocked) updateConnection("");
                           UniverseWidgets.updateAll(MainActivity.this);
                         }
                       });
                 });
           }
-          main.postDelayed(this, 6000);
+          main.postDelayed(this, 2500);
         }
       };
   private final Runnable clock =
@@ -791,12 +792,24 @@ public class MainActivity extends Activity implements SocialFeed.Host {
     brandRow.addView(sectionChip);
     brandStack.addView(brandRow);
     notice = u.text(connectionMessage, 11, Ui.MUTED);
+    Compat.font(notice, R.font.dm_sans, 600);
     notice.setMaxLines(1);
     notice.setEllipsize(android.text.TextUtils.TruncateAt.END);
-    notice.setPadding(0, u.dp(1), 0, 0);
+    notice.setPadding(u.dp(9), u.dp(3), u.dp(9), u.dp(3));
+    notice.setBackground(u.shape(0xd8ffffff, 100, 0x226b5cb5));
     notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-    notice.setOnClickListener(v -> connectionMenu());
-    brandStack.addView(notice);
+    notice.setOnClickListener(
+        v -> {
+          if (api.store.pending() > 0 && !api.store.conflicts() && api.connected() && api.signedIn()) {
+            api.retryNow();
+            refresh(true);
+          } else {
+            connectionMenu();
+          }
+        });
+    LinearLayout.LayoutParams noticeParams = new LinearLayout.LayoutParams(-2, -2);
+    noticeParams.topMargin = u.dp(2);
+    brandStack.addView(notice, noticeParams);
     toolbar.addView(brandStack, new LinearLayout.LayoutParams(0, -2, 1));
 
     LinearLayout actionPill = u.row(5);
@@ -2314,6 +2327,8 @@ public class MainActivity extends Activity implements SocialFeed.Host {
               "heartDays",
               "hearts",
               "heartVibes",
+              "statusNotes",
+              "nudges",
               "dailyPrompt",
               "heartReceipts",
               "heartReceipt",
@@ -2330,18 +2345,27 @@ public class MainActivity extends Activity implements SocialFeed.Host {
 
   private void updateConnection(String error) {
     boolean offline = !api.connected() || (memories != null && memories.optBoolean("_offline"));
-    connectionMessage =
-        offline ? "Offline · showing saved content" : "●  Up to date · saved on this phone";
-    if (!api.signedIn())
-      connectionMessage = "Saved content available · reconnect with our code to sync";
     int count = api.store.pending();
-    if (count > 0)
-      connectionMessage +=
+    if (!api.signedIn()) {
+      connectionMessage = "●  Reconnect with our code to sync";
+    } else if (offline) {
+      connectionMessage =
+          count > 0
+              ? "●  Offline · " + count + " queued — Tap to retry"
+              : "●  Offline · Saved on this phone";
+    } else if (count > 0) {
+      connectionMessage =
           api.store.conflicts()
-              ? " · changes need review"
-              : " · " + count + (count == 1 ? " change waiting to sync" : " changes waiting to sync");
+              ? "●  Changes need review — Tap"
+              : "●  Syncing " + count + " queued — Tap to retry";
+    } else {
+      connectionMessage = "●  Live · " + lastSyncedLabel();
+    }
     if (!error.isEmpty()) connectionMessage += " · " + error;
-    if (notice != null) notice.setText(connectionMessage);
+    if (notice != null) {
+      notice.setText(connectionMessage);
+      notice.setTextColor((offline || count > 0) ? 0xff8a5311 : Ui.MUTED);
+    }
   }
 
   private void showOutbox() {

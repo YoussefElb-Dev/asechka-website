@@ -142,15 +142,15 @@ export function publicDailyPrompt(data, now = new Date(), viewer = '') {
   };
 
   const history = Object.entries(data?.dailyPrompts || {})
-    .filter(([day, item]) => day < today && item?.answers?.asnat?.text && item?.answers?.youssef?.text)
+    .filter(([day, item]) => day < today && (item?.answers?.asnat?.text || item?.answers?.youssef?.text))
     .sort(([a], [b]) => b.localeCompare(a))
-    .slice(0, 7)
+    .slice(0, 45)
     .map(([day, item]) => ({
       day,
       prompt: item.prompt || promptForDay(day),
       answers: {
-        asnat: item.answers.asnat.text,
-        youssef: item.answers.youssef.text,
+        asnat: item.answers?.asnat?.text || null,
+        youssef: item.answers?.youssef?.text || null,
       },
     }));
 

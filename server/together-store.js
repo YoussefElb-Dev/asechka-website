@@ -3,13 +3,13 @@ import { createHash, createCipheriv, createDecipheriv, randomBytes } from 'node:
 import { readFile } from 'node:fs/promises';
 import { createClient } from 'redis';
 import { UUID, photoPath, dailyMemory } from './daily-memory.js';
-import { addHearts, validHeartDay, saveSharedStreak, HEART_VIBES } from './heart-counts.js';
+import { addHearts, validHeartDay, saveSharedStreak, HEART_VIBES, setStatusNote, recordNudge } from './heart-counts.js';
 import { checkedPromptChange, applyPromptAnswer } from './daily-prompt.js';
 
 const repo = 'https://api.github.com/repos/YoussefElb-Dev/asechka-website';
 const SHA = /^[a-f0-9]{40}$/;
 const PHOTO_LIMIT = 320000;
-const HOT_ACTIONS = new Set(['sendHeart', 'sendMessage', 'closeMessage', 'pinMessage', 'answerPrompt']);
+const HOT_ACTIONS = new Set(['sendHeart', 'sendMessage', 'closeMessage', 'pinMessage', 'answerPrompt', 'setStatusNote', 'sendNudge']);
 const HOT_ENVELOPE = Buffer.from('ASECHKA-TOGETHER-HOT-1');
 
 export class TogetherError extends Error {
@@ -73,9 +73,25 @@ export function checkedPhoto(value) {
 }
 
 export function checkedTogetherChange(input) {
-  const actions = ['saveItem', 'toggleItem', 'removeItem', 'sendHeart', 'sendMessage', 'closeMessage', 'pinMessage', 'answerPrompt'];
+  const actions = ['saveItem', 'toggleItem', 'removeItem', 'sendHeart', 'sendMessage', 'closeMessage', 'pinMessage', 'answerPrompt', 'setStatusNote', 'sendNudge'];
   if (!input || !actions.includes(input.action) || !UUID.test(input.operationId)) {
     throw new TogetherError('Please try that little change again.', 400);
+  }
+  if (input.action === 'setStatusNote') {
+    const from = ['me', 'asechka'].includes(input.from) ? input.from : input.actor === 'asnat' ? 'asechka' : input.actor === 'youssef' ? 'me' : '';
+    if (!from) throw new TogetherError('Choose your profile first.', 400);
+    if (typeof (input.text ?? '') !== 'string' || (input.text ?? '').length > 80) {
+      throw new TogetherError('Keep your status note under 80 characters.', 400);
+    }
+    return { action: 'setStatusNote', operationId: input.operationId, from, text: (input.text ?? '').trim() };
+  }
+  if (input.action === 'sendNudge') {
+    const from = ['me', 'asechka'].includes(input.from) ? input.from : input.actor === 'asnat' ? 'asechka' : input.actor === 'youssef' ? 'me' : '';
+    if (!from) throw new TogetherError('Choose your profile first.', 400);
+    if (typeof (input.text ?? '') !== 'string' || (input.text ?? '').length > 120) {
+      throw new TogetherError('Keep your nudge under 120 characters.', 400);
+    }
+    return { action: 'sendNudge', operationId: input.operationId, from, text: (input.text ?? '').trim() };
   }
   if (input.action === 'answerPrompt') {
     try { return checkedPromptChange(input); }
@@ -114,6 +130,7 @@ export function checkedTogetherChange(input) {
       count,
       ...(input.day ? { day: input.day } : {}),
       ...(input.vibe ? { vibe: input.vibe } : {}),
+      ...(typeof input.statusNote === 'string' ? { statusNote: input.statusNote.trim().slice(0, 80) } : {}),
     };
   }
   if (!UUID.test(input.id) || !(input.expectedRevision === null || UUID.test(input.expectedRevision))) {
@@ -152,6 +169,10 @@ export function changeTogether(base, change, now = new Date()) {
   } else if (change.action === 'sendHeart') {
     try { if (!addHearts(data, change, now)) return { data: base, changed: false }; }
     catch (error) { throw new TogetherError(error.message, error.status || 400); }
+  } else if (change.action === 'setStatusNote') {
+    if (!setStatusNote(data, change, now)) return { data: base, changed: false };
+  } else if (change.action === 'sendNudge') {
+    if (!recordNudge(data, change, now)) return { data: base, changed: false };
   } else {
     const index = data.bucketList.findIndex(item => item.id === change.id), current = data.bucketList[index];
     if (current?.revision === change.operationId || change.action === 'removeItem' && !current) return { data: base, changed: false };
@@ -206,6 +227,25 @@ export function mergeHotState(base, hot) {
       if (h && (!b || Date.parse(h.sentAt || 0) >= Date.parse(b.sentAt || 0))) merged.heartVibes[who] = h;
     }
   }
+  // Custom status notes: latest updatedAt per side.
+  if (hot.statusNotes || merged.statusNotes) {
+    merged.statusNotes ||= {};
+    for (const who of ['me', 'asechka']) {
+      if (hot.statusNotes && Object.prototype.hasOwnProperty.call(hot.statusNotes, who)) {
+        const b = merged.statusNotes[who], h = hot.statusNotes[who];
+        if (h === null) merged.statusNotes[who] = null;
+        else if (h && (!b || Date.parse(h.updatedAt || 0) >= Date.parse(b.updatedAt || 0))) merged.statusNotes[who] = h;
+      }
+    }
+  }
+  // Nudges: latest sentAt per side.
+  if (hot.nudges || merged.nudges) {
+    merged.nudges ||= {};
+    for (const who of ['me', 'asechka']) {
+      const b = merged.nudges[who], h = hot.nudges?.[who];
+      if (h && (!b || Date.parse(h.sentAt || 0) >= Date.parse(b.sentAt || 0))) merged.nudges[who] = h;
+    }
+  }
   // Messages: union by id; preserve jar text and closedAt/pinned state.
   const byId = new Map((merged.messages || []).map(m => [m.id, m]));
   for (const m of hot.messages || []) {
@@ -251,6 +291,8 @@ function extractHotState(data) {
     heartDays: data.heartDays || {},
     heartOperations: data.heartOperations || {},
     heartVibes: data.heartVibes || {},
+    statusNotes: data.statusNotes || {},
+    nudges: data.nudges || {},
     messages: data.messages || [],
     dailyPrompts: data.dailyPrompts || {},
     updatedAt: data.updatedAt || new Date().toISOString(),
@@ -412,6 +454,36 @@ export class GitHubTogetherStore {
     }
     return checkedTogether(await this.jsonFile('dist/together.json', options));
   }
+  async edgeJsonFile(path, checkFn, options = {}) {
+    if (this.preferFallbackBase && this.hasRedis() && (!options.ref || options.ref === 'main') && !options.fresh) {
+      const cached = this.cache.get(path);
+      if (cached?.until > this.now()) return checkFn(structuredClone(cached.data));
+      try {
+        const client = await this.connectRedis();
+        if (client) {
+          const snap = this.openHot(await client.get(`asechka:snapshot:${path}`));
+          if (snap) {
+            const valid = checkFn(snap);
+            this.cache.set(path, { data: structuredClone(valid), until: this.now() + 300_000 });
+            return valid;
+          }
+        }
+      } catch {}
+      try {
+        const data = checkFn(JSON.parse(await this.fallback(path)));
+        this.cache.set(path, { data: structuredClone(data), until: this.now() + 300_000 });
+        return data;
+      } catch {}
+    }
+    return checkFn(await this.jsonFile(path, options));
+  }
+  async saveEdgeSnapshot(path, data) {
+    if (!this.hasRedis()) return;
+    try {
+      const client = await this.connectRedis();
+      if (client) await client.set(`asechka:snapshot:${path}`, this.sealHot(data));
+    } catch {}
+  }
   async read(options = {}) {
     const base = await this.baseTogether(options);
     if (options.skipHot) return base;
@@ -419,7 +491,10 @@ export class GitHubTogetherStore {
     return hot ? checkedTogether(mergeHotState(base, hot)) : base;
   }
   async memory() {
-    const [memories, music] = await Promise.all([this.jsonFile('dist/memories.json'), this.jsonFile('dist/music.json')]);
+    const [memories, music] = await Promise.all([
+      this.edgeJsonFile('dist/memories.json', d => d),
+      this.edgeJsonFile('dist/music.json', d => d),
+    ]);
     return dailyMemory(memories, music, new Date(this.now()));
   }
   async photo(kind, id) {

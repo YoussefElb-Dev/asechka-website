@@ -22,12 +22,99 @@ const VIBES = [
 const VIBE_TTL_MS = 24 * 60 * 60 * 1000;
 
 let shared = null, fingerprint = '', side = '', pendingVibe = { side: '', vibe: '' }, busy = false, filter = 'all', editing = null, returnFocus = null, chosenPhoto = null, photoBusy = false;
-let lastNotified = { heartAt: null, messageId: null, promptAnswered: false };
+let lastNotified = { heartAt: null, messageId: null, promptAnswered: false, nudgeId: null };
 let notifyEnabled = false;
+let liveSocket = null, liveConnected = false, lastSyncedAt = 0, outboxSending = false;
 try { side = localStorage.getItem('asechka-heart-side') || ''; } catch {}
 if (!['me', 'asechka'].includes(side)) side = '';
 try { notifyEnabled = localStorage.getItem('asechka-web-notify') === '1'; } catch {}
 try { shared = JSON.parse(localStorage.getItem('asechka-heart-ledger') || 'null'); } catch {}
+
+const TOGETHER_OUTBOX_KEY = 'asechka-together-outbox';
+function loadTogetherOutbox() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(TOGETHER_OUTBOX_KEY) || '[]');
+    return Array.isArray(raw) ? raw : [];
+  } catch { return []; }
+}
+function saveTogetherOutbox(items) {
+  try { localStorage.setItem(TOGETHER_OUTBOX_KEY, JSON.stringify(items)); } catch {}
+}
+let togetherOutbox = loadTogetherOutbox();
+function enqueueTogetherAction(payload) {
+  const entry = { ...payload, operationId: payload.operationId || uuid(), queuedAt: new Date().toISOString() };
+  togetherOutbox.push(entry);
+  saveTogetherOutbox(togetherOutbox);
+  renderSyncPill();
+  return entry;
+}
+function projectTogetherOutbox(base) {
+  if (!base || !togetherOutbox.length) return base;
+  const copy = structuredClone(base);
+  for (const item of togetherOutbox) {
+    if (item.action === 'sendMessage' && item.actor && item.text) {
+      const to = item.actor === 'asnat' ? 'youssef' : 'asnat';
+      const msg = {
+        id: item.operationId,
+        from: item.actor,
+        to,
+        text: item.text,
+        preview: item.text.slice(0, 72),
+        mode: item.mode || 'jar',
+        pinned: Boolean(item.pinned),
+        day: streakDay(),
+        createdAt: item.queuedAt || new Date().toISOString(),
+        closedAt: null,
+        pending: true,
+      };
+      copy.messages = [...(copy.messages || []).filter(m => m.id !== msg.id), msg];
+      if (msg.pinned && msg.mode === 'jar') {
+        copy.pinnedNote = { id: msg.id, from: msg.from, to: msg.to, text: msg.text, day: msg.day, createdAt: msg.createdAt };
+      }
+    } else if (item.action === 'answerPrompt' && item.actor && item.text && copy.dailyPrompt) {
+      const partner = item.actor === 'asnat' ? 'youssef' : 'asnat';
+      copy.dailyPrompt.answers = copy.dailyPrompt.answers || {};
+      copy.dailyPrompt.answers[item.actor] = { answered: true, answeredAt: item.queuedAt || new Date().toISOString(), text: item.text };
+      if (copy.dailyPrompt.answers[partner]?.answered && copy.dailyPrompt.answers[partner]?.text) {
+        copy.dailyPrompt.revealed = true;
+      }
+    } else if (item.action === 'setStatusNote' && item.from) {
+      copy.statusNotes = copy.statusNotes || { me: null, asechka: null };
+      const clean = String(item.text || '').trim().slice(0, 80);
+      copy.statusNotes[item.from] = clean ? { text: clean, sentAt: item.queuedAt || new Date().toISOString() } : null;
+    } else if (item.action === 'sendNudge' && item.from) {
+      copy.nudges = copy.nudges || { me: null, asechka: null };
+      copy.nudges[item.from] = {
+        id: item.operationId,
+        from: item.from,
+        to: item.from === 'me' ? 'asechka' : 'me',
+        text: String(item.text || '').trim().slice(0, 80) || 'Thinking of you right now 💫',
+        sentAt: item.queuedAt || new Date().toISOString(),
+      };
+    }
+  }
+  return copy;
+}
+async function flushTogetherOutbox() {
+  if (outboxSending || !navigator.onLine || !togetherOutbox.length) return;
+  outboxSending = true;
+  renderSyncPill();
+  try {
+    while (togetherOutbox.length && navigator.onLine) {
+      const next = togetherOutbox[0];
+      const { queuedAt, ...body } = next;
+      const saved = await api('/api/together', body);
+      togetherOutbox.shift();
+      saveTogetherOutbox(togetherOutbox);
+      installState(saved);
+    }
+  } catch {
+    // Keep remaining items in outbox until online/retry.
+  } finally {
+    outboxSending = false;
+    renderSyncPill();
+  }
+}
 
 let heartSending = false, heartTimer;
 const heartQueue = new HeartOutbox({
@@ -63,6 +150,7 @@ async function flushHearts() {
       }
       heartQueue.acknowledge(body.operationId);
       renderHearts();
+      renderSyncPill();
     }
     if (status) status.textContent = 'Every little heart is saved for both of us. ♡';
   } catch (error) {
@@ -70,11 +158,89 @@ async function flushHearts() {
     if (error.status === 401) notice(error.message, error);
   } finally {
     heartSending = false;
+    renderSyncPill();
   }
 }
 
-window.addEventListener('online', () => { loadShared({ quiet: true }); flushHearts(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { clearTimeout(heartTimer); heartTimer = null; flushHearts(); } else { loadShared({ quiet: true }); queueHeartFlush(40); } });
+let syncPillBtn, liveReconnectTimer;
+function queuedCount() {
+  const heartCount = heartQueue.items.reduce((sum, item) => sum + (Number(item.count) || 0), 0);
+  return heartCount + togetherOutbox.length;
+}
+function renderSyncPill() {
+  const host = $('.home-heading-actions') || $('.shared-notice');
+  if (!host) return;
+  if (!syncPillBtn) {
+    syncPillBtn = node('button', 'sync-status-pill');
+    syncPillBtn.type = 'button';
+    syncPillBtn.dataset.syncPill = '1';
+    syncPillBtn.addEventListener('click', () => {
+      loadShared({ quiet: false });
+      flushHearts();
+      flushTogetherOutbox();
+      if (!liveConnected) connectLiveSync();
+    });
+    host.prepend(syncPillBtn);
+  }
+  const queued = queuedCount();
+  const online = navigator.onLine;
+  syncPillBtn.classList.toggle('is-offline', !online);
+  syncPillBtn.classList.toggle('is-queued', online && queued > 0);
+  syncPillBtn.replaceChildren();
+  const dot = node('span', 'sync-status-dot');
+  dot.setAttribute('aria-hidden', 'true');
+  let label;
+  if (!online) {
+    label = queued > 0 ? `Offline · ${queued} queued — Tap to retry` : 'Offline · Saved on device';
+  } else if (queued > 0) {
+    label = `Syncing ${queued} queued — Tap to retry`;
+  } else if (liveConnected) {
+    label = 'Live · Instant sync';
+  } else if (lastSyncedAt > 0) {
+    label = 'Synced just now';
+  } else {
+    label = 'Connecting…';
+  }
+  syncPillBtn.append(dot, node('span', '', label));
+  syncPillBtn.title = 'Tap to sync our hearts, notes, and answers right now';
+}
+
+function connectLiveSync() {
+  if (typeof WebSocket === 'undefined' || !navigator.onLine) return;
+  if (liveSocket && (liveSocket.readyState === WebSocket.OPEN || liveSocket.readyState === WebSocket.CONNECTING)) return;
+  try {
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(`${proto}//${location.host}/api/together`);
+    liveSocket = ws;
+    ws.addEventListener('open', () => {
+      liveConnected = true;
+      renderSyncPill();
+    });
+    ws.addEventListener('message', event => {
+      try {
+        const msg = JSON.parse(event.data);
+        if (msg?.type === 'sync') {
+          loadShared({ quiet: true });
+        }
+      } catch {}
+    });
+    const onClose = () => {
+      if (liveSocket === ws) liveSocket = null;
+      liveConnected = false;
+      renderSyncPill();
+      clearTimeout(liveReconnectTimer);
+      if (navigator.onLine && !document.hidden) {
+        liveReconnectTimer = setTimeout(connectLiveSync, 4000);
+      }
+    };
+    ws.addEventListener('close', onClose);
+    ws.addEventListener('error', onClose);
+  } catch {}
+}
+
+window.addEventListener('online', () => { renderSyncPill(); connectLiveSync(); loadShared({ quiet: true }); flushHearts(); flushTogetherOutbox(); });
+window.addEventListener('offline', () => { renderSyncPill(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { clearTimeout(heartTimer); heartTimer = null; flushHearts(); flushTogetherOutbox(); } else { connectLiveSync(); loadShared({ quiet: true }); queueHeartFlush(40); flushTogetherOutbox(); } });
 
 class RequestError extends Error { constructor(message, status) { super(message); this.status = status; } }
 async function api(path, body, extraHeader = {}) {
@@ -103,9 +269,24 @@ function notice(text, error) {
 function isWritable() { return shared?.writable === true; }
 
 function maybeNotifyPartnerActivity(next) {
-  if (!notifyEnabled || !side || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+  if (!side) return;
   const partnerSide = side === 'me' ? 'asechka' : 'me';
   const partnerActor = side === 'me' ? 'asnat' : 'youssef';
+
+  const incomingNudge = next.nudges?.[partnerSide];
+  if (incomingNudge?.id && lastNotified.nudgeId && incomingNudge.id !== lastNotified.nudgeId) {
+    const heartBtn = $('[data-send-heart]');
+    if (heartBtn) { floatHearts(heartBtn); setTimeout(() => floatHearts(heartBtn), 120); }
+    try { navigator.vibrate?.([35, 50, 65]); } catch {}
+    const st = $('[data-heart-status]');
+    if (st) st.textContent = `💫 ${personName(partnerActor)} nudged you: “${incomingNudge.text || 'Thinking of you right now 💫'}”`;
+    if (notifyEnabled && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      new Notification(`💫 ${personName(partnerActor)} nudged you!`, { body: incomingNudge.text || 'Thinking of you right now 💫' });
+    }
+  }
+  if (incomingNudge?.id) lastNotified.nudgeId = incomingNudge.id;
+
+  if (!notifyEnabled || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
   const incomingHeartAt = next.hearts?.[partnerSide]?.sentAt || null;
   if (lastNotified.heartAt && incomingHeartAt && incomingHeartAt > lastNotified.heartAt) {
     const vibe = next.heartVibes?.[partnerSide];
@@ -135,17 +316,20 @@ function installState(data) {
   if (!prevInFuture && shared?.updatedAt && data.updatedAt && shared.updatedAt > data.updatedAt && (!nextAsOf || prevAsOf >= nextAsOf)) return;
   if (shared?.updatedAt === data.updatedAt && prevAsOf > nextAsOf) return;
   maybeNotifyPartnerActivity(data);
-  shared = data;
+  shared = projectTogetherOutbox(data);
+  lastSyncedAt = Date.now();
   try {
     localStorage.setItem('asechka-heart-ledger', JSON.stringify({
       version: 1, bucketList: [], hearts: data.hearts, heartDays: data.heartDays, heartVibes: data.heartVibes,
+      statusNotes: data.statusNotes, nudges: data.nudges,
       heartSummary: data.heartSummary, pinnedNote: data.pinnedNote, dailyPrompt: data.dailyPrompt,
       heartReceipts: data.heartReceipts, heartStreak: data.heartStreak, streakStatus: data.streakStatus, updatedAt: data.updatedAt,
     }));
   } catch {}
   $$('[data-add-plan]').forEach(button => button.disabled = !isWritable());
-  renderHearts(); renderSummary(); renderPinnedNote(); renderDailyPrompt();
+  renderSyncPill(); renderHearts(); renderSummary(); renderPinnedNote(); renderDailyPrompt();
   if (jarDialog?.open) fillJarDialog();
+  if (promptHistoryDialog?.open) fillPromptHistoryDialog();
   const next = JSON.stringify(data.bucketList);
   if (next !== fingerprint) { fingerprint = next; renderList(); }
 }
@@ -257,13 +441,132 @@ function ensureVibeButtons(host) {
     try {
       heartQueue.tap(side, undefined, 10);
       renderHearts();
+      renderSyncPill();
       const status = $('[data-heart-status]');
       if (status) status.textContent = 'Sent a burst of 10 little hearts! ♡';
       queueHeartFlush(60);
     } catch {}
   });
   host.append(burstBtn);
+
+  const nudgeBtn = node('button', 'heart-vibe-chip heart-nudge-chip', '💫 Nudge');
+  nudgeBtn.type = 'button';
+  nudgeBtn.dataset.heartNudge = '1';
+  nudgeBtn.setAttribute('aria-label', 'Send a thinking-of-you nudge');
+  nudgeBtn.addEventListener('click', () => triggerPartnerNudge());
+  host.append(nudgeBtn);
+
+  const statusBtn = node('button', 'heart-vibe-chip heart-status-chip', '💬 Status');
+  statusBtn.type = 'button';
+  statusBtn.dataset.heartStatusNote = '1';
+  statusBtn.setAttribute('aria-label', 'Set your custom status note');
+  statusBtn.addEventListener('click', () => openStatusNoteDialog());
+  host.append(statusBtn);
+
   host.dataset.built = '1';
+}
+
+async function triggerPartnerNudge(customText = '') {
+  if (!side || !isWritable()) return;
+  const partnerActor = side === 'me' ? 'asnat' : 'youssef';
+  const heartBtn = $('[data-send-heart]');
+  if (heartBtn) { floatHearts(heartBtn); setTimeout(() => floatHearts(heartBtn), 100); }
+  const status = $('[data-heart-status]');
+  const payload = { action: 'sendNudge', from: side, text: customText || `Thinking of you right now 💫`, operationId: uuid() };
+  if (!navigator.onLine) {
+    enqueueTogetherAction(payload);
+    shared = projectTogetherOutbox(shared);
+    renderHearts();
+    if (status) status.textContent = `Nudge queued for ${personName(partnerActor)} — will send when online 💫`;
+    return;
+  }
+  if (status) status.textContent = `Sending a nudge to ${personName(partnerActor)}… 💫`;
+  try {
+    const saved = await api('/api/together', payload);
+    installState(saved);
+    if (status) status.textContent = `Nudged ${personName(partnerActor)}! 💫`;
+  } catch {
+    enqueueTogetherAction(payload);
+    shared = projectTogetherOutbox(shared);
+    renderHearts();
+    if (status) status.textContent = `Nudge saved on device — will send automatically 💫`;
+  }
+}
+
+let statusNoteDialog;
+function openStatusNoteDialog() {
+  if (!side || !isWritable()) return;
+  if (!statusNoteDialog) {
+    statusNoteDialog = node('dialog', 'jar-dialog');
+    statusNoteDialog.setAttribute('aria-label', 'Your custom status note');
+    document.body.append(statusNoteDialog);
+  }
+  statusNoteDialog.replaceChildren();
+  const head = node('div', 'hub-card-top');
+  head.append(node('h2', 'hub-card-heading', 'Your mini status line 💬'));
+  const close = node('button', 'quiet-link', 'Close'); close.type = 'button'; close.onclick = () => statusNoteDialog.close();
+  head.append(close);
+  statusNoteDialog.append(head);
+
+  const currentText = shared?.statusNotes?.[side]?.text || '';
+  const form = node('form', 'jar-form');
+  const input = node('textarea', '');
+  input.rows = 2;
+  input.maxLength = 80;
+  input.placeholder = 'e.g. In class til 4 📚, Studying with coffee ☕, Missing you ♡';
+  input.value = currentText;
+  const quickRow = node('div', 'heart-vibes');
+  for (const preset of ['In class til 4 📚', 'Studying right now ☕', 'Heading home soon 🚗', 'Free to call whenever 📞', 'About to sleep 🌙']) {
+    const chip = node('button', 'heart-vibe-chip', preset);
+    chip.type = 'button';
+    chip.onclick = () => { input.value = preset; input.focus(); };
+    quickRow.append(chip);
+  }
+  const row = node('div', 'prompt-form-row');
+  const clearBtn = node('button', 'quiet-link', 'Clear status');
+  clearBtn.type = 'button';
+  clearBtn.onclick = async () => {
+    input.value = '';
+    await saveStatusNote('');
+    statusNoteDialog.close();
+  };
+  const saveBtn = node('button', 'hub-action-btn', 'Save status ♡');
+  saveBtn.type = 'submit';
+  row.append(clearBtn, saveBtn);
+  form.append(quickRow, input, row);
+  form.onsubmit = async e => {
+    e.preventDefault();
+    saveBtn.disabled = true;
+    await saveStatusNote(input.value.trim());
+    saveBtn.disabled = false;
+    statusNoteDialog.close();
+  };
+  statusNoteDialog.append(form);
+  if (!statusNoteDialog.open) statusNoteDialog.showModal();
+  input.focus();
+}
+
+async function saveStatusNote(text) {
+  if (!side) return;
+  const payload = { action: 'setStatusNote', from: side, text: String(text || '').trim().slice(0, 80), operationId: uuid() };
+  const status = $('[data-heart-status]');
+  if (!navigator.onLine) {
+    enqueueTogetherAction(payload);
+    shared = projectTogetherOutbox(shared);
+    renderHearts();
+    if (status) status.textContent = 'Status note saved offline — will sync automatically ♡';
+    return;
+  }
+  try {
+    const saved = await api('/api/together', payload);
+    installState(saved);
+    if (status) status.textContent = payload.text ? `Status updated: “${payload.text}” ♡` : 'Cleared your status line.';
+  } catch {
+    enqueueTogetherAction(payload);
+    shared = projectTogetherOutbox(shared);
+    renderHearts();
+    if (status) status.textContent = 'Status note queued — will sync automatically ♡';
+  }
 }
 
 function renderVibes() {
@@ -278,8 +581,96 @@ function renderVibes() {
     btn.disabled = disabled;
     if (v) btn.setAttribute('aria-label', selected ? `${v.label} (selected mood)` : `Send ${v.label} mood with a heart`);
   }
-  for (const burst of host.querySelectorAll('[data-heart-burst]')) {
+  for (const burst of host.querySelectorAll('[data-heart-burst], [data-heart-nudge], [data-heart-status-note]')) {
     burst.disabled = disabled;
+  }
+}
+
+let streakShieldBar, statusNotesBar;
+function renderStreakShield() {
+  const card = $('.thinking-card'); if (!card || !shared) return;
+  if (!streakShieldBar) {
+    streakShieldBar = node('div', 'streak-shield-banner');
+    streakShieldBar.hidden = true;
+    card.append(streakShieldBar);
+  }
+  const { data, result: r } = currentStreak();
+  const today = streakDay();
+  const dayCounts = data.heartDays?.[today] || { me: 0, asechka: 0 };
+  const meCount = Number(dayCounts.me || 0);
+  const asnatCount = Number(dayCounts.asechka || 0);
+  const bothSent = meCount > 0 && asnatCount > 0;
+  if (bothSent) {
+    streakShieldBar.hidden = true;
+    return;
+  }
+  streakShieldBar.hidden = false;
+  streakShieldBar.replaceChildren();
+  const myCount = side === 'asechka' ? asnatCount : meCount;
+  const partnerCount = side === 'asechka' ? meCount : asnatCount;
+  const partnerLabel = side === 'asechka' ? 'Youssef' : side === 'me' ? 'Asnat' : 'your partner';
+  let copy;
+  if (meCount === 0 && asnatCount === 0) {
+    copy = `🛡️ Streak Shield · Keep our ${r.days}-day streak glowing — send our first heart of the day!`;
+  } else if (side && myCount === 0) {
+    copy = `🛡️ Streak Shield · ${partnerLabel} already sent ${partnerCount} ♡ today! Send one back so we both check in.`;
+  } else if (side && partnerCount === 0) {
+    copy = `🛡️ Streak Shield · You checked in today (${myCount} ♡) — nudge ${partnerLabel} so you both send a heart today!`;
+  } else {
+    copy = `🛡️ Streak Shield · 1 of 2 checked in today — send a heart so both of us are in today’s ledger!`;
+  }
+  streakShieldBar.append(node('span', '', copy));
+  if (side && isWritable()) {
+    const actions = node('div', 'streak-shield-actions');
+    if (myCount === 0) {
+      const sendBtn = node('button', 'streak-shield-btn', 'Send heart ♡');
+      sendBtn.type = 'button';
+      sendBtn.onclick = () => $('[data-send-heart]')?.click();
+      actions.append(sendBtn);
+    }
+    if (partnerCount === 0) {
+      const pingBtn = node('button', 'streak-shield-btn', `💫 Nudge ${partnerLabel}`);
+      pingBtn.type = 'button';
+      pingBtn.onclick = () => triggerPartnerNudge(`Don’t forget your daily heart for our ${r.days}-day streak! 🛡️♡`);
+      actions.append(pingBtn);
+    }
+    streakShieldBar.append(actions);
+  }
+}
+
+function activeStatusNoteFor(targetSide) {
+  const raw = shared?.statusNotes?.[targetSide];
+  if (!raw || !raw.text) return null;
+  const ms = Date.parse(raw.sentAt || '');
+  if (Number.isFinite(ms) && Date.now() - ms > VIBE_TTL_MS) return null;
+  return raw;
+}
+
+function renderStatusNotes() {
+  const card = $('.thinking-card'); if (!card) return;
+  if (!statusNotesBar) {
+    statusNotesBar = node('div', 'heart-status-note-bar');
+    statusNotesBar.hidden = true;
+    const vibesEl = $('[data-heart-vibes]');
+    if (vibesEl) vibesEl.before(statusNotesBar); else card.append(statusNotesBar);
+  }
+  const asnatNote = activeStatusNoteFor('asechka');
+  const youssefNote = activeStatusNoteFor('me');
+  if (!asnatNote && !youssefNote) {
+    statusNotesBar.hidden = true;
+    return;
+  }
+  statusNotesBar.hidden = false;
+  statusNotesBar.replaceChildren();
+  if (asnatNote) {
+    const pill = node('span', 'heart-status-pill');
+    pill.append(node('strong', '', 'Asnat:'), document.createTextNode(` “${asnatNote.text}”`));
+    statusNotesBar.append(pill);
+  }
+  if (youssefNote) {
+    const pill = node('span', 'heart-status-pill');
+    pill.append(node('strong', '', 'Youssef:'), document.createTextNode(` “${youssefNote.text}”`));
+    statusNotesBar.append(pill);
   }
 }
 
@@ -333,6 +724,8 @@ function openHeartHistory() {
 function renderHearts() {
   renderStreak();
   renderVibes();
+  renderStatusNotes();
+  renderStreakShield();
   renderMilestones();
   const select = $('[data-heart-side]'); if (select && select.value !== side) select.value = side;
   if (select) select.disabled = busy;
@@ -434,13 +827,35 @@ function fillJarDialog() {
     event.preventDefault();
     if (!actor || !textarea.value.trim()) return;
     submit.disabled = true; statusLine.textContent = 'Saving your note…';
+    const mode = jarRadio.checked ? 'jar' : 'once';
+    const payload = { action: 'sendMessage', actor, text: textarea.value.trim(), mode, pinned: mode === 'jar', operationId: uuid() };
+    if (!navigator.onLine) {
+      enqueueTogetherAction(payload);
+      textarea.value = '';
+      shared = projectTogetherOutbox(shared);
+      renderPinnedNote();
+      fillJarDialog();
+      statusLine.textContent = 'Saved offline — will drop into our Love Jar automatically when connected ♡';
+      submit.disabled = false;
+      return;
+    }
     try {
-      const mode = jarRadio.checked ? 'jar' : 'once';
-      const saved = await api('/api/together', { action: 'sendMessage', actor, text: textarea.value.trim(), mode, pinned: mode === 'jar', operationId: uuid() });
+      const saved = await api('/api/together', payload);
       textarea.value = '';
       installState(saved);
       statusLine.textContent = mode === 'jar' ? 'Pinned to our Love Jar ♡' : 'Sealed for them to read once ♡';
-    } catch (error) { statusLine.textContent = error.message; }
+    } catch (error) {
+      if (error.status === 0 || !navigator.onLine) {
+        enqueueTogetherAction(payload);
+        textarea.value = '';
+        shared = projectTogetherOutbox(shared);
+        renderPinnedNote();
+        fillJarDialog();
+        statusLine.textContent = 'Connection slow — queued on device & will auto-send ♡';
+      } else {
+        statusLine.textContent = error.message;
+      }
+    }
     finally { submit.disabled = !actor || !isWritable(); }
   };
   jarDialog.append(form);
@@ -516,6 +931,7 @@ function renderDailyPrompt() {
     };
     body.append(list, saveQuoteBtn);
     form.hidden = true;
+    appendPromptHistoryFooter(body, dp);
     return;
   }
 
@@ -526,6 +942,7 @@ function renderDailyPrompt() {
     list.append(mineRow, waitRow);
     body.append(list);
     form.hidden = true;
+    appendPromptHistoryFooter(body, dp);
     return;
   }
 
@@ -537,6 +954,65 @@ function renderDailyPrompt() {
     body.append(node('p', 'soft-loading', 'Choose your side on the heart card to answer today’s question.'));
   }
   form.hidden = !actor || !isWritable();
+  appendPromptHistoryFooter(body, dp);
+}
+
+let promptHistoryDialog;
+function appendPromptHistoryFooter(body, dp) {
+  const history = Array.isArray(dp?.history) ? dp.history : [];
+  const footer = node('div', 'prompt-card-actions');
+  const btn = node('button', 'quiet-link', history.length ? `Past answers (${history.length}) ↗` : 'Past answers archive ↗');
+  btn.type = 'button';
+  btn.onclick = () => openPromptHistory();
+  footer.append(node('span', 'pinned-note-meta', history.length ? `${history.length} saved Q&A ${history.length === 1 ? 'day' : 'days'}` : 'Archive of our daily questions'), btn);
+  body.append(footer);
+}
+
+function openPromptHistory() {
+  if (!promptHistoryDialog) {
+    promptHistoryDialog = node('dialog', 'jar-dialog');
+    promptHistoryDialog.setAttribute('aria-label', 'Our Daily Question Archive');
+    document.body.append(promptHistoryDialog);
+  }
+  fillPromptHistoryDialog();
+  if (!promptHistoryDialog.open) promptHistoryDialog.showModal();
+}
+
+function fillPromptHistoryDialog() {
+  if (!promptHistoryDialog) return;
+  promptHistoryDialog.replaceChildren();
+  const head = node('div', 'hub-card-top');
+  head.append(node('h2', 'hub-card-heading', 'Our Question Archive ♡'));
+  const close = node('button', 'quiet-link', 'Close'); close.type = 'button'; close.onclick = () => promptHistoryDialog.close();
+  head.append(close);
+  promptHistoryDialog.append(head);
+
+  const history = Array.isArray(shared?.dailyPrompt?.history) ? shared.dailyPrompt.history : [];
+  const list = node('div', 'prompt-history-list');
+  if (!history.length) {
+    list.append(node('p', 'soft-loading', 'As we answer daily questions together, our past answers will collect here.'));
+  } else {
+    for (const item of history) {
+      const card = node('div', 'prompt-history-item');
+      const h = node('div', 'prompt-history-head');
+      h.append(node('span', '', dateText(item.day)), node('span', '', item.asnat && item.youssef ? 'Both answered ♡' : 'Saved'));
+      card.append(h, node('p', 'prompt-history-question', item.prompt));
+      const answers = node('div', 'prompt-answers');
+      if (item.asnat) {
+        const r = node('div', 'prompt-answer-row');
+        r.append(node('strong', '', 'Asnat'), node('p', '', item.asnat));
+        answers.append(r);
+      }
+      if (item.youssef) {
+        const r = node('div', 'prompt-answer-row');
+        r.append(node('strong', '', 'Youssef'), node('p', '', item.youssef));
+        answers.append(r);
+      }
+      card.append(answers);
+      list.append(card);
+    }
+  }
+  promptHistoryDialog.append(list);
 }
 
 $('[data-prompt-form]')?.addEventListener('submit', async event => {
@@ -544,11 +1020,31 @@ $('[data-prompt-form]')?.addEventListener('submit', async event => {
   const actor = actorFromSide(side), input = $('[data-prompt-input]'), fb = $('[data-prompt-feedback]'), btn = $('[data-prompt-submit]');
   if (!actor || !input?.value.trim()) return;
   btn.disabled = true; fb.textContent = 'Saving…';
+  const payload = { action: 'answerPrompt', actor, text: input.value.trim(), day: shared?.dailyPrompt?.day, operationId: uuid() };
+  if (!navigator.onLine) {
+    enqueueTogetherAction(payload);
+    input.value = '';
+    fb.textContent = 'Saved offline — will sync automatically ♡';
+    shared = projectTogetherOutbox(shared);
+    renderDailyPrompt();
+    btn.disabled = false;
+    return;
+  }
   try {
-    const saved = await api('/api/together', { action: 'answerPrompt', actor, text: input.value.trim(), day: shared?.dailyPrompt?.day, operationId: uuid() });
+    const saved = await api('/api/together', payload);
     input.value = ''; fb.textContent = '';
     installState(saved);
-  } catch (e) { fb.textContent = e.message; }
+  } catch (e) {
+    if (e.status === 0 || !navigator.onLine) {
+      enqueueTogetherAction(payload);
+      input.value = '';
+      fb.textContent = 'Queued on device — will auto-send ♡';
+      shared = projectTogetherOutbox(shared);
+      renderDailyPrompt();
+    } else {
+      fb.textContent = e.message;
+    }
+  }
   finally { btn.disabled = false; }
 });
 
@@ -756,7 +1252,7 @@ function openPhoto(item) {
 $('#close-bucket-photo')?.addEventListener('click', () => $('#bucket-lightbox').close());
 $('#bucket-lightbox')?.addEventListener('close', () => { document.body.classList.remove('shared-dialog-open'); returnFocus?.focus({ preventScroll: true }); });
 
-loadShared(); loadMemory(); loadMomentSong(); loadCameraBadge(); renderHearts(); renderPinnedNote(); renderDailyPrompt(); queueHeartFlush();
-setInterval(() => { if (!document.hidden && !busy && !heartSending && !dialog?.open) { loadShared({ quiet: true }); queueHeartFlush(); } }, 8000);
+renderSyncPill(); connectLiveSync(); loadShared(); loadMemory(); loadMomentSong(); loadCameraBadge(); renderHearts(); renderPinnedNote(); renderDailyPrompt(); queueHeartFlush(); flushTogetherOutbox();
+setInterval(() => { if (!document.hidden && !busy && !heartSending && !dialog?.open) { loadShared({ quiet: true }); queueHeartFlush(); flushTogetherOutbox(); } }, 8000);
 setInterval(() => { if (!document.hidden && !busy) { loadMemory(); loadMomentSong(); loadCameraBadge(); } }, 120000);
-window.addEventListener('focus', () => { if (!busy && !dialog?.open) { loadShared({ quiet: true }); queueHeartFlush(40); loadMemory(); loadMomentSong(); loadCameraBadge(); } });
+window.addEventListener('focus', () => { if (!busy && !dialog?.open) { connectLiveSync(); loadShared({ quiet: true }); queueHeartFlush(40); flushTogetherOutbox(); loadMemory(); loadMomentSong(); loadCameraBadge(); } });

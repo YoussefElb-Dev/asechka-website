@@ -78,7 +78,7 @@ export function changeKeepsakes(base, change, now = new Date()) {
   return { data, changed: true };
 }
 export class GitHubKeepsakesStore extends GitHubTogetherStore {
-  async read(options) { return checkedKeepsakes(await this.jsonFile('dist/keepsakes.json', options)); }
+  async read(options) { return this.edgeJsonFile('dist/keepsakes.json', checkedKeepsakes, options); }
   async change(input) {
     if (!this.writable) throw new TogetherError('Shared saving needs its connection restored. Your draft is still here.');
     const change = checkedKeepsakeChange(input);
@@ -97,6 +97,7 @@ export class GitHubKeepsakesStore extends GitHubTogetherStore {
         await this.github('/git/refs/heads/main', 'PATCH', { sha: commit.sha, force: false });
         this.cache.clear();
         this.cache.set('dist/keepsakes.json', { data: structuredClone(update.data), until: this.now() + 300_000 });
+        await this.saveEdgeSnapshot('dist/keepsakes.json', update.data);
         return update.data;
       } catch (error) {
         this.cache.clear(); if (!(error instanceof TogetherError) || error.status !== 409 || attempt === 2) throw error;

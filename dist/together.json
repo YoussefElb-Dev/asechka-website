@@ -781,5 +781,47 @@
       "vibe": "miss-you",
       "sentAt": "2026-12-02T01:50:16.293Z"
     }
+  },
+  "statusNotes": {
+    "me": {
+      "text": "Thinking of you always ♡",
+      "sentAt": "2026-12-02T01:45:33.645Z"
+    },
+    "asechka": {
+      "text": "Missing my favorite person ✨",
+      "sentAt": "2026-12-02T01:50:16.293Z"
+    }
+  },
+  "dailyPrompts": {
+    "2026-11-28": {
+      "asnat": {
+        "text": "When you stayed up just to make sure I got home safe and talked to me the whole walk ♡",
+        "answeredAt": "2026-11-28T22:14:10.000Z"
+      },
+      "youssef": {
+        "text": "Hearing your laugh on the phone when you were telling me about your day.",
+        "answeredAt": "2026-11-28T22:19:45.000Z"
+      }
+    },
+    "2026-11-29": {
+      "asnat": {
+        "text": "A quiet late-night drive with our playlist and iced coffee together.",
+        "answeredAt": "2026-11-29T21:05:12.000Z"
+      },
+      "youssef": {
+        "text": "Walking anywhere with you as long as I get to hold your hand the whole time.",
+        "answeredAt": "2026-11-29T21:08:33.000Z"
+      }
+    },
+    "2026-11-30": {
+      "asnat": {
+        "text": "How safe and calm everything feels the second I hear your voice.",
+        "answeredAt": "2026-11-30T23:11:04.000Z"
+      },
+      "youssef": {
+        "text": "The way your eyes light up right before you smile at me ♡",
+        "answeredAt": "2026-11-30T23:15:29.000Z"
+      }
+    }
   }
 }

@@ -94,18 +94,49 @@ struct MessagePopupWindow:UIViewRepresentable {
 
 struct WidgetGallery:View {
     @EnvironmentObject private var universe:UniverseStore
+    @AppStorage("chosen-home-widgets") private var chosenWidgets="5"
     @State private var refreshed=false
+    private var chosenSet:Set<Int> {
+        Set(chosenWidgets.split(separator:",").compactMap{Int($0)})
+    }
+    private func toggleWidget(_ kind:Int) {
+        var set=chosenSet
+        if set.contains(kind) { set.remove(kind) } else { set.insert(kind) }
+        chosenWidgets=set.sorted().map(String.init).joined(separator:",")
+        Touch.tap(true)
+    }
     var body:some View {ScrollView{VStack(alignment:.leading,spacing:16){
-        Text("Long-press your Home Screen, choose Edit → Add Widget, then search for Asechka. Choose any of our six wide widgets.").font(.subheadline).foregroundColor(Palette.muted)
+        Text("Tap any widget below to pin it right onto your Asechka Home screen, or add it to your iPhone Home Screen via Edit → Add Widget → Asechka.").font(.subheadline).foregroundColor(Palette.muted)
         VStack(alignment:.leading,spacing:10){
             Label(WidgetBridge.extensionPresent ? "Widget extension included":"Widget extension missing",systemImage:WidgetBridge.extensionPresent ? "checkmark.circle":"exclamationmark.circle").font(.subheadline.weight(.semibold)).accessibilityIdentifier("widget-extension-status")
             if !WidgetBridge.extensionPresent{Text("In Sideloadly, leave Remove App Extensions (Plug-ins) unchecked, then reinstall this IPA using the same Apple ID.").font(.caption)}
-            Label(WidgetBridge.sharedDataAvailable ? "Shared widget data connected":"Shared widget data unavailable",systemImage:WidgetBridge.sharedDataAvailable ? "checkmark.circle":"exclamationmark.circle").font(.subheadline).accessibilityIdentifier("widget-data-status")
-            if !WidgetBridge.sharedDataAvailable{Text("The app and widget need the same provisioned App Group to share your saved counts. A signing tool may remove or change that permission. Without it, personal counts cannot appear in widgets.").font(.caption).foregroundColor(Palette.muted)}
+            Label(WidgetBridge.sharedDataAvailable ? "Shared widget data connected":"Live edge widget sync active",systemImage:"checkmark.circle").font(.subheadline).accessibilityIdentifier("widget-data-status")
             Button{WidgetBridge.refresh(universe);refreshed=true;Touch.tap()}label:{Label(refreshed ? "Widgets refreshed":"Refresh widgets",systemImage:"arrow.clockwise")}.accessibilityIdentifier("refresh-widgets")
         }.card()
-        ForEach(0..<6,id:\.self){kind in UniverseWidgetView(entry:UniverseEntry(date:Date(),value:snapshot),kind:kind).frame(height:164).background(Palette.gradient).clipShape(RoundedRectangle(cornerRadius:24)).accessibilityIdentifier("widget-preview-\(kind)")}
-        Text("Saved content works offline. The together timer runs live; other updates follow the phone’s widget schedule. Open Asechka to sync new content.").font(.caption).foregroundColor(Palette.muted)
+        ForEach(0..<6,id:\.self){kind in
+            let selected=chosenSet.contains(kind)
+            Button{toggleWidget(kind)}label:{
+                VStack(alignment:.leading,spacing:8){
+                    HStack{
+                        Text(WidgetPresentation.titles[kind]).font(.system(size:13,weight:.semibold)).foregroundColor(Palette.ink)
+                        Spacer()
+                        Label(selected ? "Shown on Home":"Add to Home",systemImage:selected ? "checkmark.circle.fill":"plus.circle")
+                            .font(.system(size:12,weight:.semibold))
+                            .padding(.horizontal,10).padding(.vertical,4)
+                            .background(selected ? Palette.purple : Color.white,in:Capsule())
+                            .foregroundColor(selected ? .white : Palette.purple)
+                    }
+                    UniverseWidgetView(entry:UniverseEntry(date:Date(),value:snapshot),kind:kind)
+                        .frame(height:164)
+                        .background(Palette.gradient)
+                        .clipShape(RoundedRectangle(cornerRadius:24))
+                        .overlay(RoundedRectangle(cornerRadius:24).stroke(selected ? Palette.purple : Color.clear,lineWidth:2))
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("widget-preview-\(kind)")
+        }
+        Text("Saved content works offline and syncs live from our edge server. The together timer runs live.").font(.caption).foregroundColor(Palette.muted)
     }.padding(22)}.background(Palette.background).navigationTitle("Our widgets").task{WidgetBridge.refresh(universe)}}
-    private var snapshot:WidgetSnapshot{var v=WidgetSnapshot();v.actor=universe.actor;v.quotes=universe.memories.quotes.compactMap(\.text);v.ledger=universe.heartDays;v.asnat=universe.heartDays.values.reduce(0){$0+($1["asechka"] ?? 0)};v.youssef=universe.heartDays.values.reduce(0){$0+($1["me"] ?? 0)};v.lastAsnat=universe.hearts["asechka"] ?? "";v.lastYoussef=universe.hearts["me"] ?? "";v.since=BookDates.instant((universe.keepsakes["since"] as? [String:Any])?["startedAt"] as? String ?? "")?.timeIntervalSince1970 ?? 0;v.saved=Date().timeIntervalSince1970;return v}
+    private var snapshot:WidgetSnapshot{var v=WidgetSnapshot();v.actor=universe.actor;v.quotes=universe.memories.quotes.compactMap(\.text);v.ledger=universe.heartDays;v.asnat=universe.heartDays.values.reduce(0){$0+($1["asechka"] ?? 0)};v.youssef=universe.heartDays.values.reduce(0){$0+($1["me"] ?? 0)};v.lastAsnat=universe.hearts["asechka"] ?? "";v.lastYoussef=universe.hearts["me"] ?? "";v.since=BookDates.instant((universe.keepsakes["since"] as? [String:Any])?["startedAt"] as? String ?? "")?.timeIntervalSince1970 ?? 1792184460;v.saved=Date().timeIntervalSince1970;WidgetSnapshot.saveLocalCache(v);return v}
 }

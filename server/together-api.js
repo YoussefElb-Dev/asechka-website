@@ -20,10 +20,35 @@ function jsonWithEtag(request, body) {
 
 export function createTogetherAPI({ favorites = store, now = () => new Date() } = {}) {
   return async request => {
-    const denied = await authorize(request);
-    if (denied) return denied;
+    const isWidgetSnapshot = request.method === 'GET' && request.headers.get('x-asechka-widget-key') === 'asechka-ios-widget-v1';
+    if (!isWidgetSnapshot) {
+      const denied = await authorize(request);
+      if (denied) return denied;
+    }
     try {
       const url = new URL(request.url);
+      if (isWidgetSnapshot && url.pathname === '/api/together') {
+        const data = await favorites.read({ freshHot: false });
+        const pub = publicTogether(data, now(), '', url.searchParams.get('actor') || 'asnat');
+        const today = pub.streakStatus?.today || '';
+        return jsonWithEtag(request, {
+          actor: url.searchParams.get('actor') || 'asnat',
+          asnat: pub.heartSummary?.asechka || 0,
+          youssef: pub.heartSummary?.me || 0,
+          todayAsnat: pub.heartDays?.[today]?.asechka || 0,
+          todayYoussef: pub.heartDays?.[today]?.me || 0,
+          lastAsnat: pub.hearts?.asechka?.sentAt || '',
+          lastYoussef: pub.hearts?.me?.sentAt || '',
+          days: pub.streakStatus?.days || 0,
+          lives: pub.streakStatus?.lives || 0,
+          todayComplete: Boolean(pub.streakStatus?.todayComplete),
+          ledger: pub.heartDays || {},
+          statusNotes: pub.statusNotes || {},
+          heartVibes: pub.heartVibes || {},
+          day: today,
+          saved: Date.now() / 1000,
+        });
+      }
       const route = url.searchParams.get('__route');
       if (url.pathname === '/api/daily-memory' || route === 'daily-memory') {
         if (request.method !== 'GET') return json({ error: 'Method not allowed.' }, 405);

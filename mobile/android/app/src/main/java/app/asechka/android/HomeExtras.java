@@ -46,7 +46,9 @@ final class HomeExtras {
     else if (!isScrolling && pulse.isPaused()) pulse.resume();
   }
   private long cachedStartMs;
-  TextView counts, streak, milestoneText, partnerVibeText, myVibeText, elapsed, sinceLabel, cameraSub, vaultSub, milestoneNextText;
+  TextView counts, streak, milestoneText, partnerVibeText, myVibeText, partnerStatusText, myStatusText, streakShieldText, streakShieldBtn, elapsed, sinceLabel, cameraSub, vaultSub, milestoneNextText;
+  LinearLayout streakShieldBar;
+  String lastSeenNudgeId = "";
   final Map<String, TextView> vibeChips = new LinkedHashMap<>();
   String selectedVibeId = "", pendingVibeId = "";
   MilestoneRingView milestoneRing;
@@ -297,6 +299,44 @@ final class HomeExtras {
     myVibePillParams.topMargin = u.dp(6);
     heart.addView(myVibeText, myVibePillParams);
 
+    partnerStatusText = u.text("", 11, Ui.INK);
+    Compat.font(partnerStatusText, R.font.dm_sans, 500);
+    partnerStatusText.setGravity(Gravity.CENTER);
+    partnerStatusText.setPadding(u.dp(10), u.dp(4), u.dp(10), u.dp(4));
+    partnerStatusText.setBackground(u.shape(0xd8ffffff, 100, 0x226b5cb5));
+    partnerStatusText.setVisibility(View.GONE);
+    LinearLayout.LayoutParams pStatusParams = new LinearLayout.LayoutParams(-2, -2);
+    pStatusParams.topMargin = u.dp(6);
+    heart.addView(partnerStatusText, pStatusParams);
+
+    myStatusText = u.text("", 11, Ui.PURPLE);
+    Compat.font(myStatusText, R.font.dm_sans, 500);
+    myStatusText.setGravity(Gravity.CENTER);
+    myStatusText.setPadding(u.dp(10), u.dp(4), u.dp(10), u.dp(4));
+    myStatusText.setBackground(u.shape(0xd8ffffff, 100, 0x226b5cb5));
+    myStatusText.setVisibility(View.GONE);
+    myStatusText.setOnClickListener(v -> openStatusNoteDialog());
+    LinearLayout.LayoutParams mStatusParams = new LinearLayout.LayoutParams(-2, -2);
+    mStatusParams.topMargin = u.dp(4);
+    heart.addView(myStatusText, mStatusParams);
+
+    streakShieldBar = u.row(8);
+    streakShieldBar.setGravity(Gravity.CENTER_VERTICAL);
+    streakShieldBar.setPadding(u.dp(10), u.dp(7), u.dp(10), u.dp(7));
+    streakShieldBar.setBackground(u.shape(0xfffff8ed, 14, 0xffedd9c0));
+    streakShieldBar.setVisibility(View.GONE);
+    streakShieldText = u.text("", 11, 0xff5c4328);
+    Compat.font(streakShieldText, R.font.dm_sans, 600);
+    streakShieldBar.addView(streakShieldText, new LinearLayout.LayoutParams(0, -2, 1));
+    streakShieldBtn = u.text("Send ♡", 11, Color.WHITE);
+    Compat.font(streakShieldBtn, R.font.dm_sans, 700);
+    streakShieldBtn.setPadding(u.dp(10), u.dp(5), u.dp(10), u.dp(5));
+    streakShieldBtn.setBackground(u.shape(Ui.PURPLE, 100));
+    streakShieldBar.addView(streakShieldBtn, new LinearLayout.LayoutParams(-2, -2));
+    LinearLayout.LayoutParams shieldParams = new LinearLayout.LayoutParams(-1, -2);
+    shieldParams.topMargin = u.dp(8);
+    heart.addView(streakShieldBar, shieldParams);
+
     // 1b. Standalone Vibe Row directly below Heart Card (matching iOS HomeHub)
     HorizontalScrollView vibeScroll = new HorizontalScrollView(activity);
     vibeScroll.setHorizontalScrollBarEnabled(false);
@@ -338,6 +378,29 @@ final class HomeExtras {
               .show();
         });
     vibeRow.addView(burstChip);
+
+    TextView nudgeChip = u.text("💫 Nudge", 11, 0xff9c3b72);
+    Compat.font(nudgeChip, R.font.dm_sans, 600);
+    nudgeChip.setPadding(u.dp(10), u.dp(6), u.dp(10), u.dp(6));
+    android.graphics.drawable.GradientDrawable nudgeBg = u.shape(0xfffff4fa, 100, 0xfff0cde2);
+    nudgeChip.setBackground(
+        new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x229c3b72), nudgeBg, null));
+    nudgeChip.setContentDescription("Send a thinking-of-you nudge");
+    nudgeChip.setOnClickListener(v -> sendNudge(v, ""));
+    vibeRow.addView(nudgeChip);
+
+    TextView statusChip = u.text("💬 Status", 11, Ui.INK);
+    Compat.font(statusChip, R.font.dm_sans, 600);
+    statusChip.setPadding(u.dp(10), u.dp(6), u.dp(10), u.dp(6));
+    android.graphics.drawable.GradientDrawable statusBg = u.shape(Ui.BLUE, 100, 0x336b5cb5);
+    statusChip.setBackground(
+        new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x1f6c5ce7), statusBg, null));
+    statusChip.setContentDescription("Set your custom status note");
+    statusChip.setOnClickListener(v -> openStatusNoteDialog());
+    vibeRow.addView(statusChip);
+
     renderVibeChips();
     Motion.install(vibeRow);
     vibeScroll.addView(vibeRow);
@@ -648,6 +711,32 @@ final class HomeExtras {
       milestoneText.setText(String.format(Locale.US, "%,d ♡ · %,d to %s · %dd to %dd", shownTotalAllTime, Math.max(0, next - shownTotalAllTime), targetLbl, Math.max(0, nextStreak - shownStreak), nextStreak));
       milestoneText.setVisibility(View.VISIBLE);
     }
+    if (streakShieldBar != null && streakShieldText != null && streakShieldBtn != null) {
+      if (shownOwn > 0 && shownOther > 0) {
+        streakShieldBar.setVisibility(View.GONE);
+      } else {
+        streakShieldBar.setVisibility(View.VISIBLE);
+        if (shownOwn == 0 && shownOther == 0) {
+          streakShieldText.setText("🛡️ Streak Shield · Send our first heart for day " + (shownStreak + 1) + "!");
+        } else if (shownOwn == 0) {
+          streakShieldText.setText("🛡️ " + partner() + " sent " + shownOther + " ♡ today · send one back!");
+        } else {
+          streakShieldText.setText("🛡️ You sent " + shownOwn + " ♡ today · nudge " + partner() + "!");
+        }
+        if (shownOwn == 0) {
+          streakShieldBtn.setText("Send ♡");
+          streakShieldBtn.setTextColor(Color.WHITE);
+          streakShieldBtn.setBackground(u.shape(Ui.PURPLE, 100));
+          streakShieldBtn.setOnClickListener(v -> send(v, ""));
+        } else {
+          streakShieldBtn.setText("💫 Nudge");
+          streakShieldBtn.setTextColor(Ui.PURPLE);
+          streakShieldBtn.setBackground(u.shape(Color.WHITE, 100, 0x386b5cb5));
+          streakShieldBtn.setOnClickListener(
+              v -> sendNudge(v, "Don’t forget your daily heart for our " + shownStreak + "-day streak! 🛡️♡"));
+        }
+      }
+    }
   }
 
   JSONObject data() {
@@ -755,6 +844,51 @@ final class HomeExtras {
                   renderOwnVibe("", "", "");
                 }
                 renderVibeChips();
+
+                // Partner & own custom status notes (within 24 hours)
+                JSONObject statusNotes = d.optJSONObject("statusNotes");
+                JSONObject partnerStatus = statusNotes == null ? null : statusNotes.optJSONObject(partnerKey());
+                if (partnerStatusText != null) {
+                  String pTxt = partnerStatus == null ? "" : partnerStatus.optString("text", "").trim();
+                  long pMs = partnerStatus == null ? 0 : Dates.instant(partnerStatus.optString("sentAt"));
+                  if (!pTxt.isEmpty() && (pMs <= 0 || System.currentTimeMillis() - pMs <= 24L * 3600L * 1000L)) {
+                    partnerStatusText.setText("💬 " + partner() + ": “" + pTxt + "”");
+                    partnerStatusText.setVisibility(View.VISIBLE);
+                  } else {
+                    partnerStatusText.setVisibility(View.GONE);
+                  }
+                }
+                JSONObject ownStatus = statusNotes == null ? null : statusNotes.optJSONObject(own);
+                if (myStatusText != null) {
+                  String mTxt = ownStatus == null ? "" : ownStatus.optString("text", "").trim();
+                  long mMs = ownStatus == null ? 0 : Dates.instant(ownStatus.optString("sentAt"));
+                  if (!mTxt.isEmpty() && (mMs <= 0 || System.currentTimeMillis() - mMs <= 24L * 3600L * 1000L)) {
+                    myStatusText.setText("💬 You: “" + mTxt + "”");
+                    myStatusText.setVisibility(View.VISIBLE);
+                  } else {
+                    myStatusText.setVisibility(View.GONE);
+                  }
+                }
+
+                // Incoming partner nudge toast + floating heart burst
+                JSONObject nudges = d.optJSONObject("nudges");
+                JSONObject partnerNudge = nudges == null ? null : nudges.optJSONObject(partnerKey());
+                if (partnerNudge != null) {
+                  String nId = partnerNudge.optString("id", "");
+                  if (!nId.isEmpty() && !lastSeenNudgeId.isEmpty() && !nId.equals(lastSeenNudgeId)) {
+                    if (Motion.enabled(activity)) {
+                      if (rain == null) rain = ((MainActivity) activity).hearts();
+                      rain.emit(counts);
+                    }
+                    Motion.haptic(counts, true);
+                    Toast.makeText(
+                            activity,
+                            "💫 " + partner() + " nudged you: “" + partnerNudge.optString("text", "Thinking of you right now 💫") + "”",
+                            Toast.LENGTH_LONG)
+                        .show();
+                  }
+                  if (!nId.isEmpty()) lastSeenNudgeId = nId;
+                }
 
                 // Camera subtitle badge (matches server/camera-store.js rolls array)
                 if (cameraSub != null && savedCamera != null) {
@@ -885,7 +1019,16 @@ final class HomeExtras {
     promptSlot.setVisibility(View.VISIBLE);
     LinearLayout card = u.card(promptSlot, Color.WHITE);
     ((LinearLayout.LayoutParams) card.getLayoutParams()).topMargin = 0;
-    u.add(card, u.label("TODAY’S 1-TAP QUESTION"), 0);
+    LinearLayout promptHead = u.row(8);
+    promptHead.setGravity(Gravity.CENTER_VERTICAL);
+    promptHead.addView(u.label("TODAY’S 1-TAP QUESTION"), new LinearLayout.LayoutParams(0, -2, 1));
+    final JSONArray history = prompt.optJSONArray("history");
+    int histCount = history == null ? 0 : history.length();
+    TextView pastLink = u.text(histCount > 0 ? "Past answers (" + histCount + ") ↗" : "Past answers ↗", 11, Ui.PURPLE);
+    Compat.font(pastLink, R.font.dm_sans, 600);
+    pastLink.setOnClickListener(v -> openPromptHistoryDialog(history));
+    promptHead.addView(pastLink);
+    card.addView(promptHead);
     u.add(card, u.title(question, 18), 6);
     String myActor = actorId(), otherActor = myActor.equals("asnat") ? "youssef" : "asnat";
     JSONObject answers = prompt.optJSONObject("answers");
@@ -961,6 +1104,107 @@ final class HomeExtras {
         flush.run();
       });
     });
+  }
+
+  void sendNudge(View anchor, String customText) {
+    Motion.haptic(anchor, true);
+    if (Motion.enabled(activity)) {
+      if (rain == null) rain = ((MainActivity) activity).hearts();
+      rain.emit(anchor);
+    }
+    final String text = (customText == null || customText.trim().isEmpty()) ? "Thinking of you right now 💫" : customText.trim();
+    Toast.makeText(activity, "💫 Nudged " + partner() + "!", Toast.LENGTH_SHORT).show();
+    heartWriter.execute(() -> {
+      try {
+        api.post("/api/together", OfflineStore.json(
+            "action", "sendNudge",
+            "from", from(),
+            "text", text,
+            "operationId", UUID.randomUUID().toString()));
+      } catch (Exception ignored) {
+      }
+      main.post(() -> {
+        update();
+        flush.run();
+      });
+    });
+  }
+
+  void openStatusNoteDialog() {
+    JSONObject d = data();
+    JSONObject notes = d.optJSONObject("statusNotes");
+    JSONObject ownNote = notes == null ? null : notes.optJSONObject(from());
+    String current = ownNote == null ? "" : ownNote.optString("text", "").trim();
+    LinearLayout box = u.column();
+    box.setPadding(u.dp(18), u.dp(10), u.dp(18), u.dp(6));
+    EditText input = u.input("e.g. In class til 4 📚 (up to 80 chars)", current, 80, false);
+    HorizontalScrollView presetScroll = new HorizontalScrollView(activity);
+    presetScroll.setHorizontalScrollBarEnabled(false);
+    LinearLayout presetRow = u.row(6);
+    for (final String preset : new String[] {
+      "In class til 4 📚",
+      "Studying right now ☕",
+      "Heading home soon 🚗",
+      "Free to call whenever 📞",
+      "About to sleep 🌙"
+    }) {
+      TextView chip = u.text(preset, 11, Ui.INK);
+      chip.setPadding(u.dp(10), u.dp(6), u.dp(10), u.dp(6));
+      chip.setBackground(u.shape(Color.WHITE, 100, 0x246b5cb5));
+      chip.setOnClickListener(v -> { input.setText(preset); input.setSelection(preset.length()); });
+      presetRow.addView(chip);
+    }
+    presetScroll.addView(presetRow);
+    box.addView(presetScroll);
+    u.add(box, input, 10);
+    new AlertDialog.Builder(activity)
+        .setTitle("Your mini status line 💬")
+        .setView(box)
+        .setNeutralButton("Clear", (dlg, w) -> saveStatusNote(""))
+        .setNegativeButton("Cancel", null)
+        .setPositiveButton("Save ♡", (dlg, w) -> saveStatusNote(input.getText().toString().trim()))
+        .show();
+  }
+
+  private void saveStatusNote(String text) {
+    final String clean = text == null ? "" : (text.length() > 80 ? text.substring(0, 80) : text);
+    heartWriter.execute(() -> {
+      try {
+        api.post("/api/together", OfflineStore.json(
+            "action", "setStatusNote",
+            "from", from(),
+            "text", clean,
+            "operationId", UUID.randomUUID().toString()));
+      } catch (Exception ignored) {
+      }
+      main.post(() -> {
+        Toast.makeText(activity, clean.isEmpty() ? "Cleared status line" : "Updated status: “" + clean + "” ♡", Toast.LENGTH_SHORT).show();
+        update();
+        flush.run();
+      });
+    });
+  }
+
+  private void openPromptHistoryDialog(JSONArray history) {
+    Ui.Sheet sheet = u.sheet("Our Question Archive ♡", "Past daily questions we’ve answered together.");
+    if (history == null || history.length() == 0) {
+      sheet.note("As we answer daily questions together, our past answers will collect here. ♡");
+    } else {
+      for (int i = 0; i < history.length(); i++) {
+        JSONObject item = history.optJSONObject(i);
+        if (item == null) continue;
+        String day = item.optString("day", "");
+        String q = item.optString("prompt", "");
+        String a = item.isNull("asnat") ? "" : item.optString("asnat", "").trim();
+        String y = item.isNull("youssef") ? "" : item.optString("youssef", "").trim();
+        StringBuilder sb = new StringBuilder();
+        sb.append(day).append(" · ").append(q);
+        if (!a.isEmpty()) sb.append("\nAsnat: “").append(a).append("”");
+        if (!y.isEmpty()) sb.append("\nYoussef: “").append(y).append("”");
+        sheet.note(sb.toString());
+      }
+    }
+    sheet.show();
   }
 
   private void savePromptToQuotes(String day, String question, String myText, String partnerText) {

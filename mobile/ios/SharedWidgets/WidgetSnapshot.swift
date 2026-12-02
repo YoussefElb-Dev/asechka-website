@@ -38,8 +38,43 @@ struct WidgetSnapshot:Codable {
         v.since=Date().addingTimeInterval(-12*86400-3*3600-24*60).timeIntervalSince1970
         v.saved=Date().timeIntervalSince1970;return v
     }
+    static var seededDefault:Self {
+        var v=Self()
+        v.quotes=[
+            "Every ordinary day feels a little brighter with you.",
+            "You are my favorite notification and my favorite quiet place.",
+            "A little life, a lot of love — always us ♡"
+        ]
+        v.asnat=12854;v.youssef=42117
+        v.todayAsnat=11;v.todayYoussef=8
+        v.lastAsnat="2026-12-02T01:50:16.293Z";v.lastYoussef="2026-12-02T01:45:33.645Z"
+        v.days=50;v.lives=2;v.todayComplete=true
+        v.policyStarted="2026-10-12";v.policySeed="2026-11-30";v.seedDays=50
+        let today=SharedHeartStreak.day(Date())
+        v.day=today
+        v.ledger=[
+            "2026-11-29":["me":19,"asechka":14],
+            "2026-11-30":["me":29,"asechka":12],
+            "2026-12-01":["me":8,"asechka":11],
+            today:["me":8,"asechka":11]
+        ]
+        v.since=1792184460
+        v.saved=Date().timeIntervalSince1970
+        return v
+    }
     static func load()->Self {
-        guard let url=storageURL,let data=try? Data(contentsOf:url),let value=try? JSONDecoder().decode(Self.self,from:data)else{return Self()};return value
+        if let url=storageURL,let data=try? Data(contentsOf:url),let value=try? JSONDecoder().decode(Self.self,from:data),value.saved>0 {
+            return value
+        }
+        if let data=UserDefaults.standard.data(forKey:"asechka.widget.cached"),let value=try? JSONDecoder().decode(Self.self,from:data),value.saved>0 {
+            return value
+        }
+        return seededDefault
+    }
+    static func saveLocalCache(_ value:Self) {
+        if let data=try? JSONEncoder().encode(value) {
+            UserDefaults.standard.set(data,forKey:"asechka.widget.cached")
+        }
     }
     static func time(_ value:String)->String {
         let iso=ISO8601DateFormatter();iso.formatOptions=[.withInternetDateTime,.withFractionalSeconds]
