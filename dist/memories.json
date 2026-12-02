@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-02T04:00:40.748Z",
+  "updatedAt": "2026-12-02T04:00:51.470Z",
   "quotes": [
     {
       "id": "3745774f-430b-4e5b-aaf5-6c51d122c325",
@@ -1126,7 +1126,20 @@
       "date": "2026-11-27",
       "createdAt": "2026-12-02T04:00:40.748Z",
       "author": "youssef",
-      "text": "I would follow your light through the darkest forests, even if the path disappeared beneath my feet. I would cross fields beneath endless skies just to catch a glimpse of you on the horizon. And if you were the ocean, I would let every wave carry me toward you, even knowing I could never reach the bottom of your beauty. Some things are simply worth losing yourself in, and you are one of them."
+      "text": "I would follow your light through the darkest forests, even if the path disappeared beneath my feet. I would cross fields beneath endless skies just to catch a glimpse of you on the horizon. And if you were the ocean, I would let every wave carry me toward you, even knowing I could never reach the bottom of your beauty. Some things are simply worth losing yourself in, and you are one of them.",
+      "social": {
+        "likes": {
+          "youssef": true
+        },
+        "reactions": {},
+        "comments": [],
+        "receipts": [
+          {
+            "id": "b927a0c6-86c8-4e27-b79d-5df71082eff2",
+            "hash": "bd33b6934ae98bdb8a7df77a039aeb30fd2352091fe671e113a46a070f3842bb"
+          }
+        ]
+      }
     }
   ],
   "photos": [
