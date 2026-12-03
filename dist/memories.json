@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-03T23:05:28.675Z",
+  "updatedAt": "2026-12-03T23:05:32.870Z",
   "quotes": [
     {
       "id": "3745774f-430b-4e5b-aaf5-6c51d122c325",
@@ -1166,7 +1166,20 @@
       "date": "2026-11-29",
       "createdAt": "2026-12-02T04:01:38.848Z",
       "author": "youssef",
-      "text": "I’d stare at you like you were the sunset, even knowing the light might blind me. I’d chase your warmth like the flowers chase the sun, and I’d get lost in your eyes like someone standing at the edge of an endless ocean. I swear, the world could be full of the most beautiful things, but none of them would ever come close to you."
+      "text": "I’d stare at you like you were the sunset, even knowing the light might blind me. I’d chase your warmth like the flowers chase the sun, and I’d get lost in your eyes like someone standing at the edge of an endless ocean. I swear, the world could be full of the most beautiful things, but none of them would ever come close to you.",
+      "social": {
+        "likes": {
+          "youssef": true
+        },
+        "reactions": {},
+        "comments": [],
+        "receipts": [
+          {
+            "id": "83e2aba8-a0f3-4f6d-857d-1239b2b3f2e1",
+            "hash": "9df97c13d4d0142b9cf73864cd50312ce1f6759ab430b606e882ab343152fce6"
+          }
+        ]
+      }
     },
     {
       "id": "922f8573-05a7-4777-9165-c16b7bbed9ab",
