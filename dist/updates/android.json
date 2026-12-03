@@ -1,10 +1,10 @@
 {
-    "packageName":  "app.asechka.android",
-    "versionCode":  50,
-    "versionName":  "3.1.0",
-    "minSdk":  23,
-    "url":  "https://asechka-website.youssef-elboraei-2010.workers.dev/updates/Asechka-Android.apk",
-    "bytes":  12252617,
-    "sha256":  "608b87c9b980db8fe8a28bcbefa2c9322f622a871b3d7b31fa36a5a8aab17ec8",
-    "notes":  "Asechka 3.1.0: migrated backend to Cloudflare Workers + Durable Objects for faster, always-on sync, live location, time vault, and real-time multiplayer games."
+  "packageName": "app.asechka.android",
+  "versionCode": 51,
+  "versionName": "3.1.1",
+  "minSdk": 23,
+  "url": "https://asechka-website.youssef-elboraei-2010.workers.dev/updates/Asechka-Android.apk",
+  "bytes": 12267928,
+  "sha256": "026806f25ab81aa1adff870cd82219f20edf0a2ae25f5183f338608d51ecbae9",
+  "notes": "Asechka 3.1.1: real-time WebSocket live sync, photo removal & Photo/Quote composer switcher, evening Streak Shield, partner mood/status on widgets, 1-tap nudges from Home & Find Each Other, and Q&A archive."
 }
