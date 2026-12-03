@@ -178,14 +178,14 @@ struct RootView:View {
                 }.animation(reduced ? nil:.spring(response:0.28,dampingFraction:0.82),value:tab)
                 Button{
                     Touch.tap(true)
-                    if !universe.online || !universe.pending.isEmpty {
+                    if !universe.online || universe.visibleQueuedCount > 0 {
                         if universe.pending.contains(where:{$0.error != nil}) { connection=true }
                         else { Task{await universe.forceRefresh()} }
                     } else {
                         connection=true
                     }
                 }label:{
-                    let isQueued = !universe.pending.isEmpty
+                    let isQueued = universe.visibleQueuedCount > 0
                     let dotColor = (!universe.online || isQueued) ? Color(red:224/255,green:139/255,blue:44/255) : Color(red:46/255,green:196/255,blue:126/255)
                     HStack(spacing:5){
                         Circle().fill(dotColor).frame(width:6,height:6)

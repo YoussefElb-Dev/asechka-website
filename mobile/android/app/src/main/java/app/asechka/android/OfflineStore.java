@@ -321,6 +321,25 @@ final class OfflineStore {
     return queue().length();
   }
 
+  int visiblePending(boolean online) {
+    JSONArray items = queue();
+    if (!online) return items.length();
+    int count = 0;
+    for (int i = 0; i < items.length(); i++) {
+      JSONObject row = items.optJSONObject(i);
+      if (row == null) continue;
+      JSONObject body = row.optJSONObject("body");
+      boolean transientHeart =
+          "pending".equals(row.optString("status"))
+              && (row.optBoolean("heartBatch")
+                  || ("/api/together".equals(row.optString("path"))
+                      && body != null
+                      && "sendHeart".equals(body.optString("action"))));
+      if (!transientHeart) count++;
+    }
+    return count;
+  }
+
   boolean conflicts() {
     JSONArray items = queue();
     for (int i = 0; i < items.length(); i++)

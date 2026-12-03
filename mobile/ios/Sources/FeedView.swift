@@ -35,9 +35,9 @@ struct FeedView:View {
             return true
         }
     }
-    private var quoteBackgrounds:[String:Int]{
+    private func quoteBackgrounds(for list:[Post])->[String:Int]{
         var result:[String:Int]=[:],previous = -1
-        for post in posts where !post.isPhoto {let index=QuoteBackgrounds.next(post.id.isEmpty ? post.text ?? "":post.id,after:previous);result[post.key]=index;previous=index}
+        for post in list where !post.isPhoto {let index=QuoteBackgrounds.next(post.id.isEmpty ? post.text ?? "":post.id,after:previous);result[post.key]=index;previous=index}
         return result
     }
     var body:some View {
@@ -48,9 +48,10 @@ struct FeedView:View {
                     SoundtrackView(embedded:true)
                 } else {
                     if mode==1 && memoryTab==2 && !savedOnly {QuoteCarousel().padding(.horizontal,18)}
-                    let backgrounds=quoteBackgrounds
-                    ForEach(posts){post in PostCard(post:post,backgroundIndex:backgrounds[post.key] ?? 0,comments:{comments=PostSelection(post:post)},open:{viewer=PostSelection(post:post)},edit:{edit=ComposeRequest(photo:post.isPhoto,post:post,collection:post.photoCollection)},delete:{deletion=PostSelection(post:post)})}
-                    if posts.isEmpty && !searchQuery.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                    let currentPosts=posts
+                    let backgrounds=quoteBackgrounds(for:currentPosts)
+                    ForEach(currentPosts){post in PostCard(post:post,backgroundIndex:backgrounds[post.key] ?? 0,comments:{comments=PostSelection(post:post)},open:{viewer=PostSelection(post:post)},edit:{edit=ComposeRequest(photo:post.isPhoto,post:post,collection:post.photoCollection)},delete:{deletion=PostSelection(post:post)})}
+                    if currentPosts.isEmpty && !searchQuery.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
                         VStack(spacing:10){
                             Text("No memories matched “\(searchQuery.trimmingCharacters(in:.whitespacesAndNewlines))”.")
                                 .font(.footnote).foregroundColor(Palette.muted)
@@ -62,7 +63,7 @@ struct FeedView:View {
                                 .overlay(Capsule().stroke(Palette.lavender,lineWidth:1))
                         }.padding(30)
                     } else {
-                        Text(posts.isEmpty ? "Our next favorite moment starts with you. ♡":"All caught up. More little moments soon. ♡").font(.footnote).foregroundColor(Palette.muted).padding(30)
+                        Text(currentPosts.isEmpty ? "Our next favorite moment starts with you. ♡":"All caught up. More little moments soon. ♡").font(.footnote).foregroundColor(Palette.muted).padding(30)
                     }
                 }
             }.padding(.bottom,112)}

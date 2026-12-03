@@ -179,17 +179,21 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     }
     func refreshSharedHearts()async {
         guard unlocked,!locked,online,!cookie.isEmpty,!refreshingHearts else{return}
+        guard heartTaps.isEmpty,heartCommit==nil,heartFlush==nil,!syncing,Date().timeIntervalSince(lastHeartTapAt)>=0.8 else{return}
         refreshingHearts=true;defer{refreshingHearts=false}
         let pendingBefore=pending.count
         await sync()
         let path=actor.isEmpty ? "/api/together":"/api/together?actor="+actor
         do {
             let data=try await request(path);guard !locked else{return}
-            let now=Date(); lastSyncedAt=now
+            let now=Date()
             UserDefaults.standard.set(now.timeIntervalSince1970,forKey:"last-synced-at")
             let changed=try saveTogether(data)
+            if lastSyncedAt==nil || changed || now.timeIntervalSince(lastSyncedAt ?? .distantPast)>=10 {
+                lastSyncedAt=now
+            }
             if changed || pending.count != pendingBefore {
-                restore();checkForPartnerNotifications();status()
+                restoreTogether(scheduleWidgets:true);checkForPartnerNotifications();status()
             }
         }catch{}
     }
@@ -198,6 +202,8 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     private var sealedHearts:Set<String>=[]
     private var heartFlush:Task<Void,Never>?
     private var heartCommit:Task<Void,Never>?
+    private var widgetSaveTask:Task<Void,Never>?
+    private var lastHeartTapAt=Date.distantPast
     private var heartTaps:[String:Int]=[:]
     private var retryAfter=Date.distantPast
     @Published var littleMessages:[LittleMessage]=[]
@@ -356,20 +362,29 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     func choose(_ value:String){actor=value;UserDefaults.standard.set(value,forKey:"person");lastTogetherBytes=nil;loadNotificationMarkers();loadBookmarks();restore()}
     func loadBookmarks(){bookmarks=Set(vault.value("bookmarks:"+actor,as:[String].self) ?? [])}
     func bookmark(_ post:Post){if !bookmarks.insert(post.key).inserted{bookmarks.remove(post.key)};do{try vault.save("bookmarks:"+actor,Array(bookmarks))}catch{self.error=error.localizedDescription}}
+    func isTransientHeartChange(_ change:PendingChange)->Bool {
+        guard change.error==nil,change.path=="/api/together",let body=(try? JSONSerialization.jsonObject(with:change.body)) as? [String:Any] else{return false}
+        return body["action"] as? String=="sendHeart"
+    }
+    var visibleQueuedCount:Int {
+        if !online { return pending.count }
+        return pending.reduce(0){ $0 + (isTransientHeartChange($1) ? 0 : 1) }
+    }
     func status(){
+        let next:String
         if !online {
-            message = !pending.isEmpty ? "Offline · \(pending.count) queued — Tap to retry" : "Offline · showing saved content"
-            return
+            next = !pending.isEmpty ? "Offline · \(pending.count) queued — Tap to retry" : "Offline · showing saved content"
+        } else if cookie.isEmpty {
+            next = "Reconnect with our code to sync"
+        } else {
+            let queued = visibleQueuedCount
+            if queued > 0 {
+                next = pending.contains(where:{$0.error != nil}) ? "Changes need review — Tap" : "Syncing \(queued) queued — Tap to retry"
+            } else {
+                next = (liveConnected ? "Live · " : "") + lastSyncedLabel
+            }
         }
-        if cookie.isEmpty {
-            message = "Reconnect with our code to sync"
-            return
-        }
-        if !pending.isEmpty {
-            message = pending.contains(where:{$0.error != nil}) ? "Changes need review — Tap" : "Syncing \(pending.count) queued — Tap to retry"
-            return
-        }
-        message = (liveConnected ? "Live · " : "") + lastSyncedLabel
+        if message != next { message = next }
     }
     func request(_ path:String,body:Data?=nil,form:Bool=false)async throws->Data {
         guard path.hasPrefix("/"),!path.hasPrefix("//"),!path.contains("\\"),let url=URL(string:Self.site+path)else{throw URLError(.badURL)}
@@ -458,41 +473,78 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         SHA256.hash(data:Data((salt+":"+code).utf8)).map{String(format:"%02x",$0)}.joined()
     }
     func lock(){WidgetBridge.clear();requireCode();locked=true;unlocked=false;try? vault.save("locked",true);cookie="";vault.remove("session")}
-    func restore(){
-        littleMessages=[]; pinnedNote=nil; dailyPrompt=nil; heartVibes=[:]; statusNotes=[:]; nudges=[:]
-        heartDays=[:];heartReceipts=[];heartStreakPolicy=[:];serverHeartDay="";serverHeartAsOf=nil
-        memories=vault.value("snapshot:/api/memories",as:Memories.self) ?? bundledMemories()
-        if let musicData=vault.read("snapshot:/api/music"),let decoded=try? JSONDecoder().decode(SongList.self,from:musicData) {
-            songs=decoded.tracks; momentSong=decoded.moment
-        } else { songs=[]; momentSong=nil }
-        wishes=(vault.read("snapshot:/api/together").flatMap{try? JSONDecoder().decode(WishList.self,from:$0)})?.bucketList ?? []
+    private func scheduleWidgetSave(immediate:Bool=false) {
+        widgetSaveTask?.cancel(); widgetSaveTask=nil
+        if immediate {
+            WidgetBridge.save(self)
+            return
+        }
+        widgetSaveTask=Task { [weak self] in
+            do { try await Task.sleep(nanoseconds:1_500_000_000) } catch { return }
+            guard let self,!Task.isCancelled else { return }
+            WidgetBridge.save(self)
+        }
+    }
+    func restoreTogether(scheduleWidgets:Bool=true) {
+        var nextMessages:[LittleMessage]=[]; var nextPinned:LittleMessage?=nil; var nextPrompt:DailyPromptState?=nil
+        var nextVibes:[String:HeartVibeInfo]=[:]; var nextStatus:[String:StatusNoteInfo]=[:]; var nextNudges:[String:NudgeInfo]=[:]
+        var nextHeartDays:[String:[String:Int]]=[:]; var nextReceipts:Set<String>=[]; var nextPolicy:[String:Any]=[:]
+        var nextServerDay=""; var nextServerAsOf:Date?=nil; var nextHearts:[String:String]=[:]
+        let nextWishes=(vault.read("snapshot:/api/together").flatMap{try? JSONDecoder().decode(WishList.self,from:$0)})?.bucketList ?? []
         if let data=vault.read("snapshot:/api/together"),let json=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {
-            if let raw=json["messages"],let encoded=try? JSONSerialization.data(withJSONObject:raw){littleMessages=(try? JSONDecoder().decode([LittleMessage].self,from:encoded)) ?? []}
-            if let rawPinned=json["pinnedNote"],!(rawPinned is NSNull),let encoded=try? JSONSerialization.data(withJSONObject:rawPinned){pinnedNote=try? JSONDecoder().decode(LittleMessage.self,from:encoded)}
-            if let rawPrompt=json["dailyPrompt"],!(rawPrompt is NSNull),let encoded=try? JSONSerialization.data(withJSONObject:rawPrompt){dailyPrompt=try? JSONDecoder().decode(DailyPromptState.self,from:encoded)}
+            if let raw=json["messages"],let encoded=try? JSONSerialization.data(withJSONObject:raw){nextMessages=(try? JSONDecoder().decode([LittleMessage].self,from:encoded)) ?? []}
+            if let rawPinned=json["pinnedNote"],!(rawPinned is NSNull),let encoded=try? JSONSerialization.data(withJSONObject:rawPinned){nextPinned=try? JSONDecoder().decode(LittleMessage.self,from:encoded)}
+            if let rawPrompt=json["dailyPrompt"],!(rawPrompt is NSNull),let encoded=try? JSONSerialization.data(withJSONObject:rawPrompt){nextPrompt=try? JSONDecoder().decode(DailyPromptState.self,from:encoded)}
             if let rawVibes=json["heartVibes"] as? [String:Any] {
                 for (k,v) in rawVibes {
-                    if !(v is NSNull),let encoded=try? JSONSerialization.data(withJSONObject:v),let info=try? JSONDecoder().decode(HeartVibeInfo.self,from:encoded){heartVibes[k]=info}
+                    if !(v is NSNull),let encoded=try? JSONSerialization.data(withJSONObject:v),let info=try? JSONDecoder().decode(HeartVibeInfo.self,from:encoded){nextVibes[k]=info}
                 }
             }
             if let rawStatus=json["statusNotes"] as? [String:Any] {
                 for (k,v) in rawStatus {
-                    if !(v is NSNull),let encoded=try? JSONSerialization.data(withJSONObject:v),let info=try? JSONDecoder().decode(StatusNoteInfo.self,from:encoded){statusNotes[k]=info}
+                    if !(v is NSNull),let encoded=try? JSONSerialization.data(withJSONObject:v),let info=try? JSONDecoder().decode(StatusNoteInfo.self,from:encoded){nextStatus[k]=info}
                 }
             }
             if let rawNudges=json["nudges"] as? [String:Any] {
                 for (k,v) in rawNudges {
-                    if !(v is NSNull),let encoded=try? JSONSerialization.data(withJSONObject:v),let info=try? JSONDecoder().decode(NudgeInfo.self,from:encoded){nudges[k]=info}
+                    if !(v is NSNull),let encoded=try? JSONSerialization.data(withJSONObject:v),let info=try? JSONDecoder().decode(NudgeInfo.self,from:encoded){nextNudges[k]=info}
                 }
             }
             let values=json["hearts"] as? [String:Any] ?? [:]
-            heartStreakPolicy=json["heartStreak"] as? [String:Any] ?? [:]
-            serverHeartDay=(json["streakStatus"] as? [String:Any])?["today"] as? String ?? ""
-            serverHeartAsOf=BookDates.instant((json["streakStatus"] as? [String:Any])?["asOf"] as? String ?? "")
-            hearts=values.compactMapValues{($0 as? [String:Any])?["sentAt"] as? String}
-            heartDays=json["heartDays"] as? [String:[String:Int]] ?? [:]
-            heartReceipts=Set(json["heartReceipts"] as? [String] ?? [])
+            nextPolicy=json["heartStreak"] as? [String:Any] ?? [:]
+            nextServerDay=(json["streakStatus"] as? [String:Any])?["today"] as? String ?? ""
+            nextServerAsOf=BookDates.instant((json["streakStatus"] as? [String:Any])?["asOf"] as? String ?? "")
+            nextHearts=values.compactMapValues{($0 as? [String:Any])?["sentAt"] as? String}
+            nextHeartDays=json["heartDays"] as? [String:[String:Int]] ?? [:]
+            nextReceipts=Set(json["heartReceipts"] as? [String] ?? [])
         }
+        if littleMessages != nextMessages { littleMessages=nextMessages }
+        if pinnedNote != nextPinned { pinnedNote=nextPinned }
+        if dailyPrompt != nextPrompt { dailyPrompt=nextPrompt }
+        if heartVibes != nextVibes { heartVibes=nextVibes }
+        if statusNotes != nextStatus { statusNotes=nextStatus }
+        if nudges != nextNudges { nudges=nextNudges }
+        heartStreakPolicy=nextPolicy; serverHeartDay=nextServerDay; serverHeartAsOf=nextServerAsOf
+        heartReceipts=nextReceipts
+        if wishes != nextWishes { wishes=nextWishes }
+        if hearts != nextHearts { hearts=nextHearts }
+        if heartDays != nextHeartDays { heartDays=nextHeartDays }
+        for change in pending where change.path=="/api/together" {
+            if change.error != nil,let body=(try? JSONSerialization.jsonObject(with:change.body)) as? [String:Any],body["action"] as? String=="sendMessage"{continue}
+            projectOther(change)
+        }
+        if pinnedNote == nil {
+            let fallback = littleMessages.last(where: { $0.isJar && $0.pinned == true && ($0.text != nil || !$0.preview.isEmpty) }) ?? littleMessages.last(where: { $0.isJar && $0.text != nil })
+            if pinnedNote != fallback { pinnedNote = fallback }
+        }
+        if scheduleWidgets { scheduleWidgetSave(immediate:false) }
+    }
+    func restore(){
+        restoreTogether(scheduleWidgets:false)
+        memories=vault.value("snapshot:/api/memories",as:Memories.self) ?? bundledMemories()
+        if let musicData=vault.read("snapshot:/api/music"),let decoded=try? JSONDecoder().decode(SongList.self,from:musicData) {
+            songs=decoded.tracks; momentSong=decoded.moment
+        } else { songs=[]; momentSong=nil }
         if let data=vault.read("snapshot:/api/daily-memory"),let json=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {
             let memory=json["memory"] as? [String:Any]
             dailyText=memory?["text"] as? String ?? memory?["caption"] as? String ?? memory?["title"] as? String ?? "A new little moment, every day."
@@ -535,11 +587,10 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         }
         journal=restoreBook("/api/journal","journal");keepsakes=restoreBook("/api/keepsakes","keepsakes")
         translations=vault.value("translations:"+actor,as:[Translation].self) ?? []
-        for change in pending {if change.error != nil,let body=(try? JSONSerialization.jsonObject(with:change.body)) as? [String:Any],body["action"] as? String=="sendMessage"{continue};Projection.apply(change,to:&memories);projectOther(change)}
-        if pinnedNote == nil {
-            pinnedNote = littleMessages.last(where: { $0.isJar && $0.pinned == true && ($0.text != nil || !$0.preview.isEmpty) }) ?? littleMessages.last(where: { $0.isJar && $0.text != nil })
+        for change in pending where change.path != "/api/together" {
+            Projection.apply(change,to:&memories);projectOther(change)
         }
-        WidgetBridge.save(self)
+        scheduleWidgetSave(immediate:true)
     }
     private func bundledMemories()->Memories {
         guard let url=Bundle.main.url(forResource:"memories",withExtension:"json",subdirectory:"default"),let data=try? Data(contentsOf:url)else{return Memories()}
@@ -615,6 +666,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     func sendHeart(vibe:String?=nil,count:Int=1)throws {
         let from=actor=="asnat" ? "asechka":"me"
         let add=max(1,min(1000,count))
+        lastHeartTapAt=Date()
         if let vibe,!vibe.isEmpty {
             let day=HeartLedger.day()
             try enqueue("/api/together",["action":"sendHeart","from":from,"day":day,"count":add,"vibe":vibe])
@@ -628,8 +680,10 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     private func flushHeartTaps(){
         heartCommit?.cancel();heartCommit=nil
         guard !heartTaps.isEmpty else{return}
+        lastHeartTapAt=Date()
         let taps=heartTaps;heartTaps=[:]
         var next=pending,days=heartDays,newHearts=hearts
+        let stamp=ISO8601DateFormatter().string(from:Date())
         do {
             for (key,count) in taps {
                 let parts=key.split(separator:"|").map(String.init),from=parts[0],day=parts[1]
@@ -640,19 +694,20 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
                 }
                 if !merged {
                     let body:[String:Any]=["action":"sendHeart","from":from,"day":day,"count":count,"operationId":UUID().uuidString.lowercased()]
-                    next.append(PendingChange(id:UUID().uuidString,path:"/api/together",body:try JSONSerialization.data(withJSONObject:body,options:[.sortedKeys]),createdAt:ISO8601DateFormatter().string(from:Date())))
+                    next.append(PendingChange(id:UUID().uuidString,path:"/api/together",body:try JSONSerialization.data(withJSONObject:body,options:[.sortedKeys]),createdAt:stamp))
                 }
-                days[day,default:[:]][from,default:0]+=count;newHearts[from]=ISO8601DateFormatter().string(from:Date())
+                days[day,default:[:]][from,default:0]+=count;newHearts[from]=stamp
             }
-            pending=next;heartDays=days;hearts=newHearts
+            pending=next
+            if heartDays != days { heartDays=days }
+            if hearts != newHearts { hearts=newHearts }
             vault.saveDeferred("outbox",next){[weak self] error in
                 guard let error else{return}
                 Task{@MainActor in self?.error="Your phone couldn’t finish saving those hearts. Please keep the app open and try again. "+error.localizedDescription}
             }
             status()
-            if heartFlush==nil {
-                heartFlush=Task{do{try await Task.sleep(nanoseconds:35_000_000)}catch{return};heartFlush=nil;await sync();restore();status()}
-            }
+            heartFlush?.cancel()
+            heartFlush=Task{do{try await Task.sleep(nanoseconds:480_000_000)}catch{return};guard !Task.isCancelled else{return};heartFlush=nil;await sync();restoreTogether(scheduleWidgets:true);status()}
         }catch{heartTaps.merge(taps,uniquingKeysWith:+);self.error=error.localizedDescription}
     }
     func finishHeartSaves()async {flushHeartTaps();await vault.drain()}

@@ -581,10 +581,18 @@ final class HomeExtras {
     send(anchor, vibe, 1);
   }
 
+  private volatile long lastTapAt;
+
+  boolean isTappingHearts() {
+    return pendingWrites > 0 || android.os.SystemClock.uptimeMillis() - lastTapAt < 800;
+  }
+
   void send(View anchor, String vibe, int amount) {
     if (closed) return;
     int add = Math.max(1, Math.min(1000, amount));
+    lastTapAt = android.os.SystemClock.uptimeMillis();
     main.removeCallbacks(settle);
+    main.removeCallbacks(flush);
     String who = from(), day = HeartCounts.day(System.currentTimeMillis());
     if (counts != null) {
       if (!day.equals(shownDay)) update();
@@ -652,9 +660,10 @@ final class HomeExtras {
                   }
                   if (pendingWrites == 0) {
                     if (failedCount > 0) pendingVibeId = "";
-                    if (!closed) main.postDelayed(settle, 80);
+                    main.removeCallbacks(settle);
                     main.removeCallbacks(flush);
-                    main.postDelayed(flush, closed ? 0 : 35);
+                    if (!closed) main.postDelayed(settle, 650);
+                    main.postDelayed(flush, closed ? 0 : 450);
                   }
                 });
             writing.set(false);

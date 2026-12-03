@@ -451,6 +451,7 @@ struct HomeHub:View {
     }
     @ViewBuilder private var chosenWidgetsSection:some View {
         let kinds=chosenWidgetKinds
+        let snapshot=liveWidgetSnapshot
         VStack(alignment:.leading,spacing:8){
             HStack{
                 Text("OUR WIDGETS").font(.system(size:10,weight:.bold)).tracking(1.6).foregroundColor(Palette.purple)
@@ -461,7 +462,7 @@ struct HomeHub:View {
                 }
             }
             ForEach(kinds,id:\.self){kind in
-                UniverseWidgetView(entry:UniverseEntry(date:Date(),value:liveWidgetSnapshot),kind:kind)
+                UniverseWidgetView(entry:UniverseEntry(date:Date(),value:snapshot),kind:kind)
                     .frame(height:156)
                     .background(Palette.gradient)
                     .clipShape(RoundedRectangle(cornerRadius:22,style:.continuous))

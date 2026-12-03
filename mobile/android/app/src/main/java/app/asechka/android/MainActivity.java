@@ -148,6 +148,7 @@ public class MainActivity extends Activity implements SocialFeed.Host {
   private String lastTogetherSig = "";
   private void pullTogetherNow() {
     if (!started || !appUnlocked || api == null || !api.canOpen() || !api.connected() || heartRefreshing) return;
+    if (homeExtras != null && homeExtras.isTappingHearts()) return;
     heartRefreshing = true;
     work.execute(
         () -> {
@@ -830,7 +831,6 @@ public class MainActivity extends Activity implements SocialFeed.Host {
     notice.setEllipsize(android.text.TextUtils.TruncateAt.END);
     notice.setPadding(u.dp(9), u.dp(3), u.dp(9), u.dp(3));
     notice.setBackground(u.shape(0xd8ffffff, 100, 0x226b5cb5));
-    notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     notice.setOnClickListener(
         v -> {
           if (api.store.pending() > 0 && !api.store.conflicts() && api.connected() && api.signedIn()) {
@@ -2413,7 +2413,8 @@ public class MainActivity extends Activity implements SocialFeed.Host {
 
   private void updateConnection(String error) {
     boolean offline = !api.connected() || (memories != null && memories.optBoolean("_offline"));
-    int count = api.store.pending();
+    int count = api.store.visiblePending(!offline);
+    boolean hasConflicts = api.store.conflicts();
     if (!api.signedIn()) {
       connectionMessage = "●  Reconnect with our code to sync";
     } else if (offline) {
@@ -2421,9 +2422,9 @@ public class MainActivity extends Activity implements SocialFeed.Host {
           count > 0
               ? "●  Offline · " + count + " queued — Tap to retry"
               : "●  Offline · Saved on this phone";
-    } else if (count > 0) {
+    } else if (count > 0 || hasConflicts) {
       connectionMessage =
-          api.store.conflicts()
+          hasConflicts
               ? "●  Changes need review — Tap"
               : "●  Syncing " + count + " queued — Tap to retry";
     } else {
@@ -2431,8 +2432,13 @@ public class MainActivity extends Activity implements SocialFeed.Host {
     }
     if (!error.isEmpty()) connectionMessage += " · " + error;
     if (notice != null) {
-      notice.setText(connectionMessage);
-      notice.setTextColor((offline || count > 0) ? 0xff8a5311 : Ui.MUTED);
+      if (!connectionMessage.equals(notice.getText().toString())) {
+        notice.setText(connectionMessage);
+      }
+      int targetColor = (offline || count > 0 || hasConflicts) ? 0xff8a5311 : Ui.MUTED;
+      if (notice.getCurrentTextColor() != targetColor) {
+        notice.setTextColor(targetColor);
+      }
     }
     updateLiveSocket();
   }

@@ -162,7 +162,7 @@ struct Memories: Codable {
         }
     }
 }
-struct PendingChange: Codable, Identifiable {
+struct PendingChange: Codable, Identifiable, Equatable {
     var id: String
     var path: String
     var body: Data
@@ -228,7 +228,7 @@ struct Song: Codable, Identifiable {
     var savedId: String?
     enum CodingKeys:String,CodingKey {case trackId,title,artist,album,artworkUrl,trackUrl,previewUrl,rank,note,actor,updatedAt,revision;case savedId="id"}
 }
-struct Wish: Codable, Identifiable {
+struct Wish: Codable, Identifiable, Equatable {
     var id: String
     var title: String
     var place: String?

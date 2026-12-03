@@ -116,14 +116,16 @@ async function flushTogetherOutbox() {
   }
 }
 
-let heartSending = false, heartTimer;
+let heartSending = false, heartTimer, lastHeartTapAt = 0;
 const heartQueue = new HeartOutbox({
   load: () => { try { return JSON.parse(localStorage.getItem('asechka-heart-outbox') || '[]'); } catch { return []; } },
   save: items => localStorage.setItem('asechka-heart-outbox', JSON.stringify(items)),
 });
 
-function queueHeartFlush(delay = 120) {
-  if (!heartTimer) heartTimer = setTimeout(() => { heartTimer = null; flushHearts(); }, delay);
+function queueHeartFlush(delay = 360) {
+  lastHeartTapAt = Date.now();
+  if (heartTimer) clearTimeout(heartTimer);
+  heartTimer = setTimeout(() => { heartTimer = null; flushHearts(); }, delay);
 }
 
 async function flushHearts() {
@@ -163,9 +165,12 @@ async function flushHearts() {
 }
 
 let syncPillBtn, liveReconnectTimer;
-function queuedCount() {
-  const heartCount = heartQueue.items.reduce((sum, item) => sum + (Number(item.count) || 0), 0);
-  return heartCount + togetherOutbox.length;
+function queuedCount(online = navigator.onLine) {
+  if (!online) {
+    const heartCount = heartQueue.items.reduce((sum, item) => sum + (Number(item.count) || 0), 0);
+    return heartCount + togetherOutbox.length;
+  }
+  return togetherOutbox.length;
 }
 function renderSyncPill() {
   const host = $('.home-heading-actions') || $('.shared-notice');
@@ -182,13 +187,8 @@ function renderSyncPill() {
     });
     host.prepend(syncPillBtn);
   }
-  const queued = queuedCount();
   const online = navigator.onLine;
-  syncPillBtn.classList.toggle('is-offline', !online);
-  syncPillBtn.classList.toggle('is-queued', online && queued > 0);
-  syncPillBtn.replaceChildren();
-  const dot = node('span', 'sync-status-dot');
-  dot.setAttribute('aria-hidden', 'true');
+  const queued = queuedCount(online);
   let label;
   if (!online) {
     label = queued > 0 ? `Offline · ${queued} queued — Tap to retry` : 'Offline · Saved on device';
@@ -201,6 +201,14 @@ function renderSyncPill() {
   } else {
     label = 'Connecting…';
   }
+  const stateKey = `${online ? 1 : 0}|${queued}|${label}`;
+  if (syncPillBtn.dataset.lastState === stateKey) return;
+  syncPillBtn.dataset.lastState = stateKey;
+  syncPillBtn.classList.toggle('is-offline', !online);
+  syncPillBtn.classList.toggle('is-queued', online && queued > 0);
+  syncPillBtn.replaceChildren();
+  const dot = node('span', 'sync-status-dot');
+  dot.setAttribute('aria-hidden', 'true');
   syncPillBtn.append(dot, node('span', '', label));
   syncPillBtn.title = 'Tap to sync our hearts, notes, and answers right now';
 }
@@ -220,6 +228,7 @@ function connectLiveSync() {
       try {
         const msg = JSON.parse(event.data);
         if (msg?.type === 'sync') {
+          if (heartTimer || heartSending || Date.now() - lastHeartTapAt < 800) return;
           loadShared({ quiet: true });
         }
       } catch {}
