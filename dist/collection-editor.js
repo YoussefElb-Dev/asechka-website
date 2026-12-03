@@ -39,8 +39,8 @@ export async function preparePhoto(file) {
 
 export function createMemoryEditor({ onSaved, quoteList, photoGrid }) {
   let photoCollection = 'memories';
-  let writable = false, loaded = false, busy = false, kind, editing, opener, photoData, removalOnly = false;
-  let lastPayload = '', operationId;
+  let writable = false, loaded = false, busy = false, preparingPhoto = false, kind, editing, opener, photoData, removalOnly = false;
+  let photoGen = 0, lastPayload = '', operationId;
   const toolbars = [];
   const dialog = make('dialog', 'memory-editor');
   dialog.id = 'memory-editor';
@@ -58,20 +58,23 @@ export function createMemoryEditor({ onSaved, quoteList, photoGrid }) {
           <button type="button" data-switch-kind="Quote" aria-pressed="false">Quote</button>
         </div>
         <div data-fields="quote">
-          <label for="memory-text">The words I want to keep</label>
+          <div class="memory-label-row"><label for="memory-text">The words I want to keep</label><span class="memory-char-count" data-count="text">0 / 10,000</span></div>
           <textarea id="memory-text" name="text" rows="5" maxlength="10000" placeholder="Something I wanted to tell you…" dir="auto"></textarea>
           <label for="memory-note">A little note <span>(optional)</span></label>
           <input id="memory-note" name="note" maxlength="1000" placeholder="Where we were, or why it made me think of you" dir="auto">
         </div>
         <div data-fields="photo" hidden>
           <label for="memory-file">Our picture</label>
-          <div class="memory-file-box"><span class="memory-file-caption">Pick a moment from your camera roll</span>
+          <div class="memory-file-box"><span class="memory-file-caption">Pick or drop a moment from your camera roll</span>
             <input id="memory-file" name="file" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="memory-file-help">
           </div>
           <p id="memory-file-help" class="memory-field-help">JPG, PNG, or WebP · up to 25 MB. We’ll resize it for you.</p>
-          <img class="memory-photo-preview" alt="Preview of the picture you’re saving" hidden>
+          <div class="memory-photo-wrap" hidden>
+            <img class="memory-photo-preview" alt="Preview of the picture you’re saving">
+            <button type="button" class="memory-photo-remove-top" aria-label="Remove photo">×</button>
+          </div>
           <button type="button" class="memory-clear-photo" hidden>× Remove photo</button>
-          <label for="memory-caption">A caption <span>(optional)</span></label>
+          <div class="memory-label-row"><label for="memory-caption">A caption <span>(optional)</span></label><span class="memory-char-count" data-count="caption">0 / 1,000</span></div>
           <textarea id="memory-caption" name="caption" rows="2" maxlength="1000" placeholder="The story behind this little moment…" dir="auto"></textarea>
           <label for="memory-collection">Keep in</label>
           <select id="memory-collection" name="collection" aria-describedby="memory-collection-help">
@@ -100,14 +103,25 @@ export function createMemoryEditor({ onSaved, quoteList, photoGrid }) {
   const save = dialog.querySelector('.memory-save');
   const remove = dialog.querySelector('.memory-remove');
   const status = dialog.querySelector('.memory-editor-status');
+  const previewWrap = dialog.querySelector('.memory-photo-wrap');
   const preview = dialog.querySelector('.memory-photo-preview');
+  const topClearPhotoBtn = dialog.querySelector('.memory-photo-remove-top');
   const clearPhotoBtn = dialog.querySelector('.memory-clear-photo');
+  const fileBox = dialog.querySelector('.memory-file-box');
   const typeSwitch = dialog.querySelector('.memory-type-switch');
+  const textCount = dialog.querySelector('[data-count="text"]');
+  const captionCount = dialog.querySelector('[data-count="caption"]');
   const file = form.elements.file;
   const confirmation = dialog.querySelector('.memory-delete-confirm');
   const mainButtons = dialog.querySelector('.memory-main-buttons');
   const removalPreview = dialog.querySelector('.memory-remove-preview');
 
+  function updateCounts() {
+    textCount.textContent = `${form.elements.text.value.length.toLocaleString()} / 10,000`;
+    captionCount.textContent = `${form.elements.caption.value.length.toLocaleString()} / 1,000`;
+  }
+  form.elements.text.addEventListener('input', updateCounts);
+  form.elements.caption.addEventListener('input', updateCounts);
   function message(text, error = false) {
     status.hidden = !text; status.textContent = text;
     status.classList.toggle('is-error', error);
@@ -116,6 +130,14 @@ export function createMemoryEditor({ onSaved, quoteList, photoGrid }) {
     busy = value; fields.disabled = value;
     dialog.querySelectorAll('button').forEach(button => { button.disabled = value; });
     dialog.setAttribute('aria-busy', String(value));
+  }
+  function syncPhotoPreview() {
+    const showingNew = Boolean(photoData);
+    const showingOriginal = !showingNew && Boolean(editing && !removalOnly && kind === 'Photo');
+    previewWrap.hidden = kind !== 'Photo' || (!showingNew && !showingOriginal);
+    topClearPhotoBtn.hidden = !showingNew;
+    clearPhotoBtn.hidden = kind !== 'Photo' || (!showingNew && !preparingPhoto);
+    clearPhotoBtn.textContent = preparingPhoto ? '× Cancel photo' : '× Remove photo';
   }
   function confirmRemove(value) {
     confirmation.hidden = !value; mainButtons.hidden = value; remove.hidden = !editing || value;
@@ -131,17 +153,40 @@ export function createMemoryEditor({ onSaved, quoteList, photoGrid }) {
     dialog.querySelector('[data-fields="photo"]').hidden = kind !== 'Photo';
     form.elements.text.required = kind === 'Quote';
     file.required = kind === 'Photo' && !editing && !photoData;
-    clearPhotoBtn.hidden = kind !== 'Photo' || !photoData;
+    syncPhotoPreview();
+    updateCounts();
     if (!removalOnly) {
       dialog.querySelector('#memory-editor-title').textContent = editing ? (kind === 'Quote' ? 'A little change to our words.' : 'A little change to our moment.') : (kind === 'Quote' ? 'Something I want to tell you.' : photoCollection === 'photography' ? 'A little thing you noticed.' : 'Another moment with you.');
       dialog.querySelector('.memory-editor-intro').textContent = kind === 'Photo' && form.elements.collection.value === 'photography' ? 'Little things, seen by us.' : 'For our collection. For both of us.';
     }
+  }
+  function clearSelectedPhoto() {
+    if (busy) return;
+    photoGen += 1;
+    preparingPhoto = false;
+    save.disabled = false;
+    photoData = undefined;
+    file.value = '';
+    if (editing && !removalOnly) {
+      preview.src = memoryPhotoURL(editing);
+      message('Replacement removed — keeping the original picture.');
+    } else {
+      preview.removeAttribute('src');
+      file.required = kind === 'Photo';
+      message('Photo removed. Pick another picture or switch to Quote.');
+    }
+    syncPhotoPreview();
   }
   typeSwitch.querySelectorAll('[data-switch-kind]').forEach(btn => {
     btn.addEventListener('click', () => {
       if (busy || editing || removalOnly) return;
       const next = btn.dataset.switchKind;
       if (next === kind) return;
+      if (next === 'Quote' && preparingPhoto) {
+        photoGen += 1;
+        preparingPhoto = false;
+        save.disabled = false;
+      }
       if (next === 'Quote' && !form.elements.text.value.trim() && form.elements.caption.value.trim()) {
         form.elements.text.value = form.elements.caption.value;
       } else if (next === 'Photo' && !form.elements.caption.value.trim() && form.elements.text.value.trim()) {
@@ -151,26 +196,15 @@ export function createMemoryEditor({ onSaved, quoteList, photoGrid }) {
       applyKind(next);
     });
   });
-  clearPhotoBtn.addEventListener('click', () => {
-    if (busy) return;
-    photoData = undefined;
-    file.value = '';
-    clearPhotoBtn.hidden = true;
-    if (editing && !removalOnly) {
-      preview.src = memoryPhotoURL(editing); preview.hidden = false;
-      message('Replacement removed — keeping the original picture.');
-    } else {
-      preview.hidden = true; preview.removeAttribute('src');
-      file.required = kind === 'Photo';
-      message('Photo removed. Pick another picture or switch to Quote.');
-    }
-  });
+  clearPhotoBtn.addEventListener('click', clearSelectedPhoto);
+  topClearPhotoBtn.addEventListener('click', clearSelectedPhoto);
   function open(nextKind, item, source, mode = 'edit') {
     if (!writable) return;
+    photoGen += 1; preparingPhoto = false;
     kind = nextKind; editing = item ? { ...item } : null; opener = source;
     removalOnly = mode === 'remove';
     photoData = undefined; lastPayload = ''; operationId = undefined;
-    form.reset(); message(''); preview.hidden = true; preview.removeAttribute('src'); clearPhotoBtn.hidden = true;
+    form.reset(); message(''); preview.removeAttribute('src'); previewWrap.hidden = true; clearPhotoBtn.hidden = true;
     fields.hidden = removalOnly;
     removalPreview.hidden = !removalOnly;
     const removalImage = removalPreview.querySelector('img');
@@ -189,8 +223,8 @@ export function createMemoryEditor({ onSaved, quoteList, photoGrid }) {
       removalPreview.querySelector('p').textContent = kind === 'Quote' ? item.text : item.caption || 'A moment with you';
       if (kind === 'Photo') { removalImage.src = memoryPhotoURL(item); removalImage.alt = item.alt || item.caption || 'The picture selected for removal'; removalImage.hidden = false; }
     }
-    dialog.querySelector('.memory-file-caption').textContent = editing ? 'Keep this picture, or choose a replacement' : 'Pick a moment from your camera roll';
-    if (kind === 'Photo' && editing && !removalOnly) { preview.src = memoryPhotoURL(item); preview.hidden = false; }
+    dialog.querySelector('.memory-file-caption').textContent = editing ? 'Keep this picture, or choose a replacement' : 'Pick or drop a moment from your camera roll';
+    if (kind === 'Photo' && editing && !removalOnly) { preview.src = memoryPhotoURL(item); syncPhotoPreview(); }
     confirmation.hidden = true; mainButtons.hidden = false; remove.hidden = !editing;
     save.textContent = editing ? 'Save our changes ♡' : 'Save to our collection ♡';
     dialog.showModal(); document.body.classList.add('dialog-open');
@@ -220,13 +254,45 @@ export function createMemoryEditor({ onSaved, quoteList, photoGrid }) {
     toolbars.push({ button, note, type });
   }
 
-  file.addEventListener('change', async () => {
-    if (!file.files[0]) return;
+  async function handlePickedFile(pickedFile) {
+    if (!pickedFile || busy) return;
+    const gen = ++photoGen;
     const previous = photoData;
-    setBusy(true); message('Getting your picture ready…');
-    try { photoData = await preparePhoto(file.files[0]); preview.src = photoData; preview.hidden = false; clearPhotoBtn.hidden = false; message('Ready to keep. Add a caption if you’d like.'); }
-    catch (error) { photoData = previous; file.value = ''; clearPhotoBtn.hidden = !photoData; message(error.message, true); }
-    finally { file.required = kind === 'Photo' && !editing && !photoData; setBusy(false); }
+    preparingPhoto = true;
+    save.disabled = true;
+    syncPhotoPreview();
+    message('Getting your picture ready…');
+    try {
+      const prepared = await preparePhoto(pickedFile);
+      if (gen !== photoGen) return;
+      photoData = prepared;
+      preview.src = photoData;
+      message('Ready to keep. Add a caption if you’d like.');
+    } catch (error) {
+      if (gen !== photoGen) return;
+      photoData = previous;
+      file.value = '';
+      message(error.message, true);
+    } finally {
+      if (gen === photoGen) {
+        preparingPhoto = false;
+        save.disabled = false;
+        file.required = kind === 'Photo' && !editing && !photoData;
+        syncPhotoPreview();
+      }
+    }
+  }
+  file.addEventListener('change', () => { if (file.files[0]) handlePickedFile(file.files[0]); });
+  for (const evt of ['dragenter', 'dragover']) {
+    fileBox.addEventListener(evt, event => { event.preventDefault(); fileBox.classList.add('is-dragover'); });
+  }
+  for (const evt of ['dragleave', 'drop']) {
+    fileBox.addEventListener(evt, () => fileBox.classList.remove('is-dragover'));
+  }
+  fileBox.addEventListener('drop', event => {
+    event.preventDefault();
+    const dropped = event.dataTransfer?.files?.[0];
+    if (dropped) handlePickedFile(dropped);
   });
 
   async function submit(action) {
@@ -268,6 +334,7 @@ export function createMemoryEditor({ onSaved, quoteList, photoGrid }) {
   dialog.querySelector('.memory-keep').addEventListener('click', () => { if (removalOnly) dialog.close(); else confirmRemove(false); });
   dialog.querySelector('.memory-confirm-remove').addEventListener('click', () => submit(`remove${kind}`));
   for (const button of [close, dialog.querySelector('.memory-cancel')]) button.addEventListener('click', () => { if (!busy) dialog.close(); });
+  dialog.addEventListener('click', event => { if (event.target === dialog && !busy) dialog.close(); });
   dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
   dialog.addEventListener('close', () => {
     document.body.classList.remove('dialog-open');

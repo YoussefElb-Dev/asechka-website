@@ -200,6 +200,20 @@ final class HomeExtras {
             if (heartPulse != null) heartPulse.cancel();
           }
         });
+    // 0. Warm time-of-day greeting row
+    LinearLayout greetRow = u.row(8);
+    greetRow.setGravity(Gravity.CENTER_VERTICAL);
+    greetRow.setPadding(u.dp(4), 0, u.dp(4), u.dp(8));
+    int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+    String salute = hour < 5 ? "Late night thoughts," : hour < 12 ? "Good morning," : hour < 17 ? "Good afternoon," : hour < 22 ? "Good evening," : "Sweet night,";
+    String myName = from().equals("asechka") ? "Asnat" : "Youssef";
+    TextView greetText = u.text(salute + " " + myName + " ♡", 13, Ui.INK);
+    Compat.font(greetText, R.font.dm_sans, 600);
+    greetRow.addView(greetText, new LinearLayout.LayoutParams(0, -2, 1));
+    TextView dateStamp = u.text(new java.text.SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(new Date()), 11, Ui.MUTED);
+    Compat.font(dateStamp, R.font.dm_sans, 500);
+    greetRow.addView(dateStamp);
+    root.addView(greetRow);
     // 1. Centered Heart Card + Hero Send Button + Vibes + Partner Vibe + Milestone
     LinearLayout heart = u.card(root, Ui.PALE);
     ((LinearLayout.LayoutParams) heart.getLayoutParams()).topMargin = 0;
@@ -1196,8 +1210,13 @@ final class HomeExtras {
         if (item == null) continue;
         String day = item.optString("day", "");
         String q = item.optString("prompt", "");
-        String a = item.isNull("asnat") ? "" : item.optString("asnat", "").trim();
-        String y = item.isNull("youssef") ? "" : item.optString("youssef", "").trim();
+        JSONObject ans = item.optJSONObject("answers");
+        String a = !item.isNull("asnat") && !item.optString("asnat", "").trim().isEmpty()
+            ? item.optString("asnat", "").trim()
+            : (ans != null && !ans.isNull("asnat") ? ans.optString("asnat", "").trim() : "");
+        String y = !item.isNull("youssef") && !item.optString("youssef", "").trim().isEmpty()
+            ? item.optString("youssef", "").trim()
+            : (ans != null && !ans.isNull("youssef") ? ans.optString("youssef", "").trim() : "");
         StringBuilder sb = new StringBuilder();
         sb.append(day).append(" · ").append(q);
         if (!a.isEmpty()) sb.append("\nAsnat: “").append(a).append("”");

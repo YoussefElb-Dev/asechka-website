@@ -28,11 +28,23 @@ struct HeartVibeInfo: Codable, Equatable {
 struct StatusNoteInfo: Codable, Equatable {
     var text: String
     var sentAt: String
+    enum CodingKeys: String, CodingKey { case text, sentAt, updatedAt }
+    init(text: String, sentAt: String) { self.text = text; self.sentAt = sentAt }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        text = try c.decode(String.self, forKey: .text)
+        sentAt = try c.decodeIfPresent(String.self, forKey: .sentAt) ?? c.decodeIfPresent(String.self, forKey: .updatedAt) ?? ""
+    }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(text, forKey: .text)
+        try c.encode(sentAt, forKey: .sentAt)
+    }
 }
 struct NudgeInfo: Codable, Equatable {
     var id: String
     var from: String
-    var to: String
+    var to: String?
     var text: String
     var sentAt: String
 }
@@ -42,6 +54,25 @@ struct DailyPromptHistoryItem: Codable, Identifiable, Equatable {
     var asnat: String?
     var youssef: String?
     var id: String { day }
+    enum CodingKeys: String, CodingKey { case day, prompt, asnat, youssef, answers }
+    init(day: String, prompt: String, asnat: String? = nil, youssef: String? = nil) {
+        self.day = day; self.prompt = prompt; self.asnat = asnat; self.youssef = youssef
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        day = try c.decode(String.self, forKey: .day)
+        prompt = try c.decode(String.self, forKey: .prompt)
+        let nested = try? c.decodeIfPresent([String: String?].self, forKey: .answers)
+        asnat = try c.decodeIfPresent(String.self, forKey: .asnat) ?? (nested?["asnat"] ?? nil)
+        youssef = try c.decodeIfPresent(String.self, forKey: .youssef) ?? (nested?["youssef"] ?? nil)
+    }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(day, forKey: .day)
+        try c.encode(prompt, forKey: .prompt)
+        try c.encodeIfPresent(asnat, forKey: .asnat)
+        try c.encodeIfPresent(youssef, forKey: .youssef)
+    }
 }
 struct DailyPromptAnswer: Codable, Equatable {
     var answered: Bool

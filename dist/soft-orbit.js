@@ -139,9 +139,15 @@ export function postFooter(item, kind, { writable, onSaved }) {
     const populate = () => { list.replaceChildren(); for (const comment of social.comments || []) { const entry = make('p', ''); entry.append(make('strong', '', (names[comment.author] || 'Us') + '  '), document.createTextNode(comment.text)); list.append(entry); } if (!list.childElementCount) list.append(make('p', '', 'A little conversation, just for us.')); };
     populate();
     const form = make('form', 'orbit-comment-form'), text = make('textarea', ''); text.maxLength = 1000; text.required = true; text.placeholder = 'Leave a little love…'; text.setAttribute('aria-label', 'Your comment');
+    const quickRow = make('div', 'orbit-quick-replies');
+    for (const quickText of ['Love this ♡', 'So cute 🥺', 'Miss you', 'My favorite ✨']) {
+      const chip = make('button', 'orbit-quick-chip', quickText); chip.type = 'button';
+      chip.onclick = () => { text.value = quickText; text.focus(); };
+      quickRow.append(chip);
+    }
     const submit = make('button', 'orbit-person', 'Send comment'), feedback = make('p', 'orbit-status'); submit.type = 'submit'; feedback.setAttribute('role', 'status');
     let changed;
-    form.append(text, submit, feedback); form.onsubmit = async event => {
+    form.append(quickRow, text, submit, feedback); form.onsubmit = async event => {
       event.preventDefault(); if (!text.value.trim()) return;
       const who = await chooseActor(); if (!who) return;
       submit.disabled = true;
@@ -149,6 +155,7 @@ export function postFooter(item, kind, { writable, onSaved }) {
       catch (error) { feedback.textContent = error.message; } finally { submit.disabled = false; }
     };
     dialog.append(make('h2', '', 'Our conversation'), list, ...(canReact ? [form] : []), close);
+    dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
     dialog.onclose = () => { dialog.remove(); conversation.focus({ preventScroll: true }); if (changed) onSaved(changed); };
     document.body.append(dialog); dialog.showModal();
   };

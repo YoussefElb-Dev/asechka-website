@@ -243,9 +243,11 @@ final class SocialFeed extends ListView {
     }
     empty.setText(
         posts.isEmpty()
-            ? onlySaved
-                ? "Save a post with the bookmark to find it here."
-                : "Our next favorite moment starts with you. Create a photo or quote above."
+            ? !searchQuery.isEmpty()
+                ? "No memories matched “" + searchQuery + "”."
+                : onlySaved
+                    ? "Save a post with the bookmark to find it here."
+                    : "Our next favorite moment starts with you. Create a photo or quote above."
             : "All caught up. More little moments soon. ♡");
     adapter.notifyDataSetChanged();
     if (keep) {

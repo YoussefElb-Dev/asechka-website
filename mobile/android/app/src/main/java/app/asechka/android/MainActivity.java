@@ -1966,6 +1966,20 @@ public class MainActivity extends Activity implements SocialFeed.Host {
           memoryEditor = new MemoryEditor(post.kind.equals("photo"), post.value);
           memoryEditor.show();
         });
+    final String copyContent = post.kind.equals("photo") ? post.value.optString("caption").trim() : post.value.optString("text").trim();
+    if (!copyContent.isEmpty()) {
+      sheet.item(
+          post.kind.equals("photo") ? "Copy caption" : "Copy quote",
+          "Copy to your clipboard",
+          "⧉",
+          false,
+          () -> {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("Asechka", copyContent));
+            Motion.haptic(root, false);
+            toast(post.kind.equals("photo") ? "Caption copied ♡" : "Quote copied ♡");
+          });
+    }
     sheet.item(
         saved(post) ? "Remove from saved" : "Save post",
         "Keep this one close on your phone",
@@ -2025,10 +2039,28 @@ public class MainActivity extends Activity implements SocialFeed.Host {
     list.setPadding(0, u.dp(6), 0, u.dp(10));
     ScrollView messages = u.scroll(list);
     body.addView(messages, new LinearLayout.LayoutParams(-1, 0, 1));
+    HorizontalScrollView quickScroll = new HorizontalScrollView(this);
+    quickScroll.setHorizontalScrollBarEnabled(false);
+    LinearLayout quickRow = u.row(7);
+    quickRow.setPadding(0, u.dp(4), 0, u.dp(2));
+    quickScroll.addView(quickRow);
+    u.add(body, quickScroll, 4);
     LinearLayout entry = u.row(10);
     entry.setPadding(u.dp(10), u.dp(8), u.dp(10), u.dp(8));
     entry.setBackground(u.shape(Color.WHITE, 22, 0x206b5cb5));
     EditText input = u.input("Leave a little love…", "", 1000, true);
+    for (String quickText : new String[] {"Love this ♡", "So cute 🥺", "Miss you", "My favorite ✨"}) {
+      TextView chip = u.text(quickText, 12, 0xff6c5ce7);
+      Compat.font(chip, R.font.dm_sans, 600);
+      chip.setPadding(u.dp(12), u.dp(7), u.dp(12), u.dp(7));
+      chip.setBackground(u.shape(Color.WHITE, 100, 0x206b5cb5));
+      chip.setOnClickListener(v -> {
+        Motion.haptic(v, false);
+        input.setText(quickText);
+        input.setSelection(quickText.length());
+      });
+      quickRow.addView(chip);
+    }
     input.setMinLines(1);
     input.setMaxLines(4);
     input.setMinHeight(u.dp(40));
@@ -2287,7 +2319,10 @@ public class MainActivity extends Activity implements SocialFeed.Host {
                       } catch (Exception error) {
                         if (!path.equals("/api/vault")) {
                           synchronized (result) {
-                            result.put("error", message(error));
+                            try {
+                              result.put("error", message(error));
+                            } catch (JSONException ignored) {
+                            }
                           }
                         }
                       }
@@ -3856,12 +3891,13 @@ public class MainActivity extends Activity implements SocialFeed.Host {
     final String draftKey;
     String photoCollection;
     Button[] collectionSegments, typeSegments;
-    LinearLayout collectionSegWrap, photoActionsRow;
+    LinearLayout collectionSegWrap, photoActionsRow, draftBanner, emptyPhotoDropzone;
     FrameLayout mediaFrame;
     Button pickBtn, removePhotoBtn;
-    TextView eyebrow, composerTitle, typeBadge, captionLabel, noteLabel, photoOverlayBadge, dateDisplay, charCounter;
+    TextView eyebrow, composerTitle, typeBadge, captionLabel, noteLabel, photoOverlayBadge, topRemovePhotoBtn, dateDisplay, todayDateChip, charCounter;
     String selectedPhoto, operation = UUID.randomUUID().toString(), fingerprint = "";
-    boolean photoBusy, committed;
+    int photoGen;
+    boolean photoBusy, committed, hadRestoredDraft;
     final Runnable saveDraft = () -> persistDraft();
 
     MemoryEditor(boolean photo) {
@@ -3872,8 +3908,8 @@ public class MainActivity extends Activity implements SocialFeed.Host {
       this(photo, original, screen == 1 && photoSection.equals("photography") ? "photography" : "memories");
     }
 
-    MemoryEditor(boolean photo, JSONObject original, String initialCollection) {
-      this.photo = photo;
+    MemoryEditor(boolean initialPhoto, JSONObject original, String initialCollection) {
+      this.photo = initialPhoto;
       this.original = original;
       draftKey =
           "post-draft:"
@@ -3882,11 +3918,16 @@ public class MainActivity extends Activity implements SocialFeed.Host {
               + (original == null
                   ? (photo ? (initialCollection.equals("photography") ? "photo:photography" : "photo") : "quote")
                   : original.optString("id", original.optString("editKey")));
-      JSONObject draft = api.store.read(draftKey);
-      if (draft == null) draft = original == null ? new JSONObject() : original;
+      JSONObject savedDraft = api.store.read(draftKey);
+      JSONObject draft = savedDraft == null ? (original == null ? new JSONObject() : original) : savedDraft;
       photoCollection = draft.optString("collection", original == null ? initialCollection : original.optString("collection", "memories"));
       if (!photoCollection.equals("photography")) photoCollection = "memories";
-      selectedPhoto = draft.has("photo") ? draft.optString("photo") : null;
+      String rawPhoto = draft.optString("photo", "");
+      selectedPhoto = rawPhoto.length() > 23 && rawPhoto.startsWith("data:image/") ? rawPhoto : null;
+      String initialText = draft.optString(photo ? "caption" : "text");
+      if (initialText.isEmpty() && savedDraft != null) initialText = draft.optString(photo ? "text" : "caption");
+      String initialNote = draft.optString("note");
+      hadRestoredDraft = original == null && savedDraft != null && (selectedPhoto != null || !initialText.trim().isEmpty() || !initialNote.trim().isEmpty());
       LinearLayout shell = u.column();
       shell.setBackgroundColor(Ui.BG);
       u.applyWindowInsets(shell, 0, 0, 0, 0);
@@ -3933,6 +3974,26 @@ public class MainActivity extends Activity implements SocialFeed.Host {
       bylineCard.addView(typeBadge);
       u.add(body, bylineCard, 4);
 
+      // Restored draft banner with 1-tap start fresh
+      draftBanner = u.row(10);
+      draftBanner.setGravity(Gravity.CENTER_VERTICAL);
+      draftBanner.setPadding(u.dp(14), u.dp(9), u.dp(12), u.dp(9));
+      draftBanner.setBackground(u.shape(Ui.PALE, 16, 0x1c6b5cb5));
+      TextView draftMsg = u.text("Saved draft restored", 12, Ui.INK);
+      Compat.font(draftMsg, R.font.dm_sans, 600);
+      draftBanner.addView(draftMsg, new LinearLayout.LayoutParams(0, -2, 1));
+      TextView clearDraftBtn = u.text("Start fresh", 12, 0xff6c5ce7);
+      Compat.font(clearDraftBtn, R.font.dm_sans, 700);
+      clearDraftBtn.setPadding(u.dp(12), u.dp(6), u.dp(12), u.dp(6));
+      clearDraftBtn.setBackground(u.shape(Color.WHITE, 100, 0x226b5cb5));
+      clearDraftBtn.setOnClickListener(v -> {
+        Motion.haptic(v, false);
+        resetDraft();
+      });
+      draftBanner.addView(clearDraftBtn);
+      draftBanner.setVisibility(hadRestoredDraft ? View.VISIBLE : View.GONE);
+      u.add(body, draftBanner, 10);
+
       // Photo / Quote switcher when creating a new post
       if (original == null) {
         LinearLayout typeWrap = u.row(4);
@@ -3944,6 +4005,11 @@ public class MainActivity extends Activity implements SocialFeed.Host {
           final boolean wantPhoto = (tIdx == 0);
           Button seg = u.textButton(typeNames[tIdx], () -> {
             if (photo == wantPhoto) return;
+            if (!wantPhoto && photoBusy) {
+              photoGen++;
+              photoBusy = false;
+              share.setEnabled(true);
+            }
             photo = wantPhoto;
             applyMode();
             persistDraft();
@@ -3987,20 +4053,56 @@ public class MainActivity extends Activity implements SocialFeed.Host {
 
       // Visual preview card (tappable photo dropzone or rounded gradient quote preview)
       mediaFrame = new FrameLayout(MainActivity.this);
-      mediaFrame.setBackground(u.shape(Ui.PALE, 24, 0x206b5cb5));
+      android.graphics.drawable.GradientDrawable mediaBg =
+          new android.graphics.drawable.GradientDrawable(
+              android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+              new int[] {Ui.PALE, Ui.BLUE});
+      mediaBg.setCornerRadius(u.dp(24));
+      mediaBg.setStroke(Math.max(1, u.dp(1)), 0x206b5cb5);
+      mediaFrame.setBackground(mediaBg);
       mediaFrame.setClipToOutline(true);
+      emptyPhotoDropzone = u.column();
+      emptyPhotoDropzone.setGravity(Gravity.CENTER);
+      emptyPhotoDropzone.setPadding(u.dp(20), u.dp(24), u.dp(20), u.dp(24));
+      TextView plusCircle = u.text("+", 24, 0xff6c5ce7);
+      Compat.font(plusCircle, R.font.dm_sans, 700);
+      plusCircle.setGravity(Gravity.CENTER);
+      plusCircle.setBackground(u.shape(Color.WHITE, 100, 0x186b5cb5));
+      LinearLayout.LayoutParams plusP = new LinearLayout.LayoutParams(u.dp(54), u.dp(54));
+      plusP.gravity = Gravity.CENTER_HORIZONTAL;
+      emptyPhotoDropzone.addView(plusCircle, plusP);
+      TextView dropTitle = u.title("Tap to choose a photo", 15);
+      dropTitle.setGravity(Gravity.CENTER);
+      u.add(emptyPhotoDropzone, dropTitle, 12);
+      TextView dropSub = u.text("A moment worth keeping close", 12, Ui.MUTED);
+      dropSub.setGravity(Gravity.CENTER);
+      u.add(emptyPhotoDropzone, dropSub, 4);
+      mediaFrame.addView(emptyPhotoDropzone, new FrameLayout.LayoutParams(-1, u.dp(236)));
       preview = new ImageView(MainActivity.this);
       preview.setContentDescription("Post photo preview");
       preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
-      preview.setVisibility(photo ? View.VISIBLE : View.GONE);
-      mediaFrame.addView(preview, new FrameLayout.LayoutParams(-1, u.dp(250)));
-      photoOverlayBadge = u.text(original == null ? "Tap to choose a photo" : "Tap to change photo", 12, Color.WHITE);
+      preview.setVisibility(View.GONE);
+      mediaFrame.addView(preview, new FrameLayout.LayoutParams(-1, u.dp(236)));
+      photoOverlayBadge = u.text("Tap to change photo", 12, Color.WHITE);
       Compat.font(photoOverlayBadge, R.font.dm_sans, 600);
       photoOverlayBadge.setPadding(u.dp(14), u.dp(7), u.dp(14), u.dp(7));
       photoOverlayBadge.setBackground(u.shape(0xb31e2640, 100));
       FrameLayout.LayoutParams overlayP = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
       overlayP.bottomMargin = u.dp(14);
       mediaFrame.addView(photoOverlayBadge, overlayP);
+      topRemovePhotoBtn = u.text("×", 18, Color.WHITE);
+      Compat.font(topRemovePhotoBtn, R.font.dm_sans, 700);
+      topRemovePhotoBtn.setGravity(Gravity.CENTER);
+      topRemovePhotoBtn.setContentDescription("Remove photo");
+      topRemovePhotoBtn.setBackground(u.shape(0xa615131d, 100, 0x4dffffff));
+      topRemovePhotoBtn.setOnClickListener(v -> {
+        Motion.haptic(v, false);
+        clearPhoto();
+      });
+      FrameLayout.LayoutParams topRemP = new FrameLayout.LayoutParams(u.dp(34), u.dp(34), Gravity.TOP | Gravity.END);
+      topRemP.topMargin = u.dp(12);
+      topRemP.rightMargin = u.dp(12);
+      mediaFrame.addView(topRemovePhotoBtn, topRemP);
       mediaFrame.setVisibility(photo ? View.VISIBLE : View.GONE);
       mediaFrame.setOnClickListener(v -> pick());
       u.add(body, mediaFrame, 12);
@@ -4048,14 +4150,14 @@ public class MainActivity extends Activity implements SocialFeed.Host {
       text =
           u.input(
               photo ? "Write a caption…" : "Write something from the heart…",
-              draft.optString(photo ? "caption" : "text"),
+              initialText,
               10000,
               true);
       text.setMinHeight(u.dp(photo ? 100 : 140));
       text.setBackground(u.shape(Ui.BG, 16, 0x186b5cb5));
       u.add(formCard, text, 8);
       noteLabel = u.label("LITTLE NOTE");
-      note = u.input("A little note · optional", draft.optString("note"), 1000, true);
+      note = u.input("A little note · optional", initialNote, 1000, true);
       note.setBackground(u.shape(Ui.BG, 16, 0x186b5cb5));
       noteLabel.setVisibility(photo ? View.GONE : View.VISIBLE);
       note.setVisibility(photo ? View.GONE : View.VISIBLE);
@@ -4074,6 +4176,20 @@ public class MainActivity extends Activity implements SocialFeed.Host {
       dateDisplay = u.title(when.getText().toString(), 14);
       dateCopy.addView(dateDisplay);
       dateRow.addView(dateCopy, new LinearLayout.LayoutParams(0, -2, 1));
+      todayDateChip = u.text("Today", 11, 0xff6c5ce7);
+      Compat.font(todayDateChip, R.font.dm_sans, 700);
+      todayDateChip.setPadding(u.dp(10), u.dp(5), u.dp(10), u.dp(5));
+      todayDateChip.setBackground(u.shape(Ui.PALE, 100));
+      todayDateChip.setVisibility(when.getText().toString().equals(Dates.today()) ? View.GONE : View.VISIBLE);
+      todayDateChip.setOnClickListener(v -> {
+        Motion.haptic(v, false);
+        String today = Dates.today();
+        when.setText(today);
+        dateDisplay.setText(today);
+        todayDateChip.setVisibility(View.GONE);
+        persistDraft();
+      });
+      dateRow.addView(todayDateChip);
       TextView editDateLbl = u.text("Change", 12, Ui.PURPLE);
       Compat.font(editDateLbl, R.font.dm_sans, 600);
       dateRow.addView(editDateLbl);
@@ -4094,6 +4210,7 @@ public class MainActivity extends Activity implements SocialFeed.Host {
                       String formatted = String.format(Locale.US, "%04d-%02d-%02d", y, m + 1, d);
                       when.setText(formatted);
                       dateDisplay.setText(formatted);
+                      todayDateChip.setVisibility(formatted.equals(Dates.today()) ? View.GONE : View.VISIBLE);
                       persistDraft();
                     },
                     c.get(Calendar.YEAR),
@@ -4110,7 +4227,14 @@ public class MainActivity extends Activity implements SocialFeed.Host {
       shell.addView(scroller, new LinearLayout.LayoutParams(-1, 0, 1));
       dialog = u.fullScreenDialog();
       dialog.setContentView(shell);
-      close.setOnClickListener(v -> dialog.dismiss());
+      close.setOnClickListener(v -> confirmCancel());
+      dialog.setOnKeyListener((d, keyCode, event) -> {
+        if (keyCode == android.view.KeyEvent.KEYCODE_BACK && event.getAction() == android.view.KeyEvent.ACTION_UP) {
+          if (!mutating) confirmCancel();
+          return true;
+        }
+        return false;
+      });
       android.text.TextWatcher watcher =
           new android.text.TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int c, int f) {}
@@ -4132,8 +4256,69 @@ public class MainActivity extends Activity implements SocialFeed.Host {
           text.length() == 0 ? "Your words, kept close. ♡" : "“" + text.getText() + "”");
       applyMode();
       if (selectedPhoto != null) prepared(selectedPhoto);
-      else if (photo && original != null) images.load(photoSource(original), preview);
-      else images.load("assets/cats-cozy.jpg", preview);
+      else if (photo && original != null) {
+        preview.setVisibility(View.VISIBLE);
+        emptyPhotoDropzone.setVisibility(View.GONE);
+        images.load(photoSource(original), preview);
+      }
+    }
+
+    boolean hasUnsavedContent() {
+      if (original != null) return false;
+      return selectedPhoto != null
+          || !text.getText().toString().trim().isEmpty()
+          || !note.getText().toString().trim().isEmpty();
+    }
+
+    void confirmCancel() {
+      if (mutating) return;
+      if (!hasUnsavedContent()) {
+        photoGen++;
+        photoBusy = false;
+        if (original == null) {
+          committed = true;
+          api.store.remove(draftKey);
+        }
+        dialog.dismiss();
+        return;
+      }
+      new AlertDialog.Builder(MainActivity.this)
+          .setTitle("Leave this post?")
+          .setMessage("You can discard this draft or save it for later.")
+          .setNeutralButton("Keep editing", null)
+          .setNegativeButton("Save draft", (d, w) -> {
+            photoGen++;
+            photoBusy = false;
+            persistDraft();
+            dialog.dismiss();
+          })
+          .setPositiveButton("Discard draft", (d, w) -> {
+            photoGen++;
+            photoBusy = false;
+            committed = true;
+            api.store.remove(draftKey);
+            dialog.dismiss();
+          })
+          .show();
+    }
+
+    void resetDraft() {
+      photoGen++;
+      photoBusy = false;
+      share.setEnabled(true);
+      selectedPhoto = null;
+      hadRestoredDraft = false;
+      if (draftBanner != null) draftBanner.setVisibility(View.GONE);
+      preview.setImageDrawable(null);
+      text.setText("");
+      note.setText("");
+      String today = Dates.today();
+      when.setText(today);
+      dateDisplay.setText(today);
+      if (todayDateChip != null) todayDateChip.setVisibility(View.GONE);
+      api.store.remove(draftKey);
+      applyMode();
+      status.setText("Started fresh. Pick a photo or switch to Quote.");
     }
 
     void applyMode() {
@@ -4145,16 +4330,25 @@ public class MainActivity extends Activity implements SocialFeed.Host {
           typeSegments[i].setSelected(active);
         }
       }
+      boolean hasPhotoVisual = selectedPhoto != null || original != null;
       if (eyebrow != null) eyebrow.setText(original == null ? (photo ? "NEW MEMORY" : "NEW QUOTE") : "EDIT POST");
       if (composerTitle != null) composerTitle.setText(original == null ? (photo ? "New photo" : "New quote") : "Edit post");
       if (typeBadge != null) typeBadge.setText(photo ? "Photo" : "Quote");
       if (collectionSegWrap != null) collectionSegWrap.setVisibility(photo ? View.VISIBLE : View.GONE);
       if (mediaFrame != null) mediaFrame.setVisibility(photo ? View.VISIBLE : View.GONE);
-      if (preview != null) preview.setVisibility(photo ? View.VISIBLE : View.GONE);
+      if (preview != null) preview.setVisibility(photo && hasPhotoVisual ? View.VISIBLE : View.GONE);
+      if (emptyPhotoDropzone != null) emptyPhotoDropzone.setVisibility(photo && !hasPhotoVisual ? View.VISIBLE : View.GONE);
+      if (photoOverlayBadge != null) {
+        photoOverlayBadge.setVisibility(photo && (hasPhotoVisual || photoBusy) ? View.VISIBLE : View.GONE);
+        photoOverlayBadge.setText(photoBusy ? "Preparing photo…" : "Tap to change photo");
+      }
+      if (topRemovePhotoBtn != null) topRemovePhotoBtn.setVisibility(photo && (selectedPhoto != null || photoBusy) ? View.VISIBLE : View.GONE);
       if (photoActionsRow != null) photoActionsRow.setVisibility(photo ? View.VISIBLE : View.GONE);
-      if (removePhotoBtn != null) removePhotoBtn.setVisibility(photo && selectedPhoto != null ? View.VISIBLE : View.GONE);
-      if (pickBtn != null) pickBtn.setText(selectedPhoto == null && original == null ? "Choose a photo" : "Change photo");
-      if (photoOverlayBadge != null) photoOverlayBadge.setText(selectedPhoto == null && original == null ? "Tap to choose a photo" : "Tap to change photo");
+      if (removePhotoBtn != null) {
+        removePhotoBtn.setVisibility(photo && (selectedPhoto != null || photoBusy) ? View.VISIBLE : View.GONE);
+        removePhotoBtn.setText(photoBusy ? "Cancel photo" : "Remove photo");
+      }
+      if (pickBtn != null) pickBtn.setText(!hasPhotoVisual ? "Choose a photo" : "Change photo");
       if (quotePreview != null) quotePreview.setVisibility(photo ? View.GONE : View.VISIBLE);
       if (captionLabel != null) captionLabel.setText(photo ? "CAPTION" : "YOUR WORDS");
       if (text != null) {
@@ -4168,10 +4362,13 @@ public class MainActivity extends Activity implements SocialFeed.Host {
     }
 
     void clearPhoto() {
-      if (photoBusy || mutating) return;
+      if (mutating) return;
+      photoGen++;
+      photoBusy = false;
+      share.setEnabled(true);
       selectedPhoto = null;
       if (original != null) images.load(photoSource(original), preview);
-      else images.load("assets/cats-cozy.jpg", preview);
+      else preview.setImageDrawable(null);
       applyMode();
       status.setText("Photo removed. Pick another picture or switch to Quote.");
       persistDraft();
@@ -4211,7 +4408,9 @@ public class MainActivity extends Activity implements SocialFeed.Host {
       dialog.setOnDismissListener(
           d -> {
             main.removeCallbacks(saveDraft);
-            if (!committed) persistDraft();
+            photoGen++;
+            photoBusy = false;
+            if (!committed && (hasUnsavedContent() || original != null)) persistDraft();
             if (activeDialog == dialog) activeDialog = null;
             if (memoryEditor == this) memoryEditor = null;
             if (root != null) render(true);
@@ -4242,11 +4441,8 @@ public class MainActivity extends Activity implements SocialFeed.Host {
       photoBusy = false;
       byte[] bytes = android.util.Base64.decode(encoded.substring(23), android.util.Base64.NO_WRAP);
       preview.setImageBitmap(BitmapFactory.decodeByteArray(bytes, 0, bytes.length));
-      preview.setVisibility(View.VISIBLE);
+      applyMode();
       Motion.enter(preview, 1);
-      if (removePhotoBtn != null) removePhotoBtn.setVisibility(photo ? View.VISIBLE : View.GONE);
-      if (pickBtn != null) pickBtn.setText("Change photo");
-      if (photoOverlayBadge != null) photoOverlayBadge.setText("Tap to change photo");
       share.setEnabled(true);
       status.setText("Your picture is ready ♡");
       persistDraft();
@@ -4508,7 +4704,9 @@ public class MainActivity extends Activity implements SocialFeed.Host {
         && memoryEditor != null
         && memoryEditor.dialog.isShowing()) {
       MemoryEditor editor = memoryEditor;
+      final int gen = ++editor.photoGen;
       editor.photoBusy = true;
+      editor.applyMode();
       editor.status.setText("Making a little copy of your picture…");
       editor.share.setEnabled(false);
       Uri uri = data.getData();
@@ -4518,14 +4716,15 @@ public class MainActivity extends Activity implements SocialFeed.Host {
               String encoded = compressPhoto(uri);
               main.post(
                   () -> {
-                    if (memoryEditor == editor && editor.dialog.isShowing())
+                    if (memoryEditor == editor && editor.dialog.isShowing() && editor.photoGen == gen)
                       editor.prepared(encoded);
                   });
             } catch (Exception error) {
               main.post(
                   () -> {
-                    if (memoryEditor == editor && editor.dialog.isShowing()) {
+                    if (memoryEditor == editor && editor.dialog.isShowing() && editor.photoGen == gen) {
                       editor.photoBusy = false;
+                      editor.applyMode();
                       editor.share.setEnabled(true);
                       editor.status.setText(
                           "This picture couldn’t be prepared. Try another photo.");

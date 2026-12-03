@@ -36,6 +36,8 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     @Published var online=true
     @Published var busy=false
     @Published var error:String?
+    @Published var toast:String?
+    private var toastTask:Task<Void,Never>?
     @Published var bookmarks:Set<String>=[]
     @Published var hearts:[String:String]=[:]
     @Published var heartVibes:[String:HeartVibeInfo]=[:]
@@ -67,6 +69,15 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     private var lastNudgeSeen=""
     private var liveSocketTask:URLSessionWebSocketTask?
     private var liveLoopTask:Task<Void,Never>?
+    func showToast(_ text:String) {
+        toastTask?.cancel()
+        toast=text
+        toastTask=Task {
+            try? await Task.sleep(nanoseconds:2_200_000_000)
+            guard !Task.isCancelled else { return }
+            toast=nil
+        }
+    }
     var lastSyncedLabel:String {
         guard let date=lastSyncedAt else{return "Not synced yet"}
         if Date().timeIntervalSince(date) < 15 { return "Synced just now" }

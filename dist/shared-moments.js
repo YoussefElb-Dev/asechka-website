@@ -731,7 +731,18 @@ function openHeartHistory() {
   fillHeartHistory(); streakDialog.showModal();
 }
 
+function renderHomeGreeting() {
+  const h1 = $('.home-heading h1');
+  if (!h1) return;
+  if (!side) { h1.textContent = 'Our little us.'; return; }
+  const name = side === 'asechka' ? 'Asnat' : 'Youssef';
+  const hr = new Date().getHours();
+  const prefix = (hr >= 5 && hr < 12) ? 'Good morning' : (hr >= 12 && hr < 17) ? 'Good afternoon' : (hr >= 17 && hr < 23) ? 'Good evening' : 'Late night thoughts';
+  h1.textContent = `${prefix}, ${name} ♡`;
+}
+
 function renderHearts() {
+  renderHomeGreeting();
   renderStreak();
   renderVibes();
   renderStatusNotes();
@@ -1003,19 +1014,21 @@ function fillPromptHistoryDialog() {
     list.append(node('p', 'soft-loading', 'As we answer daily questions together, our past answers will collect here.'));
   } else {
     for (const item of history) {
+      const asnatAns = item.asnat || item.answers?.asnat || '';
+      const youssefAns = item.youssef || item.answers?.youssef || '';
       const card = node('div', 'prompt-history-item');
       const h = node('div', 'prompt-history-head');
-      h.append(node('span', '', dateText(item.day)), node('span', '', item.asnat && item.youssef ? 'Both answered ♡' : 'Saved'));
+      h.append(node('span', '', dateText(item.day)), node('span', '', asnatAns && youssefAns ? 'Both answered ♡' : 'Saved'));
       card.append(h, node('p', 'prompt-history-question', item.prompt));
       const answers = node('div', 'prompt-answers');
-      if (item.asnat) {
+      if (asnatAns) {
         const r = node('div', 'prompt-answer-row');
-        r.append(node('strong', '', 'Asnat'), node('p', '', item.asnat));
+        r.append(node('strong', '', 'Asnat'), node('p', '', asnatAns));
         answers.append(r);
       }
-      if (item.youssef) {
+      if (youssefAns) {
         const r = node('div', 'prompt-answer-row');
-        r.append(node('strong', '', 'Youssef'), node('p', '', item.youssef));
+        r.append(node('strong', '', 'Youssef'), node('p', '', youssefAns));
         answers.append(r);
       }
       card.append(answers);

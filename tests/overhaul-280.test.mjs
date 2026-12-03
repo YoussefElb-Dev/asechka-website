@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-import { HEART_VIBES, heartDay, addHearts, activeHeartVibes, heartSummary, pinnedNoteFrom, publicTogether } from '../server/heart-counts.js';
+import { HEART_VIBES, heartDay, addHearts, activeHeartVibes, activeStatusNotes, activeNudges, heartSummary, pinnedNoteFrom, publicTogether } from '../server/heart-counts.js';
 import { messageChange } from '../server/messages.js';
 import { DAILY_PROMPTS, promptForDay, checkedPromptChange, applyPromptAnswer, publicDailyPrompt } from '../server/daily-prompt.js';
 import { checkedTogetherChange, changeTogether, mergeHotState, GitHubTogetherStore } from '../server/together-store.js';
@@ -69,7 +69,7 @@ test('Love Jar notes persist full text on close and support pinning while secret
 test('Daily 1-tap question is deterministic per Eastern day and blurs partner answer until both reply', () => {
   assert(DAILY_PROMPTS.length >= 60);
   assert.equal(promptForDay('2026-11-26'), promptForDay('2026-11-26'));
-  const data = { bucketList: [], hearts: {}, heartDays: {} };
+  let data = { version: 1, bucketList: [], hearts: { me: null, asechka: null }, heartDays: {} };
   const now = new Date('2026-11-26T18:00:00Z');
   const today = heartDay(now);
   const a1 = checkedPromptChange({ action: 'answerPrompt', actor: 'asnat', text: 'Coffee walk', day: today, operationId: randomUUID() });
@@ -88,6 +88,26 @@ test('Daily 1-tap question is deterministic per Eastern day and blurs partner an
   assert.equal(afterReveal.answers.youssef.text, 'Late night drive');
   const pub = publicTogether(data, now, '', 'youssef');
   assert.equal(pub.dailyPrompt.revealed, true);
+
+  // Status note, Nudge, and 45-day Question Archive history
+  const statusChange = checkedTogetherChange({ action: 'setStatusNote', actor: 'asnat', text: 'In class til 4 📚', operationId: randomUUID() });
+  data = changeTogether(data, statusChange, now).data;
+  const notes = activeStatusNotes(data, now);
+  assert.equal(notes.asechka.text, 'In class til 4 📚');
+  assert.equal(typeof notes.asechka.sentAt, 'string');
+
+  const nudgeChange = checkedTogetherChange({ action: 'sendNudge', actor: 'youssef', text: 'Thinking of you right now 💫', operationId: randomUUID() });
+  data = changeTogether(data, nudgeChange, now).data;
+  const nudges = activeNudges(data, now);
+  assert.equal(nudges.me.to, 'asnat');
+  assert.equal(nudges.me.text, 'Thinking of you right now 💫');
+
+  const nextDayNow = new Date('2026-11-27T18:00:00Z');
+  const archiveView = publicDailyPrompt(data, nextDayNow, 'youssef');
+  assert.equal(archiveView.history.length, 1);
+  assert.equal(archiveView.history[0].asnat, 'Coffee walk');
+  assert.equal(archiveView.history[0].youssef, 'Late night drive');
+  assert.equal(archiveView.history[0].answers.asnat, 'Coffee walk');
 });
 
 test('Redis-first hot state merges cleanly on top of base GitHub snapshot without losing Bucket List', () => {

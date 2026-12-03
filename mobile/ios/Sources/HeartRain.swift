@@ -33,6 +33,14 @@ import UIKit
         surface.advance(display.targetTimestamp)
         if surface.particles.isEmpty{stop()}
     }
+    func burst(from point:CGPoint,count:Int=6) {
+        let total=max(1,count)
+        let anchor=CGRect(x:point.x-12,y:point.y-12,width:24,height:24)
+        for i in 0..<total {
+            let spread=CGFloat(i - total/2) * 14
+            emit(at:anchor.offsetBy(dx:spread,dy:CGFloat.random(in:-10...10)))
+        }
+    }
     func stop(){link?.invalidate();link=nil;overlayWindow?.isHidden=true;overlayWindow=nil;surface=nil}
 }
 private final class HeartWindow:UIWindow {

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import ImageIO
 
 struct FeedView:View {
@@ -49,7 +50,20 @@ struct FeedView:View {
                     if mode==1 && memoryTab==2 && !savedOnly {QuoteCarousel().padding(.horizontal,18)}
                     let backgrounds=quoteBackgrounds
                     ForEach(posts){post in PostCard(post:post,backgroundIndex:backgrounds[post.key] ?? 0,comments:{comments=PostSelection(post:post)},open:{viewer=PostSelection(post:post)},edit:{edit=ComposeRequest(photo:post.isPhoto,post:post,collection:post.photoCollection)},delete:{deletion=PostSelection(post:post)})}
-                    Text(posts.isEmpty ? "Our next favorite moment starts with you. ♡":"All caught up. More little moments soon. ♡").font(.footnote).foregroundColor(Palette.muted).padding(30)
+                    if posts.isEmpty && !searchQuery.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                        VStack(spacing:10){
+                            Text("No memories matched “\(searchQuery.trimmingCharacters(in:.whitespacesAndNewlines))”.")
+                                .font(.footnote).foregroundColor(Palette.muted)
+                            Button("Clear search"){Touch.tap();searchQuery=""}
+                                .font(.system(size:13,weight:.semibold))
+                                .foregroundColor(Palette.violet)
+                                .padding(.horizontal,16).padding(.vertical,8)
+                                .background(.white,in:Capsule())
+                                .overlay(Capsule().stroke(Palette.lavender,lineWidth:1))
+                        }.padding(30)
+                    } else {
+                        Text(posts.isEmpty ? "Our next favorite moment starts with you. ♡":"All caught up. More little moments soon. ♡").font(.footnote).foregroundColor(Palette.muted).padding(30)
+                    }
                 }
             }.padding(.bottom,112)}
             .scrollDismissesKeyboard(.interactively)
@@ -95,7 +109,10 @@ struct FeedView:View {
                         HStack(spacing:8){
                             Image(systemName:"magnifyingglass").foregroundColor(Palette.muted)
                             TextField("Search quotes, captions, dates…",text:$searchQuery).font(.subheadline)
-                            if !searchQuery.isEmpty {Button{searchQuery=""}label:{Image(systemName:"xmark.circle.fill").foregroundColor(Palette.muted)}}
+                            if !searchQuery.isEmpty {
+                                Text("\(posts.count)").font(.system(size:11,weight:.bold)).foregroundColor(Palette.violet).padding(.horizontal,7).padding(.vertical,2).background(Palette.lavender,in:Capsule())
+                                Button{Touch.tap();searchQuery=""}label:{Image(systemName:"xmark.circle.fill").foregroundColor(Palette.muted)}
+                            }
                         }.padding(.horizontal,12).padding(.vertical,10).background(.white,in:RoundedRectangle(cornerRadius:16)).overlay(RoundedRectangle(cornerRadius:16).stroke(Palette.lavender,lineWidth:1))
                     }
                 }
@@ -235,7 +252,22 @@ struct PostCard:View {
     var body:some View {
         VStack(alignment:.leading,spacing:0){
             HStack(spacing:11){Avatar(actor:post.author ?? "us");VStack(alignment:.leading,spacing:3){Text(post.name).font(.system(size:14,weight:.semibold));Text((post.isPhoto ? "A moment":"A thought")+(post.date.isEmpty ? "":" · "+post.date)+(post.pending==true ? " · saved offline":"")).font(.system(size:11)).foregroundColor(Palette.muted)};Spacer()
-                Menu{Button("Edit post",systemImage:"pencil",action:edit);Button(universe.bookmarks.contains(post.key) ? "Remove from saved":"Save post",systemImage:"bookmark"){universe.bookmark(post)};Button("Delete post",systemImage:"trash",role:.destructive,action:delete)}label:{Image(systemName:"ellipsis").frame(width:44,height:44)}.accessibilityLabel("Post options")
+                Menu{
+                    Button("Edit post",systemImage:"pencil",action:edit)
+                    if !post.content.isEmpty {
+                        Button(post.isPhoto ? "Copy caption" : "Copy quote",systemImage:"doc.on.doc"){
+                            UIPasteboard.general.string=post.content
+                            Touch.tap()
+                            universe.showToast(post.isPhoto ? "Caption copied ♡" : "Quote copied ♡")
+                        }
+                    }
+                    Button(universe.bookmarks.contains(post.key) ? "Remove from saved":"Save post",systemImage:"bookmark"){
+                        let willSave = !universe.bookmarks.contains(post.key)
+                        universe.bookmark(post)
+                        universe.showToast(willSave ? "Saved for later ♡" : "Removed from saved")
+                    }
+                    Button("Delete post",systemImage:"trash",role:.destructive,action:delete)
+                }label:{Image(systemName:"ellipsis").frame(width:44,height:44)}.accessibilityLabel("Post options")
             }.padding(.leading,14).padding(.trailing,6).padding(.vertical,8)
             ZStack{
                 if post.isPhoto {CachedPhoto(source:post.imageURL,fitContent:true)}
@@ -249,7 +281,7 @@ struct PostCard:View {
                 Button{Touch.tap();withAnimation(.spring(response:0.3,dampingFraction:0.5)){universe.like(post,!liked)}}label:{Image(systemName:liked ? "heart.fill":"heart").foregroundColor(liked ? Palette.purple:Palette.ink).scaleEffect(liked ? 1.08:1).frame(width:44,height:48)}.accessibilityLabel(liked ? "Unlike post":"Like post")
                 Button(action:comments){Image(systemName:"bubble.right").frame(width:44,height:48)}.accessibilityLabel("Comments")
                 ShareLink(item:post.content+"\n\nOur little universe ♡\n"+UniverseStore.site){Image(systemName:"paperplane").frame(width:44,height:48)}
-                Spacer();Button{Touch.tap();universe.bookmark(post)}label:{Image(systemName:universe.bookmarks.contains(post.key) ? "bookmark.fill":"bookmark").frame(width:44,height:48)}.accessibilityLabel("Save post")
+                Spacer();Button{Touch.tap();let willSave = !universe.bookmarks.contains(post.key);universe.bookmark(post);universe.showToast(willSave ? "Saved for later ♡" : "Removed from saved")}label:{Image(systemName:universe.bookmarks.contains(post.key) ? "bookmark.fill":"bookmark").foregroundColor(universe.bookmarks.contains(post.key) ? Palette.purple : Palette.ink).frame(width:44,height:48)}.accessibilityLabel("Save post")
             }.font(.system(size:22,weight:.light)).padding(.horizontal,10)
             HStack(spacing:6){
                 ForEach(emojis,id:\.self){emoji in
@@ -272,6 +304,7 @@ struct PostCard:View {
         }.background(.white,in:RoundedRectangle(cornerRadius:24))
             .clipShape(RoundedRectangle(cornerRadius:24))
             .overlay(RoundedRectangle(cornerRadius:24).stroke(LinearGradient(colors:[Palette.blue,Palette.lavender],startPoint:.topLeading,endPoint:.bottomTrailing),lineWidth:1))
+            .shadow(color:Palette.purple.opacity(0.055),radius:10,x:0,y:4)
             .padding(.horizontal,14)
     }
     private var likeText:String {
@@ -310,15 +343,65 @@ struct PhotoViewer:View {
     @State private var lastScale:CGFloat=1
     @State private var offset=CGSize.zero
     @State private var savedOffset=CGSize.zero
+    @State private var dismissDrag:CGFloat=0
     private var current:Post{universe.memories.posts.first{$0.key==(selected ?? post.key)} ?? post}
+    private var galleryPhotos:[Post]{universe.memories.photos.filter{collection==nil || $0.photoCollection==collection}}
+    private var counterLabel:String? {
+        guard current.isPhoto,let idx=galleryPhotos.firstIndex(where:{$0.id==current.id}),!galleryPhotos.isEmpty else { return nil }
+        return "\(idx + 1) / \(galleryPhotos.count)"
+    }
     var body:some View {
-        ZStack{Color.black.ignoresSafeArea()
-            if current.isPhoto {CachedPhoto(source:current.imageURL,living:false).scaledToFit().scaleEffect(scale).offset(offset).gesture(MagnificationGesture().onChanged{scale=min(5,max(1,lastScale*$0))}.onEnded{_ in lastScale=scale;if scale==1{offset = .zero;savedOffset = .zero}}).simultaneousGesture(DragGesture().onChanged{if scale>1{offset=CGSize(width:savedOffset.width+$0.translation.width,height:savedOffset.height+$0.translation.height)}}.onEnded{value in if scale==1 && abs(value.translation.width)>55{move(value.translation.width<0 ? 1:-1)}else{savedOffset=offset}}).onTapGesture(count:2){withAnimation{scale=scale>1 ? 1:2.5;lastScale=scale;offset = .zero;savedOffset = .zero}}}
-            else {ScrollView{Text(current.text ?? "").font(.custom("Manrope-Regular",size:26)).lineSpacing(10).padding(32).foregroundColor(.white)}}
-            VStack{HStack{Spacer();Button{dismiss()}label:{Image(systemName:"xmark").font(.title3).padding(15).background(.ultraThinMaterial,in:Circle())}.accessibilityLabel("Close photo").padding()};Spacer();Text(current.content).font(.caption).foregroundColor(.white).padding(20)
-                if current.isPhoto {HStack{Button{move(-1)}label:{Image(systemName:"chevron.left").frame(width:60,height:48)}.accessibilityLabel("Previous photo");Spacer();Button{move(1)}label:{Image(systemName:"chevron.right").frame(width:60,height:48)}.accessibilityLabel("Next photo")}.foregroundColor(.white).padding(.horizontal,20)}
+        let backdropAlpha = max(0.35, 1.0 - Double(abs(dismissDrag)) / 320.0)
+        return ZStack{Color.black.opacity(backdropAlpha).ignoresSafeArea()
+            if current.isPhoto {
+                CachedPhoto(source:current.imageURL,living:false)
+                    .scaledToFit()
+                    .scaleEffect(scale)
+                    .offset(x:offset.width,y:offset.height + dismissDrag)
+                    .gesture(MagnificationGesture().onChanged{scale=min(5,max(1,lastScale*$0))}.onEnded{_ in lastScale=scale;if scale==1{offset = .zero;savedOffset = .zero}})
+                    .simultaneousGesture(DragGesture().onChanged{value in
+                        if scale > 1 {
+                            offset = CGSize(width:savedOffset.width+value.translation.width,height:savedOffset.height+value.translation.height)
+                        } else if abs(value.translation.height) > abs(value.translation.width) && value.translation.height > 0 {
+                            dismissDrag = value.translation.height
+                        }
+                    }.onEnded{value in
+                        if scale == 1 && dismissDrag > 110 {
+                            dismiss()
+                        } else if scale == 1 && dismissDrag > 0 {
+                            withAnimation(.spring(response:0.28,dampingFraction:0.82)){ dismissDrag = 0 }
+                        } else if scale == 1 && abs(value.translation.width) > 55 {
+                            move(value.translation.width < 0 ? 1 : -1)
+                        } else {
+                            savedOffset = offset
+                        }
+                    })
+                    .onTapGesture(count:2){withAnimation{scale=scale>1 ? 1:2.5;lastScale=scale;offset = .zero;savedOffset = .zero;dismissDrag = 0}}
+            } else {
+                ScrollView{Text(current.text ?? "").font(.custom("Manrope-Regular",size:26)).lineSpacing(10).padding(32).foregroundColor(.white)}
+            }
+            VStack{
+                HStack(spacing:8){
+                    if let countText = counterLabel {
+                        Text(countText + (current.date.isEmpty ? "" : " · " + current.date))
+                            .font(.system(size:12,weight:.semibold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal,13).padding(.vertical,7)
+                            .background(.ultraThinMaterial,in:Capsule())
+                            .padding(.leading,16)
+                    }
+                    Spacer()
+                    Button{dismiss()}label:{Image(systemName:"xmark").font(.title3).foregroundColor(.white).padding(15).background(.ultraThinMaterial,in:Circle())}.accessibilityLabel("Close photo").padding()
+                }
+                Spacer()
+                if !current.content.isEmpty {
+                    Text(current.content).font(.subheadline).foregroundColor(.white).multilineTextAlignment(.center).padding(.horizontal,22).padding(.bottom,10)
+                }
+                if current.isPhoto && galleryPhotos.count > 1 {
+                    HStack{Button{move(-1)}label:{Image(systemName:"chevron.left").frame(width:60,height:48)}.accessibilityLabel("Previous photo");Spacer();Button{move(1)}label:{Image(systemName:"chevron.right").frame(width:60,height:48)}.accessibilityLabel("Next photo")}.foregroundColor(.white).padding(.horizontal,20)
+                }
             }
         }
     }
-    private func move(_ delta:Int){let photos=universe.memories.photos.filter{collection==nil || $0.photoCollection==collection};guard let index=photos.firstIndex(where:{$0.id==current.id}),!photos.isEmpty else{return};Touch.tap();scale=1;lastScale=1;offset = .zero;savedOffset = .zero;withAnimation(.easeInOut(duration:0.25)){selected=photos[(index+delta+photos.count)%photos.count].key}}
+    private func move(_ delta:Int){let photos=galleryPhotos;guard let index=photos.firstIndex(where:{$0.id==current.id}),!photos.isEmpty else{return};Touch.tap();scale=1;lastScale=1;offset = .zero;savedOffset = .zero;dismissDrag = 0;withAnimation(.easeInOut(duration:0.25)){selected=photos[(index+delta+photos.count)%photos.count].key}}
 }

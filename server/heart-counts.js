@@ -60,7 +60,8 @@ export function addHearts(data, change, now) {
   if (typeof change.statusNote === 'string') {
     data.statusNotes ||= {};
     const clean = change.statusNote.trim().slice(0, 80);
-    data.statusNotes[change.from] = clean ? { text: clean, updatedAt: now.toISOString(), id: change.operationId } : null;
+    const ts = now.toISOString();
+    data.statusNotes[change.from] = clean ? { text: clean, sentAt: ts, updatedAt: ts, id: change.operationId } : null;
   }
   return true;
 }
@@ -71,7 +72,8 @@ export function setStatusNote(data, change, now = new Date()) {
   const prev = data.statusNotes[change.from];
   if (prev?.id === change.operationId) return false;
   if (!clean && !prev) return false;
-  data.statusNotes[change.from] = clean ? { text: clean, updatedAt: now.toISOString(), id: change.operationId } : null;
+  const ts = now.toISOString();
+  data.statusNotes[change.from] = clean ? { text: clean, sentAt: ts, updatedAt: ts, id: change.operationId } : null;
   return true;
 }
 
@@ -80,7 +82,8 @@ export function recordNudge(data, change, now = new Date()) {
   const prev = data.nudges[change.from];
   if (prev?.id === change.operationId) return false;
   const clean = (change.text || '').trim().slice(0, 120) || 'Thinking of you right now 💫';
-  data.nudges[change.from] = { id: change.operationId, from: change.from, text: clean, sentAt: now.toISOString() };
+  const to = change.from === 'asechka' ? 'youssef' : 'asnat';
+  data.nudges[change.from] = { id: change.operationId, from: change.from, to, text: clean, sentAt: now.toISOString() };
   return true;
 }
 
@@ -90,9 +93,10 @@ export function activeStatusNotes(data, now = new Date()) {
   for (const who of ['me', 'asechka']) {
     const raw = data?.statusNotes?.[who];
     if (!raw || typeof raw.text !== 'string' || !raw.text.trim()) continue;
-    const ms = Date.parse(raw.updatedAt || '');
+    const ts = raw.sentAt || raw.updatedAt || '';
+    const ms = Date.parse(ts);
     if (Number.isFinite(ms) && ms < cutoff) continue;
-    out[who] = { text: raw.text.trim(), updatedAt: raw.updatedAt };
+    out[who] = { text: raw.text.trim(), sentAt: ts, updatedAt: raw.updatedAt || ts };
   }
   return out;
 }
@@ -105,7 +109,8 @@ export function activeNudges(data, now = new Date()) {
     if (!raw || typeof raw.sentAt !== 'string') continue;
     const ms = Date.parse(raw.sentAt || '');
     if (!Number.isFinite(ms) || ms < cutoff) continue;
-    out[who] = { id: raw.id, from: who, text: raw.text || 'Thinking of you right now 💫', sentAt: raw.sentAt };
+    const to = raw.to || (who === 'asechka' ? 'youssef' : 'asnat');
+    out[who] = { id: raw.id, from: who, to, text: raw.text || 'Thinking of you right now 💫', sentAt: raw.sentAt };
   }
   return out;
 }

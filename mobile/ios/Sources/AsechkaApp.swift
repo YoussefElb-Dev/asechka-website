@@ -42,7 +42,7 @@ struct NavTabButtonStyle:ButtonStyle {
     }
 }
 extension View {
-    func card()->some View {self.padding(20).frame(maxWidth:.infinity,alignment:.leading).background(.white,in:RoundedRectangle(cornerRadius:24)).overlay(RoundedRectangle(cornerRadius:24).stroke(Palette.lavender,lineWidth:1))}
+    func card()->some View {self.padding(20).frame(maxWidth:.infinity,alignment:.leading).background(.white,in:RoundedRectangle(cornerRadius:24)).overlay(RoundedRectangle(cornerRadius:24).stroke(Palette.lavender,lineWidth:1)).shadow(color:Palette.purple.opacity(0.05),radius:10,x:0,y:4)}
     func primary()->some View {self.font(.system(size:15,weight:.semibold)).padding(.horizontal,20).frame(minHeight:48).foregroundColor(.white).background(Palette.purple,in:RoundedRectangle(cornerRadius:16))}
 }
 struct Avatar:View {
@@ -366,7 +366,23 @@ struct RootView:View {
                 }
             }
             .ignoresSafeArea(.container,edges:.bottom)
+            if let toast=universe.toast {
+                VStack {
+                    Text(toast)
+                        .font(.system(size:13,weight:.semibold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal,16).padding(.vertical,10)
+                        .background(Palette.ink.opacity(0.92),in:Capsule())
+                        .shadow(color:Palette.purple.opacity(0.24),radius:12,x:0,y:4)
+                        .padding(.top,62)
+                    Spacer()
+                }
+                .transition(.move(edge:.top).combined(with:.opacity))
+                .allowsHitTesting(false)
+                .zIndex(50)
+            }
         }
+        .animation(reduced ? nil:.spring(response:0.32,dampingFraction:0.82),value:universe.toast)
     }
 }
 struct IdentityView:View {

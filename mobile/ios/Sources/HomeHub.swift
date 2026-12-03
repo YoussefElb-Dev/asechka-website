@@ -97,8 +97,26 @@ struct HomeHub:View {
         let label = next==365 ? "1 yr" : (next%365==0 ? "\(next/365)y" : "\(next)d")
         return (label,remaining,progress)
     }
+    private var greetingLine:String {
+        let hour=Calendar.current.component(.hour,from:Date())
+        let salute = hour < 5 ? "Late night thoughts," : hour < 12 ? "Good morning," : hour < 17 ? "Good afternoon," : hour < 22 ? "Good evening," : "Sweet night,"
+        return "\(salute) \(universe.name) ♡"
+    }
+    private var todayStamp:String {
+        let f=DateFormatter(); f.dateFormat="EEE, MMM d"; return f.string(from:Date())
+    }
     var body:some View {
         VStack(alignment:.leading,spacing:10){
+            HStack(alignment:.firstTextBaseline){
+                Text(greetingLine)
+                    .font(.system(size:13,weight:.semibold))
+                    .foregroundColor(Palette.ink.opacity(0.84))
+                Spacer()
+                Text(todayStamp)
+                    .font(.system(size:11,weight:.medium))
+                    .foregroundColor(Palette.muted)
+            }
+            .padding(.horizontal,4)
             heartCard
             vibeRow
             sinceCard
@@ -178,7 +196,7 @@ struct HomeHub:View {
                 let route=routes[index]
                 Button{Touch.tap();open(BookRoute(personal:route.3,chapter:route.4))}label:{Label(route.0,systemImage:route.2).font(.system(size:12,weight:.medium)).foregroundColor(Palette.purple).multilineTextAlignment(.center).frame(maxWidth:.infinity,minHeight:44).padding(.horizontal,5).background(.white,in:RoundedRectangle(cornerRadius:16,style:.continuous)).overlay(RoundedRectangle(cornerRadius:16,style:.continuous).stroke(Palette.purple.opacity(0.09),lineWidth:1))}.accessibilityLabel(route.0).accessibilityHint(route.1)
             }}
-            HomeLocationCard(model:universe.liveLocation,onNudge:{Touch.tap(true);HeartRain.shared.burst(from:CGPoint(x:UIScreen.main.bounds.midX,y:220));do{try universe.sendNudge()}catch{universe.error=error.localizedDescription}})
+            HomeLocationCard(model:universe.liveLocation,onNudge:{Touch.tap(true);HeartRain.shared.burst(from:CGPoint(x:UIScreen.main.bounds.midX,y:220));do{try universe.sendNudge();universe.showToast("Nudge sent to \(universe.partner) 💫")}catch{universe.error=error.localizedDescription}})
         }.padding(.horizontal,16).sheet(isPresented:$filmCamera){FilmView()}.sheet(isPresented:$timeVault){TimeVaultWebView()}.sheet(isPresented:$musicSearch){MusicSearchView(forMoment:true)}.sheet(isPresented:$statusNoteEditor){StatusNoteSheet(draft:$statusNoteDraft)}.sheet(isPresented:$promptHistorySheet){PromptHistorySheet()}.sheet(isPresented:$widgetGallerySheet){NavigationStack{WidgetGallery()}}
     }
     private var heartCard:some View {
@@ -249,33 +267,36 @@ struct HomeHub:View {
         var cal=Calendar(identifier:.gregorian);cal.timeZone=BookDates.eastern
         return cal.component(.hour,from:date)
     }
-    @ViewBuilder private var streakShieldBanner:some View {
+    private var streakShieldBanner:some View {
         TimelineView(.periodic(from:.now,by:60)) { context in
-            let today=universe.sharedHeartStreak(at:context.date).today
-            let myCount=universe.heartDays[today]?[from] ?? 0
-            let partnerCount=universe.heartDays[today]?[other] ?? 0
-            if easternHour(context.date) >= 20 && (myCount == 0 || partnerCount == 0) {
-                let streakDays=universe.sharedHeartStreak(at:context.date).days
-                HStack(spacing:8){
-                    Text(myCount == 0 && partnerCount == 0 ? "🛡️ Past 8 PM ET · Send 1 heart so our \(streakDays)-day streak stays glowing — or ping \(universe.partner)!" : myCount == 0 ? "🛡️ Send 1 heart so \(universe.partner) isn’t solo today (\(partnerCount) ♡ sent) ♡" : "🛡️ You sent \(myCount) ♡ today — tap to ping \(universe.partner) so you aren’t solo tonight!")
-                        .font(.system(size:11,weight:.semibold))
-                        .foregroundColor(Color(red:92/255,green:67/255,blue:40/255))
-                        .lineLimit(2)
-                    Spacer(minLength:4)
-                    if myCount == 0 {
-                        Button{Touch.tap(true);do{try universe.sendHeart()}catch{universe.error=error.localizedDescription}}label:{
-                            Text("Send ♡").font(.system(size:11,weight:.bold)).padding(.horizontal,10).padding(.vertical,5).background(Palette.purple,in:Capsule()).foregroundColor(.white)
-                        }
-                    } else {
-                        Button{Touch.tap(true);HeartRain.shared.burst(from:CGPoint(x:UIScreen.main.bounds.midX,y:220));do{try universe.sendNudge("Don’t forget your daily heart for our \(streakDays)-day streak! 🛡️♡")}catch{universe.error=error.localizedDescription}}label:{
-                            Text("💫 Nudge").font(.system(size:11,weight:.bold)).padding(.horizontal,10).padding(.vertical,5).background(Color.white,in:Capsule()).foregroundColor(Palette.purple)
-                        }
+            streakShieldContent(at:context.date)
+        }
+    }
+    @ViewBuilder private func streakShieldContent(at date:Date)->some View {
+        let today=universe.sharedHeartStreak(at:date).today
+        let myCount=universe.heartDays[today]?[from] ?? 0
+        let partnerCount=universe.heartDays[today]?[other] ?? 0
+        if easternHour(date) >= 20 && (myCount == 0 || partnerCount == 0) {
+            let streakDays=universe.sharedHeartStreak(at:date).days
+            HStack(spacing:8){
+                Text(myCount == 0 && partnerCount == 0 ? "🛡️ Past 8 PM ET · Send 1 heart so our \(streakDays)-day streak stays glowing — or ping \(universe.partner)!" : myCount == 0 ? "🛡️ Send 1 heart so \(universe.partner) isn’t solo today (\(partnerCount) ♡ sent) ♡" : "🛡️ You sent \(myCount) ♡ today — tap to ping \(universe.partner) so you aren’t solo tonight!")
+                    .font(.system(size:11,weight:.semibold))
+                    .foregroundColor(Color(red:92/255,green:67/255,blue:40/255))
+                    .lineLimit(2)
+                Spacer(minLength:4)
+                if myCount == 0 {
+                    Button{Touch.tap(true);do{try universe.sendHeart()}catch{universe.error=error.localizedDescription}}label:{
+                        Text("Send ♡").font(.system(size:11,weight:.bold)).padding(.horizontal,10).padding(.vertical,5).background(Palette.purple,in:Capsule()).foregroundColor(.white)
+                    }
+                } else {
+                    Button{Touch.tap(true);HeartRain.shared.burst(from:CGPoint(x:UIScreen.main.bounds.midX,y:220));do{try universe.sendNudge("Don’t forget your daily heart for our \(streakDays)-day streak! 🛡️♡")}catch{universe.error=error.localizedDescription}}label:{
+                        Text("💫 Nudge").font(.system(size:11,weight:.bold)).padding(.horizontal,10).padding(.vertical,5).background(Color.white,in:Capsule()).foregroundColor(Palette.purple)
                     }
                 }
-                .padding(.horizontal,10).padding(.vertical,7)
-                .background(Color(red:1,green:248/255,blue:237/255),in:RoundedRectangle(cornerRadius:14,style:.continuous))
-                .overlay(RoundedRectangle(cornerRadius:14,style:.continuous).stroke(Color(red:237/255,green:217/255,blue:192/255),lineWidth:1))
             }
+            .padding(.horizontal,10).padding(.vertical,7)
+            .background(Color(red:1,green:248/255,blue:237/255),in:RoundedRectangle(cornerRadius:14,style:.continuous))
+            .overlay(RoundedRectangle(cornerRadius:14,style:.continuous).stroke(Color(red:237/255,green:217/255,blue:192/255),lineWidth:1))
         }
     }
     private var vibeRow:some View {
@@ -305,7 +326,7 @@ struct HomeHub:View {
                         .foregroundColor(Palette.purple)
                 }
                 .accessibilityLabel("Send a burst of 10 hearts")
-                Button{Touch.tap(true);HeartRain.shared.burst(from:CGPoint(x:UIScreen.main.bounds.midX,y:220));do{try universe.sendNudge()}catch{universe.error=error.localizedDescription}}label:{
+                Button{Touch.tap(true);HeartRain.shared.burst(from:CGPoint(x:UIScreen.main.bounds.midX,y:220));do{try universe.sendNudge();universe.showToast("Nudge sent to \(universe.partner) 💫")}catch{universe.error=error.localizedDescription}}label:{
                     Text("💫 Nudge")
                         .font(.system(size:11,weight:.semibold))
                         .padding(.horizontal,10).padding(.vertical,6)
@@ -365,7 +386,7 @@ struct HomeHub:View {
                     guard let p=prompt,promptSavedNote.isEmpty else{return}
                     let txt="Q: \(p.prompt)\nAsnat: \(p.answers["asnat"]?.text ?? "")\nYoussef: \(p.answers["youssef"]?.text ?? "")"
                     do{try universe.enqueue("/api/memories",["action":"addQuote","date":HeartLedger.day(),"author":universe.actor,"text":txt,"note":"Today’s Question"])
-                        promptSavedNote="Saved to Quotes ♡";Touch.tap(true)
+                        promptSavedNote="Saved to Quotes ♡";Touch.tap(true);universe.showToast("Saved to Quotes ♡")
                     }catch{universe.error=error.localizedDescription}
                 }.font(.system(size:12,weight:.semibold)).foregroundColor(Palette.purple)
             } else if myAns?.answered == true {

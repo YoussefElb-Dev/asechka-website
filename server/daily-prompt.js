@@ -148,6 +148,8 @@ export function publicDailyPrompt(data, now = new Date(), viewer = '') {
     .map(([day, item]) => ({
       day,
       prompt: item.prompt || promptForDay(day),
+      asnat: item.answers?.asnat?.text || null,
+      youssef: item.answers?.youssef?.text || null,
       answers: {
         asnat: item.answers?.asnat?.text || null,
         youssef: item.answers?.youssef?.text || null,
