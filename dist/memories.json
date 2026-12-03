@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-02T05:03:16.660Z",
+  "updatedAt": "2026-12-03T23:05:28.675Z",
   "quotes": [
     {
       "id": "3745774f-430b-4e5b-aaf5-6c51d122c325",
@@ -1173,7 +1173,20 @@
       "date": "2026-11-30",
       "createdAt": "2026-12-02T04:01:56.913Z",
       "author": "youssef",
-      "text": "Sometimes I think about how crazy it is that out of all the people, places, and moments in this world, I somehow ended up finding you. I wish I could show you what you look like through my eyes, just for a second, so you'd understand why I never get tired of looking at you. You're not just someone I love; you're my favorite part of being alive, and I wouldn't trade a single moment with you for anything in this world."
+      "text": "Sometimes I think about how crazy it is that out of all the people, places, and moments in this world, I somehow ended up finding you. I wish I could show you what you look like through my eyes, just for a second, so you'd understand why I never get tired of looking at you. You're not just someone I love; you're my favorite part of being alive, and I wouldn't trade a single moment with you for anything in this world.",
+      "social": {
+        "likes": {
+          "youssef": true
+        },
+        "reactions": {},
+        "comments": [],
+        "receipts": [
+          {
+            "id": "652f82f1-3261-4272-b71b-9791a583fc57",
+            "hash": "4f8762f54e2c61bba257ca79122855f6cbf9ac224d1a727869730937aa83654d"
+          }
+        ]
+      }
     },
     {
       "id": "5857d4d3-c1fb-4539-9b58-84ffad612852",
