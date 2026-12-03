@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import UserNotifications
+import WidgetKit
 
 enum Palette {
     static let ink=Color(red:38/255,green:52/255,blue:81/255)
@@ -137,6 +138,7 @@ struct RootView:View {
         }
         .task(id:phase){
             guard phase == .active else{await universe.finishHeartSaves();HeartRain.shared.stop();return}
+            WidgetCenter.shared.reloadAllTimelines()
             if universe.unlocked && !universe.requiresCode {await universe.refresh()}
             while !Task.isCancelled {
                 do{try await Task.sleep(nanoseconds:180_000_000_000)}catch{return}

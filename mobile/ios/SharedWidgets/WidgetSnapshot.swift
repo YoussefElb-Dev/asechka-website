@@ -11,6 +11,31 @@ struct WidgetSnapshot:Codable {
     var ledger:[String:[String:Int]]=[:]
     var policyStarted="2026-10-12";var policySeed="2026-10-25";var seedDays=13
     var since:Double=0;var saved:Double=0;var day=""
+    var partnerVibe="";var partnerStatus=""
+    init() {}
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        actor = try c.decodeIfPresent(String.self, forKey: .actor) ?? "asnat"
+        quotes = try c.decodeIfPresent([String].self, forKey: .quotes) ?? []
+        asnat = try c.decodeIfPresent(Int.self, forKey: .asnat) ?? 0
+        youssef = try c.decodeIfPresent(Int.self, forKey: .youssef) ?? 0
+        todayAsnat = try c.decodeIfPresent(Int.self, forKey: .todayAsnat) ?? 0
+        todayYoussef = try c.decodeIfPresent(Int.self, forKey: .todayYoussef) ?? 0
+        lastAsnat = try c.decodeIfPresent(String.self, forKey: .lastAsnat) ?? ""
+        lastYoussef = try c.decodeIfPresent(String.self, forKey: .lastYoussef) ?? ""
+        days = try c.decodeIfPresent(Int.self, forKey: .days) ?? 0
+        lives = try c.decodeIfPresent(Int.self, forKey: .lives) ?? 0
+        todayComplete = try c.decodeIfPresent(Bool.self, forKey: .todayComplete) ?? false
+        ledger = try c.decodeIfPresent([String:[String:Int]].self, forKey: .ledger) ?? [:]
+        policyStarted = try c.decodeIfPresent(String.self, forKey: .policyStarted) ?? "2026-10-12"
+        policySeed = try c.decodeIfPresent(String.self, forKey: .policySeed) ?? "2026-10-25"
+        seedDays = try c.decodeIfPresent(Int.self, forKey: .seedDays) ?? 13
+        since = try c.decodeIfPresent(Double.self, forKey: .since) ?? 0
+        saved = try c.decodeIfPresent(Double.self, forKey: .saved) ?? 0
+        day = try c.decodeIfPresent(String.self, forKey: .day) ?? ""
+        partnerVibe = try c.decodeIfPresent(String.self, forKey: .partnerVibe) ?? ""
+        partnerStatus = try c.decodeIfPresent(String.self, forKey: .partnerStatus) ?? ""
+    }
     private static let sharedContainer:URL? = {
         var groups=[group]
         // Sideload signers may rename the requested group. Read only this bundle's profile;

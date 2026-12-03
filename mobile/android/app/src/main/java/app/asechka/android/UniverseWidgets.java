@@ -151,6 +151,33 @@ public class UniverseWidgets extends AppWidgetProvider {
             : keepsakes.optJSONObject("since").optString("startedAt");
     long start = since.isEmpty() ? 0 : Dates.instant(since);
     long saved = data == null ? 0 : data.optLong("_savedAt");
+    String partnerKey = actor.equals("asnat") ? "me" : "asechka";
+    String partnerName = actor.equals("asnat") ? "Youssef" : "Asnat";
+    String statusLine = "";
+    if (data != null) {
+      JSONObject notes = data.optJSONObject("statusNotes");
+      JSONObject pNote = notes == null ? null : notes.optJSONObject(partnerKey);
+      if (pNote != null) {
+        String txt = pNote.optString("text", "").trim();
+        long ms = Dates.instant(pNote.optString("sentAt"));
+        if (!txt.isEmpty() && (ms <= 0 || System.currentTimeMillis() - ms <= 24L * 3600L * 1000L)) {
+          statusLine = "💬 " + partnerName + ": “" + txt + "”";
+        }
+      }
+      if (statusLine.isEmpty()) {
+        JSONObject vibes = data.optJSONObject("heartVibes");
+        JSONObject pVibe = vibes == null ? null : vibes.optJSONObject(partnerKey);
+        if (pVibe != null && !pVibe.optString("vibe").isEmpty()) {
+          long ms = Dates.instant(pVibe.optString("sentAt"));
+          if (ms <= 0 || System.currentTimeMillis() - ms <= 24L * 3600L * 1000L) {
+            String[] meta = HomeExtras.vibeMeta(pVibe.optString("vibe"));
+            String sym = pVibe.optString("symbol", meta[0]);
+            String lbl = pVibe.optString("label", meta[1]);
+            statusLine = sym + " " + partnerName + ": " + lbl;
+          }
+        }
+      }
+    }
     StringBuilder identity = new StringBuilder();
     for (Class<?> type : TYPES)
       identity.append(
@@ -161,6 +188,7 @@ public class UniverseWidgets extends AppWidgetProvider {
             + days
             + hearts
             + since
+            + statusLine
             + (memories == null ? "" : memories.optJSONArray("quotes"))
             + System.currentTimeMillis() / 21600000L
             + identity.toString();
@@ -287,6 +315,8 @@ public class UniverseWidgets extends AppWidgetProvider {
         v.setViewVisibility(R.id.widget_detail, detail.isEmpty() ? View.GONE : View.VISIBLE);
         v.setTextViewText(R.id.widget_detail, detail);
         v.setTextViewText(R.id.widget_extra, extra);
+        v.setViewVisibility(R.id.widget_status, statusLine.isEmpty() ? View.GONE : View.VISIBLE);
+        v.setTextViewText(R.id.widget_status, statusLine);
         v.setTextViewText(
             R.id.widget_updated,
             saved > 0 ? "Saved · " + time(Dates.timestamp(saved)) : "asechka. · tap to open");

@@ -69,6 +69,7 @@ struct ComposerView:View {
         }
         .padding(4)
         .background(Palette.lavender,in:Capsule())
+        .zIndex(2)
     }
     private var collectionSwitcher:some View {
         HStack(spacing:4){
@@ -94,6 +95,14 @@ struct ComposerView:View {
         .padding(4)
         .background(Palette.lavender,in:Capsule())
         .accessibilityIdentifier("composer.photo.collection")
+        .zIndex(1)
+    }
+    private func clearSelectedPhoto() {
+        Touch.tap()
+        draft.photo = nil
+        selection = nil
+        failure = nil
+        persist()
     }
     private var mediaCard:some View {
         VStack(spacing:12){
@@ -101,27 +110,29 @@ struct ComposerView:View {
                 collectionSwitcher
                 PhotosPicker(selection:$selection,matching:.images,photoLibrary:.shared()){
                     ZStack(alignment:.bottom){
-                        Group{
-                            if let bytes=draft.photo,let image=UIImage(data:bytes){Image(uiImage:image).resizable().scaledToFill()}
-                            else if let post=request.post {CachedPhoto(source:post.imageURL,living:false)}
-                            else {
-                                VStack(spacing:12){
-                                    Image(systemName:"photo.badge.plus")
-                                        .font(.system(size:26,weight:.semibold))
-                                        .foregroundColor(Palette.violet)
-                                        .frame(width:58,height:58)
-                                        .background(.white,in:Circle())
-                                        .shadow(color:Palette.purple.opacity(0.14),radius:8,y:3)
-                                    Text("Tap to choose a photo").font(.system(size:15,weight:.semibold)).foregroundColor(Palette.ink)
-                                    Text("A moment worth keeping close").font(.system(size:12)).foregroundColor(Palette.muted)
+                        Color.clear
+                            .frame(maxWidth:.infinity,minHeight:220,maxHeight:260)
+                            .overlay {
+                                if let bytes=draft.photo,let image=UIImage(data:bytes){
+                                    Image(uiImage:image).resizable().scaledToFill()
+                                } else if let post=request.post {
+                                    CachedPhoto(source:post.imageURL,living:false)
+                                } else {
+                                    VStack(spacing:12){
+                                        Image(systemName:"photo.badge.plus")
+                                            .font(.system(size:26,weight:.semibold))
+                                            .foregroundColor(Palette.violet)
+                                            .frame(width:58,height:58)
+                                            .background(.white,in:Circle())
+                                            .shadow(color:Palette.purple.opacity(0.14),radius:8,y:3)
+                                        Text("Tap to choose a photo").font(.system(size:15,weight:.semibold)).foregroundColor(Palette.ink)
+                                        Text("A moment worth keeping close").font(.system(size:12)).foregroundColor(Palette.muted)
+                                    }
+                                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+                                    .background(Palette.gradient)
                                 }
-                                .frame(maxWidth:.infinity,minHeight:220)
-                                .background(Palette.gradient)
                             }
-                        }
-                        .frame(maxWidth:.infinity,minHeight:220,maxHeight:300)
-                        .clipShape(RoundedRectangle(cornerRadius:24,style:.continuous))
-                        .overlay(RoundedRectangle(cornerRadius:24,style:.continuous).stroke(Palette.purple.opacity(0.14),lineWidth:1))
+                            .clipped()
                         if draft.photo != nil || request.post != nil {
                             Label(preparing ? "Preparing…" : "Change photo",systemImage:"photo.on.rectangle")
                                 .font(.system(size:12,weight:.semibold))
@@ -131,15 +142,34 @@ struct ComposerView:View {
                                 .padding(.bottom,12)
                         }
                     }
+                    .frame(maxWidth:.infinity,minHeight:220,maxHeight:260)
+                    .clipped()
+                    .clipShape(RoundedRectangle(cornerRadius:24,style:.continuous))
+                    .overlay(RoundedRectangle(cornerRadius:24,style:.continuous).stroke(Palette.purple.opacity(0.14),lineWidth:1))
+                    .contentShape(RoundedRectangle(cornerRadius:24,style:.continuous))
                 }.buttonStyle(.plain).disabled(preparing)
-                PhotosPicker(selection:$selection,matching:.images,photoLibrary:.shared()){
-                    Label(preparing ? "Preparing your picture…":draft.photo==nil ? "Choose a photo":"Choose a different photo",systemImage:"photo.on.rectangle")
-                        .font(.system(size:14,weight:.semibold))
-                        .foregroundColor(Palette.violet)
-                        .frame(maxWidth:.infinity).frame(height:44)
-                        .background(.white,in:Capsule())
-                        .overlay(Capsule().stroke(Palette.lavender,lineWidth:1.2))
-                }.disabled(preparing)
+                HStack(spacing:10){
+                    PhotosPicker(selection:$selection,matching:.images,photoLibrary:.shared()){
+                        Label(preparing ? "Preparing…":draft.photo==nil ? "Choose a photo":"Change photo",systemImage:"photo.on.rectangle")
+                            .font(.system(size:14,weight:.semibold))
+                            .foregroundColor(Palette.violet)
+                            .frame(maxWidth:.infinity).frame(height:44)
+                            .background(.white,in:Capsule())
+                            .overlay(Capsule().stroke(Palette.lavender,lineWidth:1.2))
+                    }.disabled(preparing)
+                    if draft.photo != nil {
+                        Button(role:.destructive,action:clearSelectedPhoto){
+                            Label("Remove",systemImage:"trash")
+                                .font(.system(size:13,weight:.semibold))
+                                .foregroundColor(Color(red:165/255,green:52/255,blue:82/255))
+                                .padding(.horizontal,16).frame(height:44)
+                                .background(Color(red:1,green:244/255,blue:248/255),in:Capsule())
+                                .overlay(Capsule().stroke(Color(red:232/255,green:196/255,blue:208/255),lineWidth:1.2))
+                        }
+                        .disabled(preparing)
+                        .accessibilityIdentifier("composer.photo.remove")
+                    }
+                }
             } else {
                 Text(draft.text.isEmpty ? "Your words, kept close. ♡":"“\(draft.text)”")
                     .font(.custom("Manrope-Regular",size:23)).lineSpacing(7).lineLimit(8)

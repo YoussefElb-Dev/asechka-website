@@ -174,6 +174,8 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         let path=actor.isEmpty ? "/api/together":"/api/together?actor="+actor
         do {
             let data=try await request(path);guard !locked else{return}
+            let now=Date(); lastSyncedAt=now
+            UserDefaults.standard.set(now.timeIntervalSince1970,forKey:"last-synced-at")
             let changed=try saveTogether(data)
             if changed || pending.count != pendingBefore {
                 restore();checkForPartnerNotifications();status()

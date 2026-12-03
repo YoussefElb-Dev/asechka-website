@@ -178,7 +178,7 @@ struct HomeHub:View {
                 let route=routes[index]
                 Button{Touch.tap();open(BookRoute(personal:route.3,chapter:route.4))}label:{Label(route.0,systemImage:route.2).font(.system(size:12,weight:.medium)).foregroundColor(Palette.purple).multilineTextAlignment(.center).frame(maxWidth:.infinity,minHeight:44).padding(.horizontal,5).background(.white,in:RoundedRectangle(cornerRadius:16,style:.continuous)).overlay(RoundedRectangle(cornerRadius:16,style:.continuous).stroke(Palette.purple.opacity(0.09),lineWidth:1))}.accessibilityLabel(route.0).accessibilityHint(route.1)
             }}
-            HomeLocationCard(model:universe.liveLocation)
+            HomeLocationCard(model:universe.liveLocation,onNudge:{Touch.tap(true);HeartRain.shared.burst(from:CGPoint(x:UIScreen.main.bounds.midX,y:220));do{try universe.sendNudge()}catch{universe.error=error.localizedDescription}})
         }.padding(.horizontal,16).sheet(isPresented:$filmCamera){FilmView()}.sheet(isPresented:$timeVault){TimeVaultWebView()}.sheet(isPresented:$musicSearch){MusicSearchView(forMoment:true)}.sheet(isPresented:$statusNoteEditor){StatusNoteSheet(draft:$statusNoteDraft)}.sheet(isPresented:$promptHistorySheet){PromptHistorySheet()}.sheet(isPresented:$widgetGallerySheet){NavigationStack{WidgetGallery()}}
     }
     private var heartCard:some View {
@@ -245,31 +245,37 @@ struct HomeHub:View {
         .background(Palette.lavender,in:RoundedRectangle(cornerRadius:22,style:.continuous))
         .overlay(RoundedRectangle(cornerRadius:22,style:.continuous).stroke(Palette.purple.opacity(0.10),lineWidth:1))
     }
+    private func easternHour(_ date:Date)->Int {
+        var cal=Calendar(identifier:.gregorian);cal.timeZone=BookDates.eastern
+        return cal.component(.hour,from:date)
+    }
     @ViewBuilder private var streakShieldBanner:some View {
-        let today=universe.sharedHeartStreak().today
-        let myCount=universe.heartDays[today]?[from] ?? 0
-        let partnerCount=universe.heartDays[today]?[other] ?? 0
-        if myCount == 0 || partnerCount == 0 {
-            let streakDays=universe.sharedHeartStreak().days
-            HStack(spacing:8){
-                Text(myCount == 0 && partnerCount == 0 ? "🛡️ Streak Shield · Send our first heart for day \(streakDays+1)!" : myCount == 0 ? "🛡️ \(universe.partner) sent \(partnerCount) ♡ today · send one back!" : "🛡️ You sent \(myCount) ♡ today · nudge \(universe.partner)!")
-                    .font(.system(size:11,weight:.semibold))
-                    .foregroundColor(Color(red:92/255,green:67/255,blue:40/255))
-                    .lineLimit(2)
-                Spacer(minLength:4)
-                if myCount == 0 {
-                    Button{Touch.tap(true);do{try universe.sendHeart()}catch{universe.error=error.localizedDescription}}label:{
-                        Text("Send ♡").font(.system(size:11,weight:.bold)).padding(.horizontal,10).padding(.vertical,5).background(Palette.purple,in:Capsule()).foregroundColor(.white)
-                    }
-                } else {
-                    Button{Touch.tap(true);HeartRain.shared.burst(from:CGPoint(x:UIScreen.main.bounds.midX,y:220));do{try universe.sendNudge("Don’t forget your daily heart for our \(streakDays)-day streak! 🛡️♡")}catch{universe.error=error.localizedDescription}}label:{
-                        Text("💫 Nudge").font(.system(size:11,weight:.bold)).padding(.horizontal,10).padding(.vertical,5).background(Color.white,in:Capsule()).foregroundColor(Palette.purple)
+        TimelineView(.periodic(from:.now,by:60)) { context in
+            let today=universe.sharedHeartStreak(at:context.date).today
+            let myCount=universe.heartDays[today]?[from] ?? 0
+            let partnerCount=universe.heartDays[today]?[other] ?? 0
+            if easternHour(context.date) >= 20 && (myCount == 0 || partnerCount == 0) {
+                let streakDays=universe.sharedHeartStreak(at:context.date).days
+                HStack(spacing:8){
+                    Text(myCount == 0 && partnerCount == 0 ? "🛡️ Past 8 PM ET · Send 1 heart so our \(streakDays)-day streak stays glowing — or ping \(universe.partner)!" : myCount == 0 ? "🛡️ Send 1 heart so \(universe.partner) isn’t solo today (\(partnerCount) ♡ sent) ♡" : "🛡️ You sent \(myCount) ♡ today — tap to ping \(universe.partner) so you aren’t solo tonight!")
+                        .font(.system(size:11,weight:.semibold))
+                        .foregroundColor(Color(red:92/255,green:67/255,blue:40/255))
+                        .lineLimit(2)
+                    Spacer(minLength:4)
+                    if myCount == 0 {
+                        Button{Touch.tap(true);do{try universe.sendHeart()}catch{universe.error=error.localizedDescription}}label:{
+                            Text("Send ♡").font(.system(size:11,weight:.bold)).padding(.horizontal,10).padding(.vertical,5).background(Palette.purple,in:Capsule()).foregroundColor(.white)
+                        }
+                    } else {
+                        Button{Touch.tap(true);HeartRain.shared.burst(from:CGPoint(x:UIScreen.main.bounds.midX,y:220));do{try universe.sendNudge("Don’t forget your daily heart for our \(streakDays)-day streak! 🛡️♡")}catch{universe.error=error.localizedDescription}}label:{
+                            Text("💫 Nudge").font(.system(size:11,weight:.bold)).padding(.horizontal,10).padding(.vertical,5).background(Color.white,in:Capsule()).foregroundColor(Palette.purple)
+                        }
                     }
                 }
+                .padding(.horizontal,10).padding(.vertical,7)
+                .background(Color(red:1,green:248/255,blue:237/255),in:RoundedRectangle(cornerRadius:14,style:.continuous))
+                .overlay(RoundedRectangle(cornerRadius:14,style:.continuous).stroke(Color(red:237/255,green:217/255,blue:192/255),lineWidth:1))
             }
-            .padding(.horizontal,10).padding(.vertical,7)
-            .background(Color(red:1,green:248/255,blue:237/255),in:RoundedRectangle(cornerRadius:14,style:.continuous))
-            .overlay(RoundedRectangle(cornerRadius:14,style:.continuous).stroke(Color(red:237/255,green:217/255,blue:192/255),lineWidth:1))
         }
     }
     private var vibeRow:some View {
@@ -417,6 +423,8 @@ struct HomeHub:View {
         v.lastAsnat=universe.hearts["asechka"] ?? ""
         v.lastYoussef=universe.hearts["me"] ?? ""
         v.since=BookDates.instant((universe.keepsakes["since"] as? [String:Any])?["startedAt"] as? String ?? "")?.timeIntervalSince1970 ?? 1792184460
+        if let pv=activeVibe(for:other) { v.partnerVibe="\(pv.symbol) \(universe.partner): \(pv.label)" }
+        if let ps=activeStatusNote(for:other) { v.partnerStatus="💬 \(universe.partner): “\(ps.text)”" }
         v.saved=Date().timeIntervalSince1970
         return v
     }

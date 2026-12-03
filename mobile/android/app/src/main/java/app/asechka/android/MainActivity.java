@@ -142,44 +142,74 @@ public class MainActivity extends Activity implements SocialFeed.Host {
         }
       };
   private Messages messages;
+  private TogetherSocket togetherSocket;
+  private volatile boolean liveConnected;
   private boolean heartRefreshing;
   private String lastTogetherSig = "";
+  private void pullTogetherNow() {
+    if (!started || !appUnlocked || api == null || !api.canOpen() || !api.connected() || heartRefreshing) return;
+    heartRefreshing = true;
+    work.execute(
+        () -> {
+          boolean changed = false;
+          boolean fetched = false;
+          try {
+            api.syncPending();
+            JSONObject latestTogether = api.get("/api/together");
+            if (latestTogether != null) {
+              fetched = true;
+              String sig = latestTogether.toString();
+              if (!sig.equals(lastTogetherSig)) {
+                lastTogetherSig = sig;
+                changed = true;
+              }
+              together = latestTogether;
+              SyncJob.notifyPartnerUpdates(MainActivity.this, latestTogether);
+            }
+          } catch (Exception ignored) {
+          }
+          final boolean didChange = changed;
+          final boolean didFetch = fetched;
+          main.post(
+              () -> {
+                heartRefreshing = false;
+                if (didFetch) {
+                  lastSyncedAt = System.currentTimeMillis();
+                  prefs().edit().putLong("last-synced-at", lastSyncedAt).apply();
+                }
+                if (didChange) {
+                  if (homeExtras != null) homeExtras.update();
+                  if (messages != null) messages.check();
+                  if (appUnlocked) updateConnection("");
+                  UniverseWidgets.updateAll(MainActivity.this);
+                }
+              });
+        });
+  }
+  private void updateLiveSocket() {
+    if (api == null) return;
+    if (togetherSocket == null) {
+      togetherSocket = new TogetherSocket(api, new TogetherSocket.Listener() {
+        public void onConnected(boolean live) {
+          liveConnected = live;
+          main.post(() -> { if (appUnlocked) updateConnection(""); });
+        }
+        public void onSync() {
+          main.post(() -> pullTogetherNow());
+        }
+      });
+    }
+    boolean shouldRun = started && appUnlocked && api.canOpen() && api.signedIn() && api.connected();
+    togetherSocket.setActive(shouldRun);
+  }
+  void sendQuickNudge(View anchor) {
+    if (homeExtras != null) homeExtras.sendNudge(anchor, "");
+  }
   private final Runnable heartPoll =
       new Runnable() {
         public void run() {
-          if (started && appUnlocked && api.canOpen() && api.connected() && !heartRefreshing) {
-            heartRefreshing = true;
-            work.execute(
-                () -> {
-                  boolean changed = false;
-                  try {
-                    api.syncPending();
-                    JSONObject latestTogether = api.get("/api/together");
-                    if (latestTogether != null) {
-                      String sig = latestTogether.toString();
-                      if (!sig.equals(lastTogetherSig)) {
-                        lastTogetherSig = sig;
-                        changed = true;
-                      }
-                      together = latestTogether;
-                      SyncJob.notifyPartnerUpdates(MainActivity.this, latestTogether);
-                    }
-                  } catch (Exception ignored) {
-                  }
-                  final boolean didChange = changed;
-                  main.post(
-                      () -> {
-                        heartRefreshing = false;
-                        if (didChange) {
-                          if (homeExtras != null) homeExtras.update();
-                          if (messages != null) messages.check();
-                          if (appUnlocked) updateConnection("");
-                          UniverseWidgets.updateAll(MainActivity.this);
-                        }
-                      });
-                });
-          }
-          main.postDelayed(this, 2500);
+          pullTogetherNow();
+          main.postDelayed(this, liveConnected ? 10000 : 2500);
         }
       };
   private final Runnable clock =
@@ -276,6 +306,7 @@ public class MainActivity extends Activity implements SocialFeed.Host {
     quoteDue = android.os.SystemClock.uptimeMillis() + 8000;
     if (root != null) root.invalidate();
     if (appUnlocked && api != null && api.canOpen() && root != null) refresh(false);
+    updateLiveSocket();
     if (appUnlocked && screen == 6 && games != null) games.activate();
   }
 
@@ -284,6 +315,7 @@ public class MainActivity extends Activity implements SocialFeed.Host {
     main.removeCallbacks(updateCheck);
     if (updater != null) updater.pause();
     started = false;
+    if (togetherSocket != null) togetherSocket.setActive(false);
     if (games != null) games.suspend();
     if (messages != null) messages.suspend();
     accessEpoch++;
@@ -301,6 +333,7 @@ public class MainActivity extends Activity implements SocialFeed.Host {
 
   @Override
   protected void onDestroy() {
+    if (togetherSocket != null) togetherSocket.close();
     if (updater != null) updater.close();
     if (games != null) games.close();
     if (messages != null) messages.close();
@@ -2359,13 +2392,14 @@ public class MainActivity extends Activity implements SocialFeed.Host {
               ? "●  Changes need review — Tap"
               : "●  Syncing " + count + " queued — Tap to retry";
     } else {
-      connectionMessage = "●  Live · " + lastSyncedLabel();
+      connectionMessage = (liveConnected ? "●  Live · " : "●  Synced · ") + lastSyncedLabel();
     }
     if (!error.isEmpty()) connectionMessage += " · " + error;
     if (notice != null) {
       notice.setText(connectionMessage);
       notice.setTextColor((offline || count > 0) ? 0xff8a5311 : Ui.MUTED);
     }
+    updateLiveSocket();
   }
 
   private void showOutbox() {
@@ -3812,7 +3846,7 @@ public class MainActivity extends Activity implements SocialFeed.Host {
   }
 
   private class MemoryEditor {
-    final boolean photo;
+    boolean photo;
     final JSONObject original;
     final Dialog dialog;
     final EditText text, note, when;
@@ -3821,8 +3855,11 @@ public class MainActivity extends Activity implements SocialFeed.Host {
     final Button share;
     final String draftKey;
     String photoCollection;
-    Button[] collectionSegments;
-    TextView photoOverlayBadge, dateDisplay, charCounter;
+    Button[] collectionSegments, typeSegments;
+    LinearLayout collectionSegWrap, photoActionsRow;
+    FrameLayout mediaFrame;
+    Button pickBtn, removePhotoBtn;
+    TextView eyebrow, composerTitle, typeBadge, captionLabel, noteLabel, photoOverlayBadge, dateDisplay, charCounter;
     String selectedPhoto, operation = UUID.randomUUID().toString(), fingerprint = "";
     boolean photoBusy, committed;
     final Runnable saveDraft = () -> persistDraft();
@@ -3862,11 +3899,11 @@ public class MainActivity extends Activity implements SocialFeed.Host {
       toolbar.addView(close);
       LinearLayout titleStack = u.column();
       titleStack.setGravity(Gravity.CENTER_HORIZONTAL);
-      TextView eyebrow = u.label(original == null ? (photo ? "NEW MEMORY" : "NEW QUOTE") : "EDIT POST");
+      eyebrow = u.label(original == null ? (photo ? "NEW MEMORY" : "NEW QUOTE") : "EDIT POST");
       eyebrow.setTextSize(9);
       eyebrow.setGravity(Gravity.CENTER);
       titleStack.addView(eyebrow);
-      TextView composerTitle = u.title(original == null ? (photo ? "New photo" : "New quote") : "Edit post", 18);
+      composerTitle = u.title(original == null ? (photo ? "New photo" : "New quote") : "Edit post", 18);
       composerTitle.setGravity(Gravity.CENTER);
       titleStack.addView(composerTitle);
       toolbar.addView(titleStack, new LinearLayout.LayoutParams(0, -2, 1));
@@ -3889,26 +3926,26 @@ public class MainActivity extends Activity implements SocialFeed.Host {
       who.addView(u.title(person(), 15));
       who.addView(u.text("Our little universe · private to us", 12, Ui.MUTED));
       bylineCard.addView(who, new LinearLayout.LayoutParams(0, -2, 1));
-      TextView badge = u.text(photo ? "Photo" : "Quote", 11, Ui.PURPLE);
-      Compat.font(badge, R.font.dm_sans, 700);
-      badge.setPadding(u.dp(10), u.dp(4), u.dp(10), u.dp(4));
-      badge.setBackground(u.shape(Ui.PALE, 100));
-      bylineCard.addView(badge);
+      typeBadge = u.text(photo ? "Photo" : "Quote", 11, Ui.PURPLE);
+      Compat.font(typeBadge, R.font.dm_sans, 700);
+      typeBadge.setPadding(u.dp(10), u.dp(4), u.dp(10), u.dp(4));
+      typeBadge.setBackground(u.shape(Ui.PALE, 100));
+      bylineCard.addView(typeBadge);
       u.add(body, bylineCard, 4);
 
-      // Modern segmented collection pill switcher
-      if (photo) {
-        LinearLayout segWrap = u.row(4);
-        segWrap.setPadding(u.dp(4), u.dp(4), u.dp(4), u.dp(4));
-        segWrap.setBackground(u.shape(Ui.PALE, 100, 0x186b5cb5));
-        String[] segNames = {"Memories", "Photography"};
-        String[] segVals = {"memories", "photography"};
-        collectionSegments = new Button[2];
-        for (int sIdx = 0; sIdx < 2; sIdx++) {
-          final int idx = sIdx;
-          Button seg = u.textButton(segNames[sIdx], () -> {
-            photoCollection = segVals[idx];
-            refreshCollectionSegments();
+      // Photo / Quote switcher when creating a new post
+      if (original == null) {
+        LinearLayout typeWrap = u.row(4);
+        typeWrap.setPadding(u.dp(4), u.dp(4), u.dp(4), u.dp(4));
+        typeWrap.setBackground(u.shape(Ui.PALE, 100, 0x186b5cb5));
+        String[] typeNames = {"Photo", "Quote"};
+        typeSegments = new Button[2];
+        for (int tIdx = 0; tIdx < 2; tIdx++) {
+          final boolean wantPhoto = (tIdx == 0);
+          Button seg = u.textButton(typeNames[tIdx], () -> {
+            if (photo == wantPhoto) return;
+            photo = wantPhoto;
+            applyMode();
             persistDraft();
           });
           seg.setTextSize(13);
@@ -3916,15 +3953,40 @@ public class MainActivity extends Activity implements SocialFeed.Host {
           seg.setMinHeight(u.dp(38));
           seg.setMinimumHeight(u.dp(38));
           seg.setPadding(u.dp(12), 0, u.dp(12), 0);
-          collectionSegments[sIdx] = seg;
-          segWrap.addView(seg, new LinearLayout.LayoutParams(0, u.dp(38), 1));
+          typeSegments[tIdx] = seg;
+          typeWrap.addView(seg, new LinearLayout.LayoutParams(0, u.dp(38), 1));
         }
-        refreshCollectionSegments();
-        u.add(body, segWrap, 12);
+        u.add(body, typeWrap, 12);
       }
 
+      // Modern segmented collection pill switcher
+      collectionSegWrap = u.row(4);
+      collectionSegWrap.setPadding(u.dp(4), u.dp(4), u.dp(4), u.dp(4));
+      collectionSegWrap.setBackground(u.shape(Ui.PALE, 100, 0x186b5cb5));
+      String[] segNames = {"Memories", "Photography"};
+      String[] segVals = {"memories", "photography"};
+      collectionSegments = new Button[2];
+      for (int sIdx = 0; sIdx < 2; sIdx++) {
+        final int idx = sIdx;
+        Button seg = u.textButton(segNames[sIdx], () -> {
+          photoCollection = segVals[idx];
+          refreshCollectionSegments();
+          persistDraft();
+        });
+        seg.setTextSize(13);
+        Compat.font(seg, R.font.dm_sans, 600);
+        seg.setMinHeight(u.dp(38));
+        seg.setMinimumHeight(u.dp(38));
+        seg.setPadding(u.dp(12), 0, u.dp(12), 0);
+        collectionSegments[sIdx] = seg;
+        collectionSegWrap.addView(seg, new LinearLayout.LayoutParams(0, u.dp(38), 1));
+      }
+      refreshCollectionSegments();
+      collectionSegWrap.setVisibility(photo ? View.VISIBLE : View.GONE);
+      u.add(body, collectionSegWrap, 12);
+
       // Visual preview card (tappable photo dropzone or rounded gradient quote preview)
-      FrameLayout mediaFrame = new FrameLayout(MainActivity.this);
+      mediaFrame = new FrameLayout(MainActivity.this);
       mediaFrame.setBackground(u.shape(Ui.PALE, 24, 0x206b5cb5));
       mediaFrame.setClipToOutline(true);
       preview = new ImageView(MainActivity.this);
@@ -3958,11 +4020,18 @@ public class MainActivity extends Activity implements SocialFeed.Host {
       quotePreview.setVisibility(photo ? View.GONE : View.VISIBLE);
       u.add(body, quotePreview, 12);
 
-      if (photo) {
-        Button pickBtn = u.pillButton(original == null ? "Choose a photo" : "Choose a different photo", false, () -> pick());
-        pickBtn.setMinHeight(u.dp(46));
-        u.add(body, pickBtn, 10);
-      }
+      photoActionsRow = u.row(10);
+      pickBtn = u.pillButton(original == null ? "Choose a photo" : "Choose a different photo", false, () -> pick());
+      pickBtn.setMinHeight(u.dp(46));
+      photoActionsRow.addView(pickBtn, new LinearLayout.LayoutParams(0, -2, 1));
+      removePhotoBtn = u.pillButton("Remove photo", false, () -> clearPhoto());
+      removePhotoBtn.setMinHeight(u.dp(46));
+      removePhotoBtn.setTextColor(0xffa53452);
+      removePhotoBtn.setBackground(u.shape(0xfffff4f8, 100, 0xffe8c4d0));
+      removePhotoBtn.setVisibility(selectedPhoto != null ? View.VISIBLE : View.GONE);
+      photoActionsRow.addView(removePhotoBtn, new LinearLayout.LayoutParams(-2, -2));
+      photoActionsRow.setVisibility(photo ? View.VISIBLE : View.GONE);
+      u.add(body, photoActionsRow, 10);
 
       // Clean white bordered form card
       LinearLayout formCard = u.card(body, Color.WHITE);
@@ -3971,7 +4040,8 @@ public class MainActivity extends Activity implements SocialFeed.Host {
       formCard.setPadding(u.dp(16), u.dp(16), u.dp(16), u.dp(16));
       LinearLayout captionHead = u.row(8);
       captionHead.setGravity(Gravity.CENTER_VERTICAL);
-      captionHead.addView(u.label(photo ? "CAPTION" : "YOUR WORDS"), new LinearLayout.LayoutParams(0, -2, 1));
+      captionLabel = u.label(photo ? "CAPTION" : "YOUR WORDS");
+      captionHead.addView(captionLabel, new LinearLayout.LayoutParams(0, -2, 1));
       charCounter = u.text("0 / " + (photo ? "1,000" : "10,000"), 11, Ui.MUTED);
       captionHead.addView(charCounter);
       formCard.addView(captionHead);
@@ -3979,17 +4049,18 @@ public class MainActivity extends Activity implements SocialFeed.Host {
           u.input(
               photo ? "Write a caption…" : "Write something from the heart…",
               draft.optString(photo ? "caption" : "text"),
-              photo ? 1000 : 10000,
+              10000,
               true);
       text.setMinHeight(u.dp(photo ? 100 : 140));
       text.setBackground(u.shape(Ui.BG, 16, 0x186b5cb5));
       u.add(formCard, text, 8);
+      noteLabel = u.label("LITTLE NOTE");
       note = u.input("A little note · optional", draft.optString("note"), 1000, true);
       note.setBackground(u.shape(Ui.BG, 16, 0x186b5cb5));
-      if (!photo) {
-        u.add(formCard, u.label("LITTLE NOTE"), 14);
-        u.add(formCard, note, 6);
-      }
+      noteLabel.setVisibility(photo ? View.GONE : View.VISIBLE);
+      note.setVisibility(photo ? View.GONE : View.VISIBLE);
+      u.add(formCard, noteLabel, 14);
+      u.add(formCard, note, 6);
       when = u.input("Date", draft.optString("date", Dates.today()), 10, false);
       when.setVisibility(View.GONE);
       formCard.addView(when);
@@ -4059,9 +4130,51 @@ public class MainActivity extends Activity implements SocialFeed.Host {
       if (charCounter != null) charCounter.setText(text.length() + " / " + (photo ? "1,000" : "10,000"));
       quotePreview.setText(
           text.length() == 0 ? "Your words, kept close. ♡" : "“" + text.getText() + "”");
+      applyMode();
       if (selectedPhoto != null) prepared(selectedPhoto);
       else if (photo && original != null) images.load(photoSource(original), preview);
-      else if (photo) images.load("assets/cats-cozy.jpg", preview);
+      else images.load("assets/cats-cozy.jpg", preview);
+    }
+
+    void applyMode() {
+      if (typeSegments != null) {
+        for (int i = 0; i < typeSegments.length; i++) {
+          boolean active = (i == 0) == photo;
+          typeSegments[i].setBackground(u.shape(active ? Color.WHITE : Color.TRANSPARENT, 100));
+          typeSegments[i].setTextColor(active ? 0xff6c5ce7 : Ui.MUTED);
+          typeSegments[i].setSelected(active);
+        }
+      }
+      if (eyebrow != null) eyebrow.setText(original == null ? (photo ? "NEW MEMORY" : "NEW QUOTE") : "EDIT POST");
+      if (composerTitle != null) composerTitle.setText(original == null ? (photo ? "New photo" : "New quote") : "Edit post");
+      if (typeBadge != null) typeBadge.setText(photo ? "Photo" : "Quote");
+      if (collectionSegWrap != null) collectionSegWrap.setVisibility(photo ? View.VISIBLE : View.GONE);
+      if (mediaFrame != null) mediaFrame.setVisibility(photo ? View.VISIBLE : View.GONE);
+      if (preview != null) preview.setVisibility(photo ? View.VISIBLE : View.GONE);
+      if (photoActionsRow != null) photoActionsRow.setVisibility(photo ? View.VISIBLE : View.GONE);
+      if (removePhotoBtn != null) removePhotoBtn.setVisibility(photo && selectedPhoto != null ? View.VISIBLE : View.GONE);
+      if (pickBtn != null) pickBtn.setText(selectedPhoto == null && original == null ? "Choose a photo" : "Change photo");
+      if (photoOverlayBadge != null) photoOverlayBadge.setText(selectedPhoto == null && original == null ? "Tap to choose a photo" : "Tap to change photo");
+      if (quotePreview != null) quotePreview.setVisibility(photo ? View.GONE : View.VISIBLE);
+      if (captionLabel != null) captionLabel.setText(photo ? "CAPTION" : "YOUR WORDS");
+      if (text != null) {
+        text.setHint(photo ? "Write a caption…" : "Write something from the heart…");
+        text.setMinHeight(u.dp(photo ? 100 : 140));
+        text.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(photo ? 1000 : 10000)});
+      }
+      if (charCounter != null && text != null) charCounter.setText(text.length() + " / " + (photo ? "1,000" : "10,000"));
+      if (noteLabel != null) noteLabel.setVisibility(photo ? View.GONE : View.VISIBLE);
+      if (note != null) note.setVisibility(photo ? View.GONE : View.VISIBLE);
+    }
+
+    void clearPhoto() {
+      if (photoBusy || mutating) return;
+      selectedPhoto = null;
+      if (original != null) images.load(photoSource(original), preview);
+      else images.load("assets/cats-cozy.jpg", preview);
+      applyMode();
+      status.setText("Photo removed. Pick another picture or switch to Quote.");
+      persistDraft();
     }
 
     void refreshCollectionSegments() {
@@ -4131,6 +4244,9 @@ public class MainActivity extends Activity implements SocialFeed.Host {
       preview.setImageBitmap(BitmapFactory.decodeByteArray(bytes, 0, bytes.length));
       preview.setVisibility(View.VISIBLE);
       Motion.enter(preview, 1);
+      if (removePhotoBtn != null) removePhotoBtn.setVisibility(photo ? View.VISIBLE : View.GONE);
+      if (pickBtn != null) pickBtn.setText("Change photo");
+      if (photoOverlayBadge != null) photoOverlayBadge.setText("Tap to change photo");
       share.setEnabled(true);
       status.setText("Your picture is ready ♡");
       persistDraft();

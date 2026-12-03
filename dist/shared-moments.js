@@ -586,6 +586,16 @@ function renderVibes() {
   }
 }
 
+function easternHour(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hour12: false }).formatToParts(date);
+  const h = Number(parts.find(p => p.type === 'hour')?.value ?? 0);
+  return h === 24 ? 0 : h;
+}
+
+window.addEventListener('asechka:nudge', () => {
+  if (side && isWritable()) triggerPartnerNudge('Thinking of you right now 💫');
+});
+
 let streakShieldBar, statusNotesBar;
 function renderStreakShield() {
   const card = $('.thinking-card'); if (!card || !shared) return;
@@ -600,7 +610,7 @@ function renderStreakShield() {
   const meCount = Number(dayCounts.me || 0);
   const asnatCount = Number(dayCounts.asechka || 0);
   const bothSent = meCount > 0 && asnatCount > 0;
-  if (bothSent) {
+  if (bothSent || easternHour() < 20) {
     streakShieldBar.hidden = true;
     return;
   }
@@ -611,13 +621,13 @@ function renderStreakShield() {
   const partnerLabel = side === 'asechka' ? 'Youssef' : side === 'me' ? 'Asnat' : 'your partner';
   let copy;
   if (meCount === 0 && asnatCount === 0) {
-    copy = `🛡️ Streak Shield · Keep our ${r.days}-day streak glowing — send our first heart of the day!`;
+    copy = `🛡️ Past 8 PM ET · Send 1 heart so our ${r.days}-day streak stays glowing — or tap to ping ${partnerLabel}!`;
   } else if (side && myCount === 0) {
-    copy = `🛡️ Streak Shield · ${partnerLabel} already sent ${partnerCount} ♡ today! Send one back so we both check in.`;
+    copy = `🛡️ Send 1 heart so ${partnerLabel} isn’t solo today — ${partnerLabel} already sent ${partnerCount} ♡!`;
   } else if (side && partnerCount === 0) {
-    copy = `🛡️ Streak Shield · You checked in today (${myCount} ♡) — nudge ${partnerLabel} so you both send a heart today!`;
+    copy = `🛡️ You sent ${myCount} ♡ today — tap to ping ${partnerLabel} so you aren’t solo tonight!`;
   } else {
-    copy = `🛡️ Streak Shield · 1 of 2 checked in today — send a heart so both of us are in today’s ledger!`;
+    copy = `🛡️ Past 8 PM ET · Send 1 heart so neither of us is solo today!`;
   }
   streakShieldBar.append(node('span', '', copy));
   if (side && isWritable()) {

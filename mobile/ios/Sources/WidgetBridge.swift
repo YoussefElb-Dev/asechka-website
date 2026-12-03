@@ -23,12 +23,21 @@ import WidgetKit
         value.lastAsnat=store.hearts["asechka"] ?? "";value.lastYoussef=store.hearts["me"] ?? ""
         let streak=store.sharedHeartStreak();value.days=streak.days;value.lives=streak.lives;value.todayComplete=streak.todayComplete
         value.since=BookDates.instant((store.keepsakes["since"] as? [String:Any])?["startedAt"] as? String ?? "")?.timeIntervalSince1970 ?? 1792184460
+        let otherKey = store.actor == "asnat" ? "me" : "asechka"
+        if let vibe = store.heartVibes[otherKey], !vibe.label.isEmpty {
+            let fresh = BookDates.instant(vibe.sentAt).map { Date().timeIntervalSince($0) <= 24 * 3600 } ?? true
+            if fresh { value.partnerVibe = "\(vibe.symbol) \(store.partner): \(vibe.label)" }
+        }
+        if let note = store.statusNotes[otherKey], !note.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let fresh = BookDates.instant(note.sentAt).map { Date().timeIntervalSince($0) <= 24 * 3600 } ?? true
+            if fresh { value.partnerStatus = "💬 \(store.partner): “\(note.text.trimmingCharacters(in: .whitespacesAndNewlines))”" }
+        }
         // Reload only for meaningful changes; never spend WidgetKit's budget on every tap.
         let encoder=JSONEncoder();encoder.outputFormatting=[.sortedKeys]
         guard let comparison=try? encoder.encode(value),comparison != previous else{return};previous=comparison;value.saved=Date().timeIntervalSince1970
         WidgetSnapshot.saveLocalCache(value)
-        guard let url=WidgetSnapshot.storageURL else{return}
-        if let data=try? encoder.encode(value){do{try data.write(to:url,options:.atomic);if Date().timeIntervalSince(lastReload)>=30{lastReload=Date();WidgetCenter.shared.reloadAllTimelines()}else if reload==nil{reload=Task{do{try await Task.sleep(nanoseconds:30_000_000_000)}catch{return};lastReload=Date();WidgetCenter.shared.reloadAllTimelines();reload=nil}}}catch{}}
+        if let url=WidgetSnapshot.storageURL,let data=try? encoder.encode(value){try? data.write(to:url,options:.atomic)}
+        if Date().timeIntervalSince(lastReload)>=30{lastReload=Date();WidgetCenter.shared.reloadAllTimelines()}else if reload==nil{reload=Task{do{try await Task.sleep(nanoseconds:30_000_000_000)}catch{return};lastReload=Date();WidgetCenter.shared.reloadAllTimelines();reload=nil}}
     }
     static func clear(){reload?.cancel();reload=nil;if let url=WidgetSnapshot.storageURL{try? FileManager.default.removeItem(at:url)};previous=nil;WidgetCenter.shared.reloadAllTimelines()}
 }

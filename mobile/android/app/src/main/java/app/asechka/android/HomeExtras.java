@@ -712,16 +712,17 @@ final class HomeExtras {
       milestoneText.setVisibility(View.VISIBLE);
     }
     if (streakShieldBar != null && streakShieldText != null && streakShieldBtn != null) {
-      if (shownOwn > 0 && shownOther > 0) {
+      int etHour = Calendar.getInstance(TimeZone.getTimeZone("America/New_York")).get(Calendar.HOUR_OF_DAY);
+      if (etHour < 20 || (shownOwn > 0 && shownOther > 0)) {
         streakShieldBar.setVisibility(View.GONE);
       } else {
         streakShieldBar.setVisibility(View.VISIBLE);
         if (shownOwn == 0 && shownOther == 0) {
-          streakShieldText.setText("🛡️ Streak Shield · Send our first heart for day " + (shownStreak + 1) + "!");
+          streakShieldText.setText("🛡️ Past 8 PM ET · Send 1 heart so our " + shownStreak + "-day streak stays glowing — or ping " + partner() + "!");
         } else if (shownOwn == 0) {
-          streakShieldText.setText("🛡️ " + partner() + " sent " + shownOther + " ♡ today · send one back!");
+          streakShieldText.setText("🛡️ Send 1 heart so " + partner() + " isn’t solo today (" + shownOther + " ♡ sent) ♡");
         } else {
-          streakShieldText.setText("🛡️ You sent " + shownOwn + " ♡ today · nudge " + partner() + "!");
+          streakShieldText.setText("🛡️ You sent " + shownOwn + " ♡ today — tap to ping " + partner() + " so you aren’t solo tonight!");
         }
         if (shownOwn == 0) {
           streakShieldBtn.setText("Send ♡");

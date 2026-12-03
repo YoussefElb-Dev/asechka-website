@@ -41,9 +41,17 @@ public final class ApiClient {
   private long expires;
   private String cachedUserAgent;
 
+  synchronized String sessionCookie() {
+    return cookie == null ? "" : cookie;
+  }
+
+  String baseUrl() {
+    return base;
+  }
+
   String userAgent() {
     if (cachedUserAgent != null) return cachedUserAgent;
-    String version = "3.1.0";
+    String version = "3.1.1";
     try {
       String name = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName;
       if (name != null && !name.isEmpty()) version = name;
