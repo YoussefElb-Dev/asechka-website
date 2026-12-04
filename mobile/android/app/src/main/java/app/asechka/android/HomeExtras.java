@@ -117,10 +117,15 @@ final class HomeExtras {
       new java.util.concurrent.ConcurrentLinkedQueue<>();
   private final java.util.concurrent.atomic.AtomicBoolean writing =
       new java.util.concurrent.atomic.AtomicBoolean();
+  private static final TimeZone EASTERN_TZ = TimeZone.getTimeZone("America/New_York");
   long shownOwn, shownOther, shownTotalAllTime;
   String shownDay;
   boolean closed, shownTodayComplete;
   int shownLives;
+  private int cachedEtHour = -1;
+  private long cachedEtHourAt;
+  private int lastShieldMode = -1;
+  final Runnable drainRunnable = this::drainTaps;
   final Runnable settle =
       () -> {
         if (!closed && pendingWrites == 0) update();
@@ -615,7 +620,12 @@ final class HomeExtras {
     for (int i = 0; i < add; i++) {
       taps.add(new String[] {who, day, i == 0 && vibe != null ? vibe : ""});
     }
-    drainTaps();
+    main.removeCallbacks(drainRunnable);
+    if (vibe != null && !vibe.isEmpty()) {
+      drainTaps();
+    } else {
+      main.postDelayed(drainRunnable, 160);
+    }
   }
 
   private void drainTaps() {
@@ -662,8 +672,8 @@ final class HomeExtras {
                     if (failedCount > 0) pendingVibeId = "";
                     main.removeCallbacks(settle);
                     main.removeCallbacks(flush);
-                    if (!closed) main.postDelayed(settle, 650);
-                    main.postDelayed(flush, closed ? 0 : 450);
+                    if (!closed) main.postDelayed(settle, 1100);
+                    main.postDelayed(flush, closed ? 0 : 520);
                   }
                 });
             writing.set(false);
@@ -672,6 +682,8 @@ final class HomeExtras {
   }
 
   void awaitHeartWrites() throws Exception {
+    main.removeCallbacks(drainRunnable);
+    drainTaps();
     heartWriter.submit(() -> {}).get(20, java.util.concurrent.TimeUnit.SECONDS);
   }
 
@@ -735,29 +747,38 @@ final class HomeExtras {
       milestoneText.setVisibility(View.VISIBLE);
     }
     if (streakShieldBar != null && streakShieldText != null && streakShieldBtn != null) {
-      int etHour = Calendar.getInstance(TimeZone.getTimeZone("America/New_York")).get(Calendar.HOUR_OF_DAY);
-      if (etHour < 20 || (shownOwn > 0 && shownOther > 0)) {
-        streakShieldBar.setVisibility(View.GONE);
+      long nowMs = android.os.SystemClock.uptimeMillis();
+      if (cachedEtHour < 0 || nowMs - cachedEtHourAt > 60_000L) {
+        cachedEtHour = Calendar.getInstance(EASTERN_TZ).get(Calendar.HOUR_OF_DAY);
+        cachedEtHourAt = nowMs;
+      }
+      if (cachedEtHour < 20 || (shownOwn > 0 && shownOther > 0)) {
+        if (streakShieldBar.getVisibility() != View.GONE) streakShieldBar.setVisibility(View.GONE);
+        lastShieldMode = 0;
       } else {
-        streakShieldBar.setVisibility(View.VISIBLE);
+        if (streakShieldBar.getVisibility() != View.VISIBLE) streakShieldBar.setVisibility(View.VISIBLE);
         if (shownOwn == 0 && shownOther == 0) {
-          streakShieldText.setText("🛡️ Past 8 PM ET · Send 1 heart so our " + shownStreak + "-day streak stays glowing — or ping " + partner() + "!");
+          setIfChanged(streakShieldText, "🛡️ Past 8 PM ET · Send 1 heart so our " + shownStreak + "-day streak stays glowing — or ping " + partner() + "!");
         } else if (shownOwn == 0) {
-          streakShieldText.setText("🛡️ Send 1 heart so " + partner() + " isn’t solo today (" + shownOther + " ♡ sent) ♡");
+          setIfChanged(streakShieldText, "🛡️ Send 1 heart so " + partner() + " isn’t solo today (" + shownOther + " ♡ sent) ♡");
         } else {
-          streakShieldText.setText("🛡️ You sent " + shownOwn + " ♡ today — tap to ping " + partner() + " so you aren’t solo tonight!");
+          setIfChanged(streakShieldText, "🛡️ You sent " + shownOwn + " ♡ today — tap to ping " + partner() + " so you aren’t solo tonight!");
         }
-        if (shownOwn == 0) {
-          streakShieldBtn.setText("Send ♡");
-          streakShieldBtn.setTextColor(Color.WHITE);
-          streakShieldBtn.setBackground(u.shape(Ui.PURPLE, 100));
-          streakShieldBtn.setOnClickListener(v -> send(v, ""));
-        } else {
-          streakShieldBtn.setText("💫 Nudge");
-          streakShieldBtn.setTextColor(Ui.PURPLE);
-          streakShieldBtn.setBackground(u.shape(Color.WHITE, 100, 0x386b5cb5));
-          streakShieldBtn.setOnClickListener(
-              v -> sendNudge(v, "Don’t forget your daily heart for our " + shownStreak + "-day streak! 🛡️♡"));
+        int mode = shownOwn == 0 ? 1 : 2;
+        if (mode != lastShieldMode) {
+          lastShieldMode = mode;
+          if (mode == 1) {
+            streakShieldBtn.setText("Send ♡");
+            streakShieldBtn.setTextColor(Color.WHITE);
+            streakShieldBtn.setBackground(u.shape(Ui.PURPLE, 100));
+            streakShieldBtn.setOnClickListener(v -> send(v, ""));
+          } else {
+            streakShieldBtn.setText("💫 Nudge");
+            streakShieldBtn.setTextColor(Ui.PURPLE);
+            streakShieldBtn.setBackground(u.shape(Color.WHITE, 100, 0x386b5cb5));
+            streakShieldBtn.setOnClickListener(
+                v -> sendNudge(v, "Don’t forget your daily heart for our " + shownStreak + "-day streak! 🛡️♡"));
+          }
         }
       }
     }
@@ -1501,6 +1522,7 @@ final class HomeExtras {
     }
     if (locationCard != null) locationCard.close();
     main.removeCallbacksAndMessages(null);
+    drainTaps();
     heartWriter.execute(
         () ->
             main.post(

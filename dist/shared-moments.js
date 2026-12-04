@@ -368,13 +368,14 @@ function currentStreak() {
 }
 
 let streakButton, streakDialog;
-function renderStreak() {
+function renderStreak(streakSnap = currentStreak()) {
   const invitation = $('[data-heart-invitation]'); if (!invitation) return;
   if (!streakButton) {
     streakButton = node('button', 'shared-streak'); streakButton.type = 'button'; streakButton.addEventListener('click', openHeartHistory); invitation.after(streakButton);
   }
-  const { result: r } = currentStreak();
-  streakButton.textContent = shared ? `✦ ${r.days} days together · ${r.lives} ${r.lives === 1 ? 'life' : 'lives'} ♡` : 'Our shared streak · connect to sync';
+  const { result: r } = streakSnap;
+  const nextText = shared ? `✦ ${r.days} days together · ${r.lives} ${r.lives === 1 ? 'life' : 'lives'} ♡` : 'Our shared streak · connect to sync';
+  if (streakButton.textContent !== nextText) streakButton.textContent = nextText;
   streakButton.setAttribute('aria-label', shared ? `Our shared streak: ${r.days} days, ${r.lives} ${r.lives === 1 ? 'life' : 'lives'}. Open heart history` : 'Our shared heart history');
   streakButton.disabled = !shared;
   if (streakDialog?.open) fillHeartHistory();
@@ -595,8 +596,9 @@ function renderVibes() {
   }
 }
 
+const easternHourFmt = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hour12: false });
 function easternHour(date = new Date()) {
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hour12: false }).formatToParts(date);
+  const parts = easternHourFmt.formatToParts(date);
   const h = Number(parts.find(p => p.type === 'hour')?.value ?? 0);
   return h === 24 ? 0 : h;
 }
@@ -605,15 +607,15 @@ window.addEventListener('asechka:nudge', () => {
   if (side && isWritable()) triggerPartnerNudge('Thinking of you right now 💫');
 });
 
-let streakShieldBar, statusNotesBar;
-function renderStreakShield() {
+let streakShieldBar, statusNotesBar, lastStatusNotesSig = '';
+function renderStreakShield(streakSnap = currentStreak()) {
   const card = $('.thinking-card'); if (!card || !shared) return;
   if (!streakShieldBar) {
     streakShieldBar = node('div', 'streak-shield-banner');
     streakShieldBar.hidden = true;
     card.append(streakShieldBar);
   }
-  const { data, result: r } = currentStreak();
+  const { data, result: r } = streakSnap;
   const today = streakDay();
   const dayCounts = data.heartDays?.[today] || { me: 0, asechka: 0 };
   const meCount = Number(dayCounts.me || 0);
@@ -677,9 +679,13 @@ function renderStatusNotes() {
   const youssefNote = activeStatusNoteFor('me');
   if (!asnatNote && !youssefNote) {
     statusNotesBar.hidden = true;
+    lastStatusNotesSig = '';
     return;
   }
+  const sig = `${asnatNote?.text || ''}|${youssefNote?.text || ''}`;
   statusNotesBar.hidden = false;
+  if (sig === lastStatusNotesSig) return;
+  lastStatusNotesSig = sig;
   statusNotesBar.replaceChildren();
   if (asnatNote) {
     const pill = node('span', 'heart-status-pill');
@@ -751,11 +757,12 @@ function renderHomeGreeting() {
 }
 
 function renderHearts() {
+  const streakSnap = currentStreak();
   renderHomeGreeting();
-  renderStreak();
+  renderStreak(streakSnap);
   renderVibes();
   renderStatusNotes();
-  renderStreakShield();
+  renderStreakShield(streakSnap);
   renderMilestones();
   const select = $('[data-heart-side]'); if (select && select.value !== side) select.value = side;
   if (select) select.disabled = busy;

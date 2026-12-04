@@ -6,8 +6,17 @@ struct SharedHeartStreak {
     var todayComplete=false
     var today="", nextLifeOn="", lastResetOn:String?
     var protectedDays:[String]=[]
-    private static var calendar:Calendar {var c=Calendar(identifier:.gregorian);c.timeZone=TimeZone(secondsFromGMT:0)!;return c}
-    private static func date(_ day:String)->Date {ISO8601DateFormatter().date(from:day+"T12:00:00Z")!}
+    private static let calendar:Calendar = {var c=Calendar(identifier:.gregorian);c.timeZone=TimeZone(secondsFromGMT:0)!;return c}()
+    private static let isoFormatter:ISO8601DateFormatter = ISO8601DateFormatter()
+    private static let dayFormatter:DateFormatter = {let f=DateFormatter();f.locale=Locale(identifier:"en_US_POSIX");f.timeZone=TimeZone(identifier:"America/New_York");f.dateFormat="yyyy-MM-dd";return f}()
+    private static func date(_ day:String)->Date {
+        let parts=day.split(separator:"-")
+        if parts.count==3,let y=Int(parts[0]),let m=Int(parts[1]),let d=Int(parts[2]),
+           let built=calendar.date(from:DateComponents(year:y,month:m,day:d,hour:12)) {
+            return built
+        }
+        return isoFormatter.date(from:day+"T12:00:00Z")!
+    }
     private static func iso(_ date:Date)->String {
         let c=calendar.dateComponents([.year,.month,.day],from:date)
         return String(format:"%04d-%02d-%02d",c.year!,c.month!,c.day!)
@@ -23,7 +32,7 @@ struct SharedHeartStreak {
         let a=calendar.dateComponents([.year,.month],from:date(start)),b=calendar.dateComponents([.year,.month],from:date(day))
         return max(0,1+(b.year!-a.year!)*12+b.month!-a.month!-(day<anniversary(start,day) ? 1:0))
     }
-    static func day(_ date:Date=Date())->String{let f=DateFormatter();f.locale=Locale(identifier:"en_US_POSIX");f.timeZone=TimeZone(identifier:"America/New_York");f.dateFormat="yyyy-MM-dd";return f.string(from:date)}
+    static func day(_ date:Date=Date())->String{dayFormatter.string(from:date)}
     static func calculate(_ heartDays:[String:[String:Int]],policy:[String:Any]=[:],today:String=SharedHeartStreak.day())->SharedHeartStreak {
         let start=policy["startedOn"] as? String ?? "2026-10-12",seed=policy["seededThrough"] as? String ?? "2026-10-25"
         var r=SharedHeartStreak();r.today=today;r.days=policy["seedDays"] as? Int ?? 13;r.lives=earned(start,seed)

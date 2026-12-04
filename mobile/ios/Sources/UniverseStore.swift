@@ -12,8 +12,24 @@ struct ServerError: LocalizedError {
 final class NoRedirect: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {completionHandler(nil)}
 }
+@MainActor final class HeartTapCounter: ObservableObject {
+    @Published private(set) var pendingByKey:[String:Int]=[:]
+    @Published private(set) var totalBonus:Int=0
+    func add(key:String,count:Int){
+        pendingByKey[key,default:0]+=count
+        totalBonus+=count
+    }
+    func count(from:String,day:String)->Int {
+        pendingByKey[from+"|"+day] ?? 0
+    }
+    func reset(){
+        if !pendingByKey.isEmpty { pendingByKey=[:] }
+        if totalBonus != 0 { totalBonus=0 }
+    }
+}
 @MainActor final class UniverseStore: ObservableObject {
     let games = GamesStore()
+    let heartCounter = HeartTapCounter()
     lazy var liveLocation=LiveLocationModel(universe:self)
     static let site="https://asechka-website.youssef-elboraei-2010.workers.dev"
     @Published var actor=UserDefaults.standard.string(forKey:"person") ?? ""
@@ -668,22 +684,25 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         let add=max(1,min(1000,count))
         lastHeartTapAt=Date()
         if let vibe,!vibe.isEmpty {
+            flushHeartTaps()
             let day=HeartLedger.day()
             try enqueue("/api/together",["action":"sendHeart","from":from,"day":day,"count":add,"vibe":vibe])
             return
         }
         let key=from+"|"+HeartLedger.day()
         heartTaps[key,default:0]+=add
-        guard heartCommit==nil else{return}
-        heartCommit=Task{try? await Task.sleep(nanoseconds:16_000_000);guard !Task.isCancelled else{return};flushHeartTaps()}
+        heartCounter.add(key:key,count:add)
+        heartCommit?.cancel()
+        heartCommit=Task{do{try await Task.sleep(nanoseconds:300_000_000)}catch{return};guard !Task.isCancelled else{return};flushHeartTaps()}
     }
     private func flushHeartTaps(){
         heartCommit?.cancel();heartCommit=nil
-        guard !heartTaps.isEmpty else{return}
+        guard !heartTaps.isEmpty else{heartCounter.reset();return}
         lastHeartTapAt=Date()
         let taps=heartTaps;heartTaps=[:]
+        heartCounter.reset()
         var next=pending,days=heartDays,newHearts=hearts
-        let stamp=ISO8601DateFormatter().string(from:Date())
+        let stamp=BookDates.iso.string(from:Date())
         do {
             for (key,count) in taps {
                 let parts=key.split(separator:"|").map(String.init),from=parts[0],day=parts[1]
@@ -707,8 +726,8 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
             }
             status()
             heartFlush?.cancel()
-            heartFlush=Task{do{try await Task.sleep(nanoseconds:480_000_000)}catch{return};guard !Task.isCancelled else{return};heartFlush=nil;await sync();restoreTogether(scheduleWidgets:true);status()}
-        }catch{heartTaps.merge(taps,uniquingKeysWith:+);self.error=error.localizedDescription}
+            heartFlush=Task{do{try await Task.sleep(nanoseconds:380_000_000)}catch{return};guard !Task.isCancelled else{return};heartFlush=nil;await sync();if heartTaps.isEmpty && heartCommit==nil {restoreTogether(scheduleWidgets:true);status()}}
+        }catch{heartTaps.merge(taps,uniquingKeysWith:+);for (k,c) in taps{heartCounter.add(key:k,count:c)};self.error=error.localizedDescription}
     }
     func finishHeartSaves()async {flushHeartTaps();await vault.drain()}
 
