@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-04T22:20:47.792Z",
+  "updatedAt": "2026-12-04T22:20:50.678Z",
   "quotes": [
     {
       "id": "3745774f-430b-4e5b-aaf5-6c51d122c325",
@@ -1149,7 +1149,8 @@
       "text": "I would watch the sunrise through a thousand winters if it meant seeing your face in its first light. I would stand beneath the rain until the rivers swallowed the earth, just to feel a little closer to you. And if you were a star, I would let my eyes wander through the endless night, knowing that no matter how many constellations filled the sky, they would always find their way back to you. You are the kind of beauty that makes even nature feel like it's trying to imitate you.",
       "social": {
         "likes": {
-          "youssef": true
+          "youssef": true,
+          "asnat": true
         },
         "reactions": {},
         "comments": [],
@@ -1157,6 +1158,10 @@
           {
             "id": "409a6428-a9b1-4573-88de-1b899f850f27",
             "hash": "3cabad240908377ebdcf941812f3cfa6124ec38aea10f1c441bce8c3225269b1"
+          },
+          {
+            "id": "cc50effc-1d2d-4556-b993-c7b403b96576",
+            "hash": "9da422a1e7feb795fbb9407066045063257bdaa9b9302a3d2cbc0526d8b854ea"
           }
         ]
       }
