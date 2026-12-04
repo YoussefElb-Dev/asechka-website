@@ -26,7 +26,51 @@ final class UniverseTests:XCTestCase {
         XCTAssertEqual(WidgetPresentation(kind:1,date:before,snapshot:v).leftLabel,"Youssef")
         let quote=WidgetPresentation(kind:0,date:before,snapshot:v)
         XCTAssertNotEqual(quote.quote,WidgetPresentation(kind:0,date:before.addingTimeInterval(21600),snapshot:v).quote)
-        XCTAssertEqual(WidgetPresentation.titles.count,6)
+        XCTAssertEqual(WidgetPresentation.titles.count,10)
+    }
+    func testTimeAndMoodWidgetPresentationAndBackgroundStorage()throws {
+        var v=WidgetSnapshot();v.saved=1;v.actor="asnat"
+        v.since=try XCTUnwrap(BookDates.instant("2026-10-16T19:41:00Z")).timeIntervalSince1970
+        v.startedTalkingAt="2026-09-27"
+        v.partnerName="Youssef";v.partnerMoodId="kiss";v.partnerMoodSymbol="💋";v.partnerMoodLabel="Kiss"
+        v.ownName="Asnat";v.ownMoodSymbol="💭";v.ownMoodLabel="Thinking"
+        v.pinnedNoteText="Always my favorite place.";v.pinnedNoteAuthor="youssef"
+        v.songTitle="Lover";v.songArtist="Taylor Swift"
+        let now=try XCTUnwrap(BookDates.instant("2026-12-04T20:00:00Z"))
+        let pres=WidgetPresentation(kind:4,date:now,snapshot:v)
+        XCTAssertEqual(pres.elapsedDays,49)
+        XCTAssertEqual(pres.breakdownText,"1m · 18d")
+        XCTAssertEqual(pres.talkingDateShort,"Sep 27")
+        XCTAssertGreaterThanOrEqual(pres.talkingDays,68)
+        XCTAssertEqual(pres.nextMonthInfo.dateText,"Dec 16")
+        XCTAssertEqual(pres.nextYearInfo.dateText,"Oct 16")
+        XCTAssertEqual(pres.nextMilestoneInfo.label,"50d")
+        XCTAssertEqual(pres.primaryMoodChip,"💋 Youssef · Sending a kiss")
+        // Strictly partner-only mood: never falls back to own mood when partner mood is absent
+        var onlyOwn=v;onlyOwn.partnerMoodId="";onlyOwn.partnerMoodLabel="";onlyOwn.partnerVibe="";onlyOwn.partnerStatus=""
+        XCTAssertTrue(WidgetPresentation(kind:6,date:now,snapshot:onlyOwn).primaryMoodChip.isEmpty)
+        XCTAssertEqual(WidgetPresentation(kind:7,date:now,snapshot:v).pinnedAuthorDisplay,"Youssef")
+        XCTAssertEqual(WidgetPresentation(kind:8,date:now,snapshot:v).leftValue,"Lover")
+        XCTAssertEqual(WidgetPresentation(kind:9,date:now,snapshot:v).leftValue,"Dec 16")
+        // Verify shared & per-widget background storage + photo frame zoom/offset clamping
+        let sampleAll=Data([0xFF,0xD8,0xFF,0xE0,0x01,0x02])
+        let sampleOne=Data([0xFF,0xD8,0xFF,0xE0,0x09,0x08])
+        defer {
+            WidgetSnapshot.saveBackgroundImage(nil,for:nil)
+            WidgetSnapshot.saveBackgroundImage(nil,for:4)
+        }
+        WidgetSnapshot.saveBackgroundImage(sampleAll,for:nil)
+        WidgetSnapshot.savePhotoFrame(WidgetPhotoFrame(scale:1.75,offsetX:0.4,offsetY:-0.3),for:nil)
+        XCTAssertEqual(WidgetSnapshot.loadBackgroundData(for:2),sampleAll)
+        XCTAssertEqual(WidgetSnapshot.photoFrame(for:2).scale,1.75,accuracy:0.001)
+        WidgetSnapshot.saveBackgroundImage(sampleOne,for:4)
+        WidgetSnapshot.savePhotoFrame(WidgetPhotoFrame(scale:5.0,offsetX:-2.0,offsetY:2.0),for:4)
+        XCTAssertEqual(WidgetSnapshot.loadBackgroundData(for:4),sampleOne)
+        XCTAssertEqual(WidgetSnapshot.photoFrame(for:4).scale,3.0,accuracy:0.001)
+        XCTAssertEqual(WidgetSnapshot.photoFrame(for:4).offsetX,-1.0,accuracy:0.001)
+        XCTAssertEqual(WidgetSnapshot.photoFrame(for:4).offsetY,1.0,accuracy:0.001)
+        WidgetSnapshot.saveBackgroundImage(nil,for:4)
+        XCTAssertEqual(WidgetSnapshot.loadBackgroundData(for:4),sampleAll)
     }
     @MainActor func testAppWritesARealSharedWidgetSnapshot()throws {
         let store=UniverseStore(previewFixture:true)

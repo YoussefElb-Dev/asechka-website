@@ -133,7 +133,7 @@ jobs:
       - name: Publish verified release to the in-app update feed
         if: ${{ steps.signing.outputs.variant == 'release' && github.ref == 'refs/heads/main' }}
         env:
-          ANDROID_RELEASE_NOTES: 'Asechka 3.1.1: real-time WebSocket live sync, photo removal & Photo/Quote composer switcher, evening Streak Shield, partner mood/status on widgets, 1-tap nudges from Home & Find Each Other, and Q&A archive.'
+          ANDROID_RELEASE_NOTES: 'Asechka 3.1.4: redesigned 10-widget native studio for iOS and Android, partner-only live mood and status on widgets, full Our time together stats with partner mood, and interactive photo zoom and pan background editor.'
         run: |
           node mobile/tools/publish-android-update.mjs output/Asechka-Android.apk
           git config user.name 'github-actions[bot]'

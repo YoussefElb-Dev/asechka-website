@@ -1203,7 +1203,7 @@ public final class NativeTests extends Instrumentation {
             info.targetCellWidth == 4 && info.targetCellHeight == 2,
             "Widget requests a wide 4-by-2 footprint");
     }
-    check(providers.size() == 6, "All six real widget providers are registered");
+    check(providers.size() == 10, "All ten real widget providers are registered");
     try (android.os.ParcelFileDescriptor command =
         getUiAutomation()
             .executeShellCommand("appwidget grantbind --package app.asechka.android --user 0")) {

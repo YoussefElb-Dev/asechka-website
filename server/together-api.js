@@ -45,6 +45,7 @@ export function createTogetherAPI({ favorites = store, now = () => new Date() } 
           ledger: pub.heartDays || {},
           statusNotes: pub.statusNotes || {},
           heartVibes: pub.heartVibes || {},
+          pinnedNote: pub.pinnedNote || null,
           day: today,
           saved: Date.now() / 1000,
         });

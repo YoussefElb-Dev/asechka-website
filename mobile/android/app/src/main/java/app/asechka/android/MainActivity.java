@@ -142,6 +142,21 @@ public class MainActivity extends Activity implements SocialFeed.Host {
         }
       };
   private Messages messages;
+  private int widgetBgTarget = -1;
+  private Runnable widgetBgCallback;
+
+  void pickWidgetBackground(int kind, Runnable onUpdated) {
+    widgetBgTarget = kind;
+    widgetBgCallback = onUpdated;
+    Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+    picker.addCategory(Intent.CATEGORY_OPENABLE);
+    picker.setType("image/*");
+    try {
+      startActivityForResult(picker, 122);
+    } catch (Exception ignored) {
+      Toast.makeText(this, "No photo picker available on this phone.", Toast.LENGTH_SHORT).show();
+    }
+  }
   private TogetherSocket togetherSocket;
   private volatile boolean liveConnected;
   private boolean heartRefreshing;
@@ -4774,6 +4789,39 @@ public class MainActivity extends Activity implements SocialFeed.Host {
                               + " photo.");
                     }
                   });
+            }
+          });
+    }
+    if (request == 122 && result == RESULT_OK && data != null && data.getData() != null) {
+      final int target = widgetBgTarget;
+      final Runnable cb = widgetBgCallback;
+      final Uri uri = data.getData();
+      Toast.makeText(this, "Preparing widget background…", Toast.LENGTH_SHORT).show();
+      work.execute(
+          () -> {
+            try {
+              boolean saved = UniverseWidgets.saveBackground(this, uri, target);
+              main.post(
+                  () -> {
+                    if (saved) {
+                      String msg =
+                          target < 0
+                              ? "Background photo set for all widgets ♡"
+                              : "Background photo set for “" + UniverseWidgets.TITLES[target] + "” ♡";
+                      Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+                      if (cb != null) cb.run();
+                    } else {
+                      Toast.makeText(this, "Couldn’t read that photo. Try another.", Toast.LENGTH_SHORT).show();
+                    }
+                  });
+            } catch (Exception e) {
+              main.post(
+                  () ->
+                      Toast.makeText(
+                              this,
+                              "This picture couldn’t be prepared. Try another photo.",
+                              Toast.LENGTH_SHORT)
+                          .show());
             }
           });
     }

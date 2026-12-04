@@ -440,50 +440,429 @@ final class Messages {
   }
 
   void widgets() {
-    worker.execute(
+    Dialog dialog = ui.fullScreenDialog();
+    LinearLayout outer = ui.column();
+    outer.setBackgroundColor(Ui.BG);
+    ui.applyWindowInsets(outer, 0, 8, 0, 0);
+    LinearLayout header = ui.row(8);
+    header.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), ui.dp(10));
+    LinearLayout titleCol = ui.column();
+    titleCol.addView(ui.label("HOME SCREEN STUDIO"));
+    ui.add(titleCol, ui.title("Our home-screen widgets", 20), 2);
+    header.addView(titleCol, new LinearLayout.LayoutParams(0, -2, 1));
+    header.addView(ui.pillButton("Done", false, dialog::dismiss));
+    outer.addView(header);
+
+    LinearLayout box = ui.column();
+    box.setPadding(ui.dp(20), ui.dp(6), ui.dp(20), ui.dp(28));
+    LinearLayout bgStudioSlot = ui.column();
+    box.addView(bgStudioSlot);
+    LinearLayout infoCard = ui.card(box, android.graphics.Color.WHITE);
+    infoCard.addView(ui.label("HOW TO ADD"));
+    ui.add(
+        infoCard,
+        ui.text(
+            "Long-press your Home Screen, choose Widgets, then find Asechka. “Our time together” shows all your time milestones plus selected mood.",
+            13,
+            Ui.MUTED),
+        6);
+    LinearLayout previewsSlot = ui.column();
+    box.addView(previewsSlot);
+    outer.addView(ui.scroll(box), new LinearLayout.LayoutParams(-1, 0, 1));
+    dialog.setContentView(outer);
+    dialog.show();
+    outer.requestApplyInsets();
+    dialog.getWindow().setLayout(-1, -1);
+
+    final Runnable[] reloadRef = new Runnable[1];
+    reloadRef[0] =
         () -> {
-          try {
-            java.util.List<RemoteViews> previews = UniverseWidgets.previews(activity, api);
-            main.post(
-                () -> {
-                  Dialog dialog = ui.fullScreenDialog();
-                  LinearLayout outer = ui.column();
-                  outer.setBackgroundColor(Ui.BG);
-                  ui.applyWindowInsets(outer, 0, 8, 0, 0);
-                  LinearLayout header = ui.row(8);
-                  header.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), ui.dp(10));
-                  LinearLayout titleCol = ui.column();
-                  titleCol.addView(ui.label("HOME SCREEN WINDOWS"));
-                  ui.add(titleCol, ui.title("Our home-screen widgets", 20), 2);
-                  header.addView(titleCol, new LinearLayout.LayoutParams(0, -2, 1));
-                  header.addView(ui.pillButton("Done", false, dialog::dismiss));
-                  outer.addView(header);
-                  LinearLayout box = ui.column();
-                  box.setPadding(ui.dp(20), ui.dp(6), ui.dp(20), ui.dp(28));
-                  LinearLayout infoCard = ui.card(box, android.graphics.Color.WHITE);
-                  infoCard.addView(ui.label("HOW TO ADD"));
-                  ui.add(
-                      infoCard,
-                      ui.text(
-                          "Long-press your Home Screen, choose Widgets, then find Asechka. Add any of these six little windows. Tap a widget to open the app and sync.",
-                          14,
-                          Ui.MUTED),
-                      6);
-                  for (RemoteViews preview : previews) {
-                    View card = preview.apply(activity, box);
-                    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, ui.dp(164));
-                    p.topMargin = ui.dp(14);
-                    box.addView(card, p);
-                  }
-                  outer.addView(ui.scroll(box), new LinearLayout.LayoutParams(-1, 0, 1));
-                  dialog.setContentView(outer);
-                  dialog.show();
-                  outer.requestApplyInsets();
-                  dialog.getWindow().setLayout(-1, -1);
-                });
-          } catch (Exception ignored) {
+          if (!dialog.isShowing()) return;
+          bgStudioSlot.removeAllViews();
+          LinearLayout bgCard = ui.card(bgStudioSlot, android.graphics.Color.WHITE);
+          ((LinearLayout.LayoutParams) bgCard.getLayoutParams()).topMargin = 0;
+          boolean hasAll = UniverseWidgets.hasExactBackground(activity, -1);
+          boolean hasAny = UniverseWidgets.hasAnyBackground(activity);
+          LinearLayout bgTop = ui.row(12);
+          bgTop.setGravity(Gravity.CENTER_VERTICAL);
+          android.graphics.Bitmap thumb = UniverseWidgets.loadThumbnail(activity, -1);
+          if (thumb != null) {
+            ImageView previewThumb = new ImageView(activity);
+            previewThumb.setImageBitmap(thumb);
+            previewThumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            previewThumb.setBackground(ui.shape(Ui.PALE, 14));
+            previewThumb.setClipToOutline(true);
+            bgTop.addView(previewThumb, new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
+          } else {
+            TextView iconBox = ui.text("🖼", 20, Ui.PURPLE);
+            iconBox.setGravity(Gravity.CENTER);
+            iconBox.setBackground(ui.shape(Ui.PALE, 14));
+            bgTop.addView(iconBox, new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
           }
+          LinearLayout bgCopy = ui.column();
+          bgCopy.addView(ui.label("WIDGET BACKGROUND STUDIO"));
+          ui.add(
+              bgCopy,
+              ui.title(hasAll ? "Custom photo active" : "Add, resize & position a photo", 15),
+              2);
+          ui.add(
+              bgCopy,
+              ui.text("Pick one photo for all widgets, or customize any widget below.", 12, Ui.MUTED),
+              2);
+          bgTop.addView(bgCopy, new LinearLayout.LayoutParams(0, -2, 1));
+          bgCard.addView(bgTop);
+
+          LinearLayout bgActions = ui.row(6);
+          Button pickAll =
+              ui.button(
+                  hasAll ? "Change photo" : "Choose photo",
+                  true,
+                  () -> {
+                    if (activity instanceof MainActivity) {
+                      ((MainActivity) activity)
+                          .pickWidgetBackground(
+                              -1,
+                              () -> {
+                                reloadRef[0].run();
+                                openWidgetPhotoEditor(-1, reloadRef[0]);
+                              });
+                    }
+                  });
+          bgActions.addView(pickAll, new LinearLayout.LayoutParams(0, ui.dp(42), 1));
+          if (hasAll) {
+            Button resizeAll =
+                ui.pillButton(
+                    "Resize",
+                    false,
+                    () -> openWidgetPhotoEditor(-1, reloadRef[0]));
+            bgActions.addView(resizeAll, new LinearLayout.LayoutParams(-2, ui.dp(42)));
+            Button clearAll =
+                ui.pillButton(
+                    "Remove",
+                    false,
+                    () -> {
+                      UniverseWidgets.clearBackground(activity, -1);
+                      Toast.makeText(activity, "Restored signature gradient backdrop ♡", Toast.LENGTH_SHORT)
+                          .show();
+                      reloadRef[0].run();
+                    });
+            bgActions.addView(clearAll, new LinearLayout.LayoutParams(-2, ui.dp(42)));
+          }
+          ui.add(bgCard, bgActions, 12);
+
+          if (hasAny) {
+            ui.add(bgCard, ui.label("PHOTO OVERLAY TINT"), 12);
+            LinearLayout dimRow = ui.row(6);
+            int currentDim = UniverseWidgets.getDimMode(activity);
+            String[] dimLabels = {"Soft", "Balanced", "Deep"};
+            for (int m = 0; m < dimLabels.length; m++) {
+              final int mode = m;
+              Button b = ui.pillButton(dimLabels[m], currentDim == mode, () -> {
+                UniverseWidgets.setDimMode(activity, mode);
+                reloadRef[0].run();
+              });
+              b.setTextSize(12);
+              b.setMinHeight(ui.dp(34));
+              b.setMinimumHeight(ui.dp(34));
+              dimRow.addView(b, new LinearLayout.LayoutParams(0, ui.dp(34), 1));
+            }
+            ui.add(bgCard, dimRow, 6);
+          }
+
+          worker.execute(
+              () -> {
+                try {
+                  java.util.List<RemoteViews> previews = UniverseWidgets.previews(activity, api);
+                  main.post(
+                      () -> {
+                        if (!dialog.isShowing()) return;
+                        previewsSlot.removeAllViews();
+                        String partner = "asnat".equals(actor.get()) ? "Youssef" : "Asnat";
+                        for (int i = 0; i < previews.size(); i++) {
+                          final int kind = i;
+                          LinearLayout rowHead = ui.row(6);
+                          rowHead.setGravity(Gravity.CENTER_VERTICAL);
+                          LinearLayout rowTitle = ui.column();
+                          TextView name =
+                              ui.text(
+                                  kind < UniverseWidgets.TITLES.length ? UniverseWidgets.TITLES[kind] : "Widget",
+                                  13,
+                                  Ui.INK);
+                          Compat.font(name, R.font.dm_sans, 700);
+                          rowTitle.addView(name);
+                          String subCopy = null;
+                          if (kind == 4) subCopy = "All time milestones + " + partner + "’s mood";
+                          else if (kind == 6) subCopy = partner + "’s Missing you / Sending a kiss status";
+                          else if (kind == 7) subCopy = "Pinned Love Jar note on Home";
+                          else if (kind == 8) subCopy = "Shared Song of the Moment";
+                          else if (kind == 9) subCopy = "Next monthiversary, anniversary & milestone";
+                          if (subCopy != null) {
+                            TextView sub = ui.text(subCopy, 11, Ui.PURPLE);
+                            Compat.font(sub, R.font.dm_sans, 600);
+                            rowTitle.addView(sub);
+                          }
+                          rowHead.addView(rowTitle, new LinearLayout.LayoutParams(0, -2, 1));
+                          boolean hasOwn = UniverseWidgets.hasExactBackground(activity, kind);
+                          Button photoBtn =
+                              ui.pillButton(
+                                  hasOwn ? "Change" : "+ Photo",
+                                  hasOwn,
+                                  () -> {
+                                    if (activity instanceof MainActivity) {
+                                      ((MainActivity) activity)
+                                          .pickWidgetBackground(
+                                              kind,
+                                              () -> {
+                                                reloadRef[0].run();
+                                                openWidgetPhotoEditor(kind, reloadRef[0]);
+                                              });
+                                    }
+                                  });
+                          photoBtn.setTextSize(11);
+                          photoBtn.setMinHeight(ui.dp(30));
+                          photoBtn.setMinimumHeight(ui.dp(30));
+                          photoBtn.setPadding(ui.dp(10), ui.dp(4), ui.dp(10), ui.dp(4));
+                          rowHead.addView(photoBtn);
+                          if (hasOwn) {
+                            Button resizeBtn =
+                                ui.pillButton(
+                                    "Position",
+                                    false,
+                                    () -> openWidgetPhotoEditor(kind, reloadRef[0]));
+                            resizeBtn.setTextSize(11);
+                            resizeBtn.setMinHeight(ui.dp(30));
+                            resizeBtn.setMinimumHeight(ui.dp(30));
+                            resizeBtn.setPadding(ui.dp(9), ui.dp(4), ui.dp(9), ui.dp(4));
+                            rowHead.addView(resizeBtn);
+                            Button resetBtn =
+                                ui.pillButton(
+                                    "Reset",
+                                    false,
+                                    () -> {
+                                      UniverseWidgets.clearBackground(activity, kind);
+                                      reloadRef[0].run();
+                                    });
+                            resetBtn.setTextSize(11);
+                            resetBtn.setMinHeight(ui.dp(30));
+                            resetBtn.setMinimumHeight(ui.dp(30));
+                            resetBtn.setPadding(ui.dp(9), ui.dp(4), ui.dp(9), ui.dp(4));
+                            rowHead.addView(resetBtn);
+                          }
+                          ui.add(previewsSlot, rowHead, 16);
+                          View card = previews.get(i).apply(activity, previewsSlot);
+                          LinearLayout.LayoutParams p =
+                              new LinearLayout.LayoutParams(-1, ui.dp(kind == 4 || kind == 9 ? 182 : 164));
+                          p.topMargin = ui.dp(6);
+                          previewsSlot.addView(card, p);
+                        }
+                      });
+                } catch (Exception ignored) {
+                }
+              });
+        };
+    reloadRef[0].run();
+  }
+
+  private void openWidgetPhotoEditor(int targetKind, Runnable onSaved) {
+    final android.graphics.Bitmap src = UniverseWidgets.loadExactSourceBitmap(activity, targetKind);
+    if (src == null) return;
+    Dialog editor = ui.fullScreenDialog();
+    LinearLayout outer = ui.column();
+    outer.setBackgroundColor(Ui.BG);
+    ui.applyWindowInsets(outer, 0, 8, 0, 0);
+    LinearLayout header = ui.row(8);
+    header.setPadding(ui.dp(20), ui.dp(10), ui.dp(20), ui.dp(10));
+    LinearLayout titleCol = ui.column();
+    titleCol.addView(ui.label("RESIZE & POSITION"));
+    String heading =
+        targetKind >= 0 && targetKind < UniverseWidgets.TITLES.length
+            ? UniverseWidgets.TITLES[targetKind]
+            : "All widgets background";
+    ui.add(titleCol, ui.title(heading, 19), 2);
+    header.addView(titleCol, new LinearLayout.LayoutParams(0, -2, 1));
+    header.addView(ui.pillButton("Cancel", false, editor::dismiss));
+    outer.addView(header);
+
+    LinearLayout box = ui.column();
+    box.setPadding(ui.dp(20), ui.dp(6), ui.dp(20), ui.dp(28));
+    ui.add(
+        box,
+        ui.text(
+            "Drag directly on the widget preview to move your photo, pinch or drag the sliders to zoom and frame it.",
+            13,
+            Ui.MUTED),
+        0);
+
+    final float[] state = UniverseWidgets.getExactFrame(activity, targetKind); // [scale, ox, oy]
+    final int[] dimState = {UniverseWidgets.getDimMode(activity)};
+    final android.graphics.Bitmap[] currentBmp = {null};
+
+    ImageView preview = new ImageView(activity);
+    preview.setScaleType(ImageView.ScaleType.FIT_XY);
+    LinearLayout.LayoutParams prevParams = new LinearLayout.LayoutParams(-1, ui.dp(178));
+    prevParams.topMargin = ui.dp(14);
+    box.addView(preview, prevParams);
+
+    LinearLayout controlsCard = ui.card(box, android.graphics.Color.WHITE);
+    TextView zoomLabel = ui.label("ZOOM · 1.00x");
+    controlsCard.addView(zoomLabel);
+    SeekBar zoomBar = new SeekBar(activity);
+    zoomBar.setMax(200);
+    zoomBar.setProgress(Math.round((state[0] - 1f) * 100f));
+    ui.add(controlsCard, zoomBar, 4);
+
+    TextView horizLabel = ui.label("HORIZONTAL POSITION · 0%");
+    ui.add(controlsCard, horizLabel, 10);
+    SeekBar horizBar = new SeekBar(activity);
+    horizBar.setMax(200);
+    horizBar.setProgress(Math.round((state[1] + 1f) * 100f));
+    ui.add(controlsCard, horizBar, 4);
+
+    TextView vertLabel = ui.label("VERTICAL POSITION · 0%");
+    ui.add(controlsCard, vertLabel, 10);
+    SeekBar vertBar = new SeekBar(activity);
+    vertBar.setMax(200);
+    vertBar.setProgress(Math.round((state[2] + 1f) * 100f));
+    ui.add(controlsCard, vertBar, 4);
+
+    final Runnable renderPreview =
+        () -> {
+          zoomLabel.setText(String.format(Locale.US, "ZOOM · %.2fx", state[0]));
+          horizLabel.setText(String.format(Locale.US, "HORIZONTAL POSITION · %d%%", Math.round(state[1] * 100f)));
+          vertLabel.setText(String.format(Locale.US, "VERTICAL POSITION · %d%%", Math.round(state[2] * 100f)));
+          android.graphics.Bitmap next =
+              UniverseWidgets.renderFramedBitmap(src, 560, 280, 42f, state[0], state[1], state[2], dimState[0]);
+          if (next != null) {
+            android.graphics.Bitmap old = currentBmp[0];
+            currentBmp[0] = next;
+            preview.setImageBitmap(next);
+            if (old != null && !old.isRecycled()) old.recycle();
+          }
+        };
+
+    SeekBar.OnSeekBarChangeListener sliderListener =
+        new SeekBar.OnSeekBarChangeListener() {
+          @Override
+          public void onProgressChanged(SeekBar bar, int p, boolean fromUser) {
+            if (!fromUser) return;
+            if (bar == zoomBar) state[0] = 1f + p / 100f;
+            else if (bar == horizBar) state[1] = (p - 100f) / 100f;
+            else if (bar == vertBar) state[2] = (p - 100f) / 100f;
+            renderPreview.run();
+          }
+          @Override public void onStartTrackingTouch(SeekBar b) {}
+          @Override public void onStopTrackingTouch(SeekBar b) {}
+        };
+    zoomBar.setOnSeekBarChangeListener(sliderListener);
+    horizBar.setOnSeekBarChangeListener(sliderListener);
+    vertBar.setOnSeekBarChangeListener(sliderListener);
+
+    ScaleGestureDetector scaleDetector =
+        new ScaleGestureDetector(
+            activity,
+            new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+              @Override
+              public boolean onScale(ScaleGestureDetector d) {
+                state[0] = Math.max(1f, Math.min(3f, state[0] * d.getScaleFactor()));
+                zoomBar.setProgress(Math.round((state[0] - 1f) * 100f));
+                renderPreview.run();
+                return true;
+              }
+            });
+    final float[] lastTouch = {0f, 0f};
+    final boolean[] dragging = {false};
+    preview.setOnTouchListener(
+        (v, ev) -> {
+          scaleDetector.onTouchEvent(ev);
+          if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
+          if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            lastTouch[0] = ev.getX();
+            lastTouch[1] = ev.getY();
+            dragging[0] = true;
+          } else if (ev.getActionMasked() == MotionEvent.ACTION_MOVE && dragging[0] && !scaleDetector.isInProgress()) {
+            float dx = (ev.getX() - lastTouch[0]) / Math.max(1f, v.getWidth() * 0.45f);
+            float dy = (ev.getY() - lastTouch[1]) / Math.max(1f, v.getHeight() * 0.45f);
+            lastTouch[0] = ev.getX();
+            lastTouch[1] = ev.getY();
+            state[1] = Math.max(-1f, Math.min(1f, state[1] + dx));
+            state[2] = Math.max(-1f, Math.min(1f, state[2] + dy));
+            horizBar.setProgress(Math.round((state[1] + 1f) * 100f));
+            vertBar.setProgress(Math.round((state[2] + 1f) * 100f));
+            renderPreview.run();
+          } else if (ev.getActionMasked() == MotionEvent.ACTION_UP || ev.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+            dragging[0] = false;
+          }
+          return true;
         });
+
+    ui.add(controlsCard, ui.label("PHOTO OVERLAY TINT"), 12);
+    LinearLayout tintRow = ui.row(6);
+    String[] dimLabels = {"Soft", "Balanced", "Deep"};
+    Button[] tintButtons = new Button[3];
+    final Runnable[] refreshTintButtons = new Runnable[1];
+    refreshTintButtons[0] =
+        () -> {
+          for (int m = 0; m < 3; m++) {
+            boolean active = dimState[0] == m;
+            tintButtons[m].setBackground(ui.shape(active ? Ui.PURPLE : Ui.PALE, 20));
+            tintButtons[m].setTextColor(active ? android.graphics.Color.WHITE : Ui.PURPLE);
+          }
+        };
+    for (int m = 0; m < 3; m++) {
+      final int mode = m;
+      Button b = ui.pillButton(dimLabels[m], dimState[0] == mode, () -> {
+        dimState[0] = mode;
+        refreshTintButtons[0].run();
+        renderPreview.run();
+      });
+      b.setTextSize(12);
+      b.setMinHeight(ui.dp(34));
+      b.setMinimumHeight(ui.dp(34));
+      tintButtons[m] = b;
+      tintRow.addView(b, new LinearLayout.LayoutParams(0, ui.dp(34), 1));
+    }
+    ui.add(controlsCard, tintRow, 6);
+
+    LinearLayout footerRow = ui.row(8);
+    Button resetBtn =
+        ui.button(
+            "Center & Reset",
+            false,
+            () -> {
+              state[0] = 1f;
+              state[1] = 0f;
+              state[2] = 0f;
+              zoomBar.setProgress(0);
+              horizBar.setProgress(100);
+              vertBar.setProgress(100);
+              renderPreview.run();
+            });
+    Button saveBtn =
+        ui.button(
+            "Save framing ♡",
+            true,
+            () -> {
+              UniverseWidgets.setDimMode(activity, dimState[0]);
+              UniverseWidgets.setFrame(activity, targetKind, state[0], state[1], state[2]);
+              Toast.makeText(activity, "Saved photo position & zoom ♡", Toast.LENGTH_SHORT).show();
+              editor.dismiss();
+              if (onSaved != null) onSaved.run();
+            });
+    footerRow.addView(resetBtn, new LinearLayout.LayoutParams(0, ui.dp(44), 1));
+    footerRow.addView(saveBtn, new LinearLayout.LayoutParams(0, ui.dp(44), 1));
+    ui.add(controlsCard, footerRow, 16);
+
+    outer.addView(ui.scroll(box), new LinearLayout.LayoutParams(-1, 0, 1));
+    editor.setContentView(outer);
+    editor.setOnDismissListener(
+        d -> {
+          if (currentBmp[0] != null && !currentBmp[0].isRecycled()) currentBmp[0].recycle();
+          if (!src.isRecycled()) src.recycle();
+        });
+    renderPreview.run();
+    editor.show();
+    outer.requestApplyInsets();
+    editor.getWindow().setLayout(-1, -1);
   }
 
   void history() {

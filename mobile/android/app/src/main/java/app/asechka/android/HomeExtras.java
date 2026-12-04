@@ -670,6 +670,7 @@ final class HomeExtras {
                   }
                   if (pendingWrites == 0) {
                     if (failedCount > 0) pendingVibeId = "";
+                    UniverseWidgets.updateAll(activity);
                     main.removeCallbacks(settle);
                     main.removeCallbacks(flush);
                     if (!closed) main.postDelayed(settle, 1100);
@@ -1224,6 +1225,7 @@ final class HomeExtras {
       }
       main.post(() -> {
         Toast.makeText(activity, clean.isEmpty() ? "Cleared status line" : "Updated status: “" + clean + "” ♡", Toast.LENGTH_SHORT).show();
+        UniverseWidgets.updateAll(activity);
         update();
         flush.run();
       });

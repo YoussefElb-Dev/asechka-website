@@ -26,7 +26,8 @@ struct HomeHub:View {
     @State private var widgetGallerySheet=false
     @State private var promptDraft=""
     @State private var promptSavedNote=""
-    @AppStorage("chosen-home-widgets") private var chosenWidgets="5"
+    @AppStorage("chosen-home-widgets") private var chosenWidgets="4"
+    @State private var widgetStyleRevision=WidgetSnapshot.loadStyleConfig().revision
     @EnvironmentObject private var universe:UniverseStore
     @Environment(\.accessibilityReduceMotion) private var reduced
     @AppStorage("motion-paused") private var paused=false
@@ -193,7 +194,7 @@ struct HomeHub:View {
                 Button{Touch.tap();open(BookRoute(personal:route.3,chapter:route.4))}label:{Label(route.0,systemImage:route.2).font(.system(size:12,weight:.medium)).foregroundColor(Palette.purple).multilineTextAlignment(.center).frame(maxWidth:.infinity,minHeight:44).padding(.horizontal,5).background(.white,in:RoundedRectangle(cornerRadius:16,style:.continuous)).overlay(RoundedRectangle(cornerRadius:16,style:.continuous).stroke(Palette.purple.opacity(0.09),lineWidth:1))}.accessibilityLabel(route.0).accessibilityHint(route.1)
             }}
             HomeLocationCard(model:universe.liveLocation,onNudge:{Touch.tap(true);HeartRain.shared.burst(from:CGPoint(x:UIScreen.main.bounds.midX,y:220));do{try universe.sendNudge();universe.showToast("Nudge sent to \(universe.partner) 💫")}catch{universe.error=error.localizedDescription}})
-        }.padding(.horizontal,16).sheet(isPresented:$filmCamera){FilmView()}.sheet(isPresented:$timeVault){TimeVaultWebView()}.sheet(isPresented:$musicSearch){MusicSearchView(forMoment:true)}.sheet(isPresented:$statusNoteEditor){StatusNoteSheet(draft:$statusNoteDraft)}.sheet(isPresented:$promptHistorySheet){PromptHistorySheet()}.sheet(isPresented:$widgetGallerySheet){NavigationStack{WidgetGallery()}}
+        }.padding(.horizontal,16).sheet(isPresented:$filmCamera){FilmView()}.sheet(isPresented:$timeVault){TimeVaultWebView()}.sheet(isPresented:$musicSearch){MusicSearchView(forMoment:true)}.sheet(isPresented:$statusNoteEditor){StatusNoteSheet(draft:$statusNoteDraft)}.sheet(isPresented:$promptHistorySheet){PromptHistorySheet()}.sheet(isPresented:$widgetGallerySheet,onDismiss:{widgetStyleRevision=WidgetSnapshot.loadStyleConfig().revision}){NavigationStack{WidgetGallery()}}
     }
     private var heartCard:some View {
         let baseTotal=totalHearts
@@ -395,20 +396,11 @@ struct HomeHub:View {
         }.frame(maxWidth:.infinity,alignment:.leading).padding(14).background(Palette.blue,in:RoundedRectangle(cornerRadius:18)).overlay(RoundedRectangle(cornerRadius:18).stroke(Palette.purple.opacity(0.12),lineWidth:1))
     }
     private var chosenWidgetKinds:[Int] {
-        chosenWidgets.split(separator:",").compactMap{Int($0)}.filter{(0..<6).contains($0)}
+        chosenWidgets.split(separator:",").compactMap{Int($0)}.filter{(0..<WidgetPresentation.titles.count).contains($0)}
     }
     private var liveWidgetSnapshot:WidgetSnapshot {
-        var v=WidgetSnapshot()
-        v.actor=universe.actor
-        v.quotes=universe.memories.quotes.compactMap(\.text)
-        v.ledger=universe.heartDays
-        v.asnat=universe.heartDays.values.reduce(0){$0+($1["asechka"] ?? 0)}
-        v.youssef=universe.heartDays.values.reduce(0){$0+($1["me"] ?? 0)}
-        v.lastAsnat=universe.hearts["asechka"] ?? ""
-        v.lastYoussef=universe.hearts["me"] ?? ""
-        v.since=BookDates.instant((universe.keepsakes["since"] as? [String:Any])?["startedAt"] as? String ?? "")?.timeIntervalSince1970 ?? 1792184460
-        if let pv=activeVibe(for:other) { v.partnerVibe="\(pv.symbol) \(universe.partner): \(pv.label)" }
-        if let ps=activeStatusNote(for:other) { v.partnerStatus="💬 \(universe.partner): “\(ps.text)”" }
+        var v=WidgetBridge.makeSnapshot(from:universe)
+        v.backgroundRevision=widgetStyleRevision
         v.saved=Date().timeIntervalSince1970
         return v
     }
@@ -425,11 +417,12 @@ struct HomeHub:View {
                 }
             }
             ForEach(kinds,id:\.self){kind in
-                UniverseWidgetView(entry:UniverseEntry(date:Date(),value:snapshot),kind:kind)
-                    .frame(height:156)
-                    .background(Palette.gradient)
-                    .clipShape(RoundedRectangle(cornerRadius:22,style:.continuous))
-                    .overlay(RoundedRectangle(cornerRadius:22,style:.continuous).stroke(Palette.purple.opacity(0.12),lineWidth:1))
+                UniverseWidgetCard(entry:UniverseEntry(date:Date(),value:snapshot),kind:kind,previewFamily:.systemMedium)
+                    .id("home-widget-\(kind)-\(widgetStyleRevision)")
+                    .frame(height:kind == 4 ? 174 : 162)
+                    .clipShape(RoundedRectangle(cornerRadius:24,style:.continuous))
+                    .overlay(RoundedRectangle(cornerRadius:24,style:.continuous).stroke(Palette.purple.opacity(0.14),lineWidth:1))
+                    .shadow(color:Palette.purple.opacity(0.08),radius:8,y:3)
             }
         }
     }

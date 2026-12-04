@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import PhotosUI
 import WidgetKit
 
 struct LittleMessage:Codable,Identifiable,Equatable {
@@ -92,12 +93,204 @@ struct MessagePopupWindow:UIViewRepresentable {
     }
 }
 
+private struct WidgetPhotoEditorTarget: Identifiable {
+    let id = UUID()
+    let kind: Int? // nil = all widgets
+}
+
+struct WidgetPhotoEditorSheet: View {
+    let targetKind: Int?
+    let snapshot: WidgetSnapshot
+    @Binding var bgDim: Double
+    var onSaved: () -> Void
+    @EnvironmentObject private var universe: UniverseStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var frame: WidgetPhotoFrame
+    @State private var dragStart: CGPoint? = nil
+    @State private var pinchStartScale: Double? = nil
+    @State private var previewSize = 1
+
+    init(targetKind: Int?, snapshot: WidgetSnapshot, bgDim: Binding<Double>, onSaved: @escaping () -> Void) {
+        self.targetKind = targetKind
+        self.snapshot = snapshot
+        self._bgDim = bgDim
+        self.onSaved = onSaved
+        self._frame = State(initialValue: WidgetSnapshot.exactPhotoFrame(for: targetKind))
+    }
+
+    private var previewKind: Int { targetKind ?? 4 }
+    private var previewFamily: WidgetFamily { previewSize == 0 ? .systemSmall : (previewSize == 2 ? .systemLarge : .systemMedium) }
+    private var previewPhoto: UIImage? { WidgetSnapshot.loadExactBackgroundData(for: targetKind).flatMap { UIImage(data: $0) } }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    Text("Drag directly on the widget to move the photo, pinch or use the sliders to zoom and frame it perfectly.")
+                        .font(.subheadline)
+                        .foregroundColor(Palette.muted)
+
+                    Picker("Preview size", selection: $previewSize) {
+                        Text("Small").tag(0)
+                        Text("Medium").tag(1)
+                        Text("Large").tag(2)
+                    }.pickerStyle(.segmented)
+
+                    // Live interactive widget preview with drag & pinch
+                    let previewW: CGFloat? = previewSize == 0 ? 174 : nil
+                    let previewH: CGFloat = previewSize == 0 ? 174 : (previewSize == 2 ? 320 : 178)
+                    HStack {
+                        if previewSize == 0 { Spacer(minLength: 0) }
+                        UniverseWidgetCard(
+                            entry: UniverseEntry(date: Date(), value: snapshot),
+                            kind: previewKind,
+                            previewFamily: previewFamily,
+                            photoOverride: previewPhoto,
+                            frameOverride: frame,
+                            dimOverride: bgDim
+                        )
+                        .frame(width: previewW, height: previewH)
+                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Palette.purple.opacity(0.45), lineWidth: 2))
+                        .shadow(color: Palette.purple.opacity(0.14), radius: 12, y: 5)
+                        .contentShape(Rectangle())
+                        .gesture(
+                            DragGesture()
+                                .onChanged { value in
+                                    let start = dragStart ?? CGPoint(x: frame.offsetX, y: frame.offsetY)
+                                    if dragStart == nil { dragStart = start }
+                                    let dx = Double(value.translation.width) / 110.0
+                                    let dy = Double(value.translation.height) / 110.0
+                                    frame.offsetX = min(1.0, max(-1.0, start.x + dx))
+                                    frame.offsetY = min(1.0, max(-1.0, start.y + dy))
+                                }
+                                .onEnded { _ in dragStart = nil }
+                        )
+                        .simultaneousGesture(
+                            MagnificationGesture()
+                                .onChanged { value in
+                                    let base = pinchStartScale ?? frame.scale
+                                    if pinchStartScale == nil { pinchStartScale = base }
+                                    frame.scale = min(3.0, max(1.0, base * Double(value)))
+                                }
+                                .onEnded { _ in pinchStartScale = nil }
+                        )
+                        if previewSize == 0 { Spacer(minLength: 0) }
+                    }
+
+                    VStack(alignment: .leading, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("ZOOM").font(.system(size: 10, weight: .bold)).tracking(1.4).foregroundColor(Palette.purple)
+                                Spacer()
+                                Text(String(format: "%.2fx", frame.scale)).font(.caption.monospacedDigit()).foregroundColor(Palette.muted)
+                            }
+                            Slider(value: $frame.scale, in: 1.0...3.0, step: 0.02).tint(Palette.purple)
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("HORIZONTAL POSITION").font(.system(size: 10, weight: .bold)).tracking(1.4).foregroundColor(Palette.purple)
+                                Spacer()
+                                Text("\(Int(frame.offsetX * 100))%").font(.caption.monospacedDigit()).foregroundColor(Palette.muted)
+                            }
+                            Slider(value: $frame.offsetX, in: -1.0...1.0, step: 0.02).tint(Palette.purple)
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("VERTICAL POSITION").font(.system(size: 10, weight: .bold)).tracking(1.4).foregroundColor(Palette.purple)
+                                Spacer()
+                                Text("\(Int(frame.offsetY * 100))%").font(.caption.monospacedDigit()).foregroundColor(Palette.muted)
+                            }
+                            Slider(value: $frame.offsetY, in: -1.0...1.0, step: 0.02).tint(Palette.purple)
+                        }
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("PHOTO OVERLAY TINT").font(.system(size: 10, weight: .bold)).tracking(1.4).foregroundColor(Palette.purple)
+                            HStack(spacing: 6) {
+                                ForEach([(0.26, "Soft"), (0.42, "Balanced"), (0.58, "Deep")], id: \.0) { option in
+                                    let active = abs(bgDim - option.0) < 0.06
+                                    Button {
+                                        bgDim = option.0
+                                        Touch.tap()
+                                    } label: {
+                                        Text(option.1)
+                                            .font(.system(size: 12, weight: .semibold))
+                                            .frame(maxWidth: .infinity).padding(.vertical, 8)
+                                            .background(active ? Palette.purple : Palette.background, in: Capsule())
+                                            .foregroundColor(active ? .white : Palette.ink)
+                                    }
+                                }
+                            }
+                        }
+                        HStack(spacing: 10) {
+                            Button {
+                                frame = WidgetPhotoFrame()
+                                Touch.tap()
+                            } label: {
+                                Label("Center & Reset", systemImage: "arrow.counterclockwise")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .frame(maxWidth: .infinity).padding(.vertical, 11)
+                                    .background(Palette.lavender, in: Capsule())
+                                    .foregroundColor(Palette.purple)
+                            }
+                            Button {
+                                WidgetBridge.setBackgroundDim(bgDim, store: universe)
+                                WidgetBridge.setBackgroundFrame(frame, for: targetKind, store: universe)
+                                onSaved()
+                                Touch.tap(true)
+                                dismiss()
+                            } label: {
+                                Text("Save framing ♡")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .frame(maxWidth: .infinity).padding(.vertical, 11)
+                                    .background(Palette.purple, in: Capsule())
+                                    .foregroundColor(.white)
+                            }
+                        }
+                    }.card()
+                }.padding(20)
+            }
+            .background(Palette.background)
+            .navigationTitle(targetKind == nil ? "Resize & Position" : WidgetPresentation.titles[targetKind!])
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+        }
+    }
+}
+
 struct WidgetGallery:View {
     @EnvironmentObject private var universe:UniverseStore
-    @AppStorage("chosen-home-widgets") private var chosenWidgets="5"
+    @AppStorage("chosen-home-widgets") private var chosenWidgets="4"
     @State private var refreshed=false
+    @State private var previewSize=1 // 0: Small, 1: Medium, 2: Large
+    @State private var bgRevision=WidgetSnapshot.loadStyleConfig().revision
+    @State private var bgDim=WidgetSnapshot.loadStyleConfig().dim
+    @State private var allPhotoItem:PhotosPickerItem?
+    @State private var singlePhotoItem:PhotosPickerItem?
+    @State private var singlePhotoTarget:Int?=nil
+    @State private var photoEditor:WidgetPhotoEditorTarget?=nil
+    @State private var busyPhoto=false
+    @State private var photoStatus:String?=nil
+
     private var chosenSet:Set<Int> {
         Set(chosenWidgets.split(separator:",").compactMap{Int($0)})
+    }
+    private var previewFamily:WidgetFamily {
+        previewSize == 0 ? .systemSmall : (previewSize == 2 ? .systemLarge : .systemMedium)
+    }
+    private var hasAnyBackground:Bool {
+        WidgetSnapshot.hasCustomBackground(for:nil) || (0..<WidgetPresentation.titles.count).contains{WidgetSnapshot.hasCustomBackground(for:$0)}
+    }
+    private func widgetSubtitle(_ kind:Int) -> String? {
+        switch kind {
+        case 4: return "All time milestones + \(universe.partner)’s mood"
+        case 6: return "Shows \(universe.partner)’s Missing you / Sending a kiss status"
+        case 7: return "Your pinned Love Jar note right on Home"
+        case 8: return "Your shared Song of the Moment on repeat"
+        case 9: return "Next monthiversary, anniversary & day milestone"
+        default: return nil
+        }
     }
     private func toggleWidget(_ kind:Int) {
         var set=chosenSet
@@ -105,38 +298,232 @@ struct WidgetGallery:View {
         chosenWidgets=set.sorted().map(String.init).joined(separator:",")
         Touch.tap(true)
     }
+    private func applyPickedPhoto(_ item:PhotosPickerItem, target:Int?) {
+        busyPhoto=true
+        photoStatus=nil
+        Task {
+            defer { busyPhoto=false }
+            do {
+                guard let raw = try await item.loadTransferable(type:Data.self), raw.count <= 25_000_000 else {
+                    photoStatus="Choose a picture smaller than 25 MB."
+                    return
+                }
+                let prepared = try await Task.detached(priority:.userInitiated) { try WidgetBridge.prepareBackgroundPhoto(raw) }.value
+                WidgetBridge.setBackgroundImage(prepared, for:target, store:universe)
+                bgRevision = WidgetSnapshot.loadStyleConfig().revision
+                photoStatus = target == nil ? "Background photo set — adjust zoom & position below ♡" : "Custom photo set for “\(WidgetPresentation.titles[target!])” ♡"
+                Touch.tap(true)
+                photoEditor = WidgetPhotoEditorTarget(kind: target)
+            } catch {
+                photoStatus=error.localizedDescription
+            }
+        }
+    }
+    private func updateDim(_ value:Double) {
+        bgDim=value
+        WidgetBridge.setBackgroundDim(value, store:universe)
+        bgRevision = WidgetSnapshot.loadStyleConfig().revision
+        Touch.tap()
+    }
+    private var backgroundStudioCard:some View {
+        let hasAllBg = WidgetSnapshot.hasCustomBackground(for:nil)
+        return VStack(alignment:.leading,spacing:12){
+            HStack(spacing:10){
+                if let data = WidgetSnapshot.loadExactBackgroundData(for:nil), let img = UIImage(data:data) {
+                    Image(uiImage:img)
+                        .resizable().scaledToFill()
+                        .frame(width:48,height:48)
+                        .clipShape(RoundedRectangle(cornerRadius:14,style:.continuous))
+                        .overlay(RoundedRectangle(cornerRadius:14,style:.continuous).stroke(Palette.purple.opacity(0.25),lineWidth:1))
+                } else {
+                    Image(systemName:"photo.on.rectangle.angled")
+                        .font(.system(size:20,weight:.semibold))
+                        .foregroundColor(Palette.purple)
+                        .frame(width:48,height:48)
+                        .background(Palette.lavender,in:RoundedRectangle(cornerRadius:14,style:.continuous))
+                }
+                VStack(alignment:.leading,spacing:2){
+                    Text("WIDGET BACKGROUND STUDIO").font(.system(size:10,weight:.bold)).tracking(1.6).foregroundColor(Palette.purple)
+                    Text(hasAllBg ? "Custom photo active on widgets" : "Add, resize & position a photo")
+                        .font(.subheadline.weight(.semibold)).foregroundColor(Palette.ink)
+                    Text("Pick one photo for all widgets, or customize any widget below.")
+                        .font(.caption).foregroundColor(Palette.muted)
+                }
+            }
+            HStack(spacing:8){
+                PhotosPicker(selection:$allPhotoItem,matching:.images,photoLibrary:.shared()){
+                    Label(busyPhoto ? "Preparing…" : (hasAllBg ? "Change photo" : "Choose photo"),systemImage:"photo.badge.plus")
+                        .font(.system(size:12.5,weight:.semibold))
+                        .frame(maxWidth:.infinity).padding(.vertical,11)
+                        .background(Palette.purple,in:Capsule())
+                        .foregroundColor(.white)
+                }
+                .disabled(busyPhoto)
+                .accessibilityIdentifier("widget-bg-pick-all")
+                if hasAllBg {
+                    Button{
+                        photoEditor = WidgetPhotoEditorTarget(kind: nil)
+                        Touch.tap()
+                    }label:{
+                        Label("Resize",systemImage:"crop")
+                            .font(.system(size:12.5,weight:.semibold))
+                            .padding(.horizontal,13).padding(.vertical,11)
+                            .background(Palette.lavender,in:Capsule())
+                            .foregroundColor(Palette.purple)
+                    }
+                    .accessibilityIdentifier("widget-bg-position-all")
+                    Button(role:.destructive){
+                        WidgetBridge.setBackgroundImage(nil, for:nil, store:universe)
+                        bgRevision = WidgetSnapshot.loadStyleConfig().revision
+                        photoStatus="Restored signature gradient backdrop ♡"
+                        Touch.tap()
+                    }label:{
+                        Image(systemName:"trash")
+                            .font(.system(size:13,weight:.semibold))
+                            .padding(.horizontal,12).padding(.vertical,11)
+                            .background(Palette.background,in:Capsule())
+                            .foregroundColor(Palette.muted)
+                    }
+                    .accessibilityIdentifier("widget-bg-clear-all")
+                }
+            }
+            if hasAnyBackground {
+                VStack(alignment:.leading,spacing:6){
+                    Text("PHOTO OVERLAY TINT").font(.system(size:9.5,weight:.bold)).tracking(1.4).foregroundColor(Palette.muted)
+                    HStack(spacing:6){
+                        ForEach([(0.26,"Soft"),(0.42,"Balanced"),(0.58,"Deep")],id:\.0){option in
+                            let active = abs(bgDim - option.0) < 0.06
+                            Button{updateDim(option.0)}label:{
+                                Text(option.1)
+                                    .font(.system(size:12,weight:.semibold))
+                                    .frame(maxWidth:.infinity).padding(.vertical,7)
+                                    .background(active ? Palette.purple : Palette.background,in:Capsule())
+                                    .foregroundColor(active ? .white : Palette.ink)
+                            }
+                        }
+                    }
+                }
+            }
+            if let photoStatus {
+                Text(photoStatus).font(.caption.weight(.medium)).foregroundColor(Palette.purple)
+            }
+        }.card()
+    }
     var body:some View {ScrollView{VStack(alignment:.leading,spacing:16){
         Text("Tap any widget below to pin it right onto your Asechka Home screen, or add it to your iPhone Home Screen via Edit → Add Widget → Asechka.").font(.subheadline).foregroundColor(Palette.muted)
+        backgroundStudioCard
         VStack(alignment:.leading,spacing:10){
             Label(WidgetBridge.extensionPresent ? "Widget extension included":"Widget extension missing",systemImage:WidgetBridge.extensionPresent ? "checkmark.circle":"exclamationmark.circle").font(.subheadline.weight(.semibold)).accessibilityIdentifier("widget-extension-status")
             if !WidgetBridge.extensionPresent{Text("In Sideloadly, leave Remove App Extensions (Plug-ins) unchecked, then reinstall this IPA using the same Apple ID.").font(.caption)}
             Label(WidgetBridge.sharedDataAvailable ? "Shared widget data connected":"Live edge widget sync active",systemImage:"checkmark.circle").font(.subheadline).accessibilityIdentifier("widget-data-status")
-            Button{WidgetBridge.refresh(universe);refreshed=true;Touch.tap()}label:{Label(refreshed ? "Widgets refreshed":"Refresh widgets",systemImage:"arrow.clockwise")}.accessibilityIdentifier("refresh-widgets")
+            HStack{
+                Button{WidgetBridge.refresh(universe);bgRevision = WidgetSnapshot.loadStyleConfig().revision;refreshed=true;Touch.tap()}label:{Label(refreshed ? "Widgets refreshed":"Refresh widgets",systemImage:"arrow.clockwise")}.accessibilityIdentifier("refresh-widgets")
+                Spacer()
+            }
+            Picker("Preview size",selection:$previewSize){
+                Text("Small").tag(0)
+                Text("Medium").tag(1)
+                Text("Large").tag(2)
+            }.pickerStyle(.segmented)
         }.card()
-        ForEach(0..<6,id:\.self){kind in
+        let currentSnapshot = snapshot
+        ForEach(0..<WidgetPresentation.titles.count,id:\.self){kind in
             let selected=chosenSet.contains(kind)
-            Button{toggleWidget(kind)}label:{
-                VStack(alignment:.leading,spacing:8){
-                    HStack{
-                        Text(WidgetPresentation.titles[kind]).font(.system(size:13,weight:.semibold)).foregroundColor(Palette.ink)
-                        Spacer()
-                        Label(selected ? "Shown on Home":"Add to Home",systemImage:selected ? "checkmark.circle.fill":"plus.circle")
-                            .font(.system(size:12,weight:.semibold))
-                            .padding(.horizontal,10).padding(.vertical,4)
+            let hasOwnBg=WidgetSnapshot.hasCustomBackground(for:kind)
+            VStack(alignment:.leading,spacing:8){
+                HStack(spacing:6){
+                    VStack(alignment:.leading,spacing:1){
+                        Text(WidgetPresentation.titles[kind]).font(.system(size:13,weight:.bold)).foregroundColor(Palette.ink)
+                        if let sub = widgetSubtitle(kind) {
+                            Text(sub).font(.system(size:10.5,weight:.medium)).foregroundColor(Palette.purple)
+                        }
+                    }
+                    Spacer(minLength:4)
+                    PhotosPicker(selection:Binding(get:{singlePhotoTarget == kind ? singlePhotoItem : nil},set:{singlePhotoTarget=kind;singlePhotoItem=$0}),matching:.images,photoLibrary:.shared()){
+                        Image(systemName:hasOwnBg ? "photo.fill" : "photo.badge.plus")
+                            .font(.system(size:11.5,weight:.semibold))
+                            .padding(.horizontal,9).padding(.vertical,5)
+                            .background(hasOwnBg ? Palette.lavender : Color.white,in:Capsule())
+                            .overlay(Capsule().stroke(Palette.purple.opacity(0.22),lineWidth:1))
+                            .foregroundColor(Palette.purple)
+                    }
+                    .disabled(busyPhoto)
+                    .accessibilityLabel("Set background photo for \(WidgetPresentation.titles[kind])")
+                    if hasOwnBg {
+                        Button{
+                            photoEditor = WidgetPhotoEditorTarget(kind: kind)
+                            Touch.tap()
+                        }label:{
+                            Image(systemName:"crop")
+                                .font(.system(size:11.5,weight:.semibold))
+                                .padding(.horizontal,8).padding(.vertical,5)
+                                .background(Color.white,in:Capsule())
+                                .overlay(Capsule().stroke(Palette.purple.opacity(0.22),lineWidth:1))
+                                .foregroundColor(Palette.purple)
+                        }
+                        .accessibilityLabel("Resize and position photo for \(WidgetPresentation.titles[kind])")
+                        Button{
+                            WidgetBridge.setBackgroundImage(nil, for:kind, store:universe)
+                            bgRevision = WidgetSnapshot.loadStyleConfig().revision
+                            Touch.tap()
+                        }label:{
+                            Image(systemName:"xmark.circle.fill")
+                                .font(.system(size:14))
+                                .foregroundColor(Palette.muted)
+                        }
+                        .accessibilityLabel("Clear custom photo for \(WidgetPresentation.titles[kind])")
+                    }
+                    Button{toggleWidget(kind)}label:{
+                        Label(selected ? "On Home":"Pin",systemImage:selected ? "checkmark.circle.fill":"plus.circle")
+                            .font(.system(size:11.5,weight:.semibold))
+                            .padding(.horizontal,9).padding(.vertical,5)
                             .background(selected ? Palette.purple : Color.white,in:Capsule())
                             .foregroundColor(selected ? .white : Palette.purple)
                     }
-                    UniverseWidgetView(entry:UniverseEntry(date:Date(),value:snapshot),kind:kind)
-                        .frame(height:164)
-                        .background(Palette.gradient)
-                        .clipShape(RoundedRectangle(cornerRadius:24))
-                        .overlay(RoundedRectangle(cornerRadius:24).stroke(selected ? Palette.purple : Color.clear,lineWidth:2))
+                    .buttonStyle(.plain)
                 }
+                Button{toggleWidget(kind)}label:{
+                    let previewWidth:CGFloat? = previewSize == 0 ? 168 : nil
+                    let previewHeight:CGFloat = previewSize == 0 ? 168 : (previewSize == 2 ? 336 : (kind == 4 || kind == 9 ? 174 : 164))
+                    HStack{
+                        if previewSize == 0 { Spacer(minLength:0) }
+                        UniverseWidgetCard(entry:UniverseEntry(date:Date(),value:currentSnapshot),kind:kind,previewFamily:previewFamily)
+                            .id("widget-\(kind)-\(bgRevision)-\(previewSize)")
+                            .frame(width:previewWidth,height:previewHeight)
+                            .clipShape(RoundedRectangle(cornerRadius:24,style:.continuous))
+                            .overlay(RoundedRectangle(cornerRadius:24,style:.continuous).stroke(selected ? Palette.purple : Palette.purple.opacity(0.14),lineWidth:selected ? 2 : 1))
+                            .shadow(color:Palette.purple.opacity(0.10),radius:10,y:4)
+                        if previewSize == 0 { Spacer(minLength:0) }
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("widget-preview-\(kind)")
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("widget-preview-\(kind)")
         }
         Text("Saved content works offline and syncs live from our edge server. The together timer runs live.").font(.caption).foregroundColor(Palette.muted)
-    }.padding(22)}.background(Palette.background).navigationTitle("Our widgets").task{WidgetBridge.refresh(universe)}}
-    private var snapshot:WidgetSnapshot{var v=WidgetSnapshot();v.actor=universe.actor;v.quotes=universe.memories.quotes.compactMap(\.text);v.ledger=universe.heartDays;v.asnat=universe.heartDays.values.reduce(0){$0+($1["asechka"] ?? 0)};v.youssef=universe.heartDays.values.reduce(0){$0+($1["me"] ?? 0)};v.lastAsnat=universe.hearts["asechka"] ?? "";v.lastYoussef=universe.hearts["me"] ?? "";v.since=BookDates.instant((universe.keepsakes["since"] as? [String:Any])?["startedAt"] as? String ?? "")?.timeIntervalSince1970 ?? 1792184460;let otherKey=universe.actor=="asnat" ? "me":"asechka";if let pv=universe.heartVibes[otherKey],!pv.label.isEmpty,(BookDates.instant(pv.sentAt).map{Date().timeIntervalSince($0)<=24*3600} ?? true){v.partnerVibe="\(pv.symbol) \(universe.partner): \(pv.label)"};if let ps=universe.statusNotes[otherKey],!ps.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,(BookDates.instant(ps.sentAt).map{Date().timeIntervalSince($0)<=24*3600} ?? true){v.partnerStatus="💬 \(universe.partner): “\(ps.text.trimmingCharacters(in:.whitespacesAndNewlines))”"};v.saved=Date().timeIntervalSince1970;WidgetSnapshot.saveLocalCache(v);return v}
+    }.padding(22)}.background(Palette.background).navigationTitle("Our widgets").task{WidgetBridge.refresh(universe)}
+    .sheet(item:$photoEditor){target in
+        WidgetPhotoEditorSheet(targetKind:target.kind,snapshot:snapshot,bgDim:$bgDim){
+            bgRevision = WidgetSnapshot.loadStyleConfig().revision
+            photoStatus = "Saved photo position & zoom ♡"
+        }
+    }
+    .onChange(of:allPhotoItem){newItem in
+        guard let picked = newItem else { return }
+        allPhotoItem = nil
+        applyPickedPhoto(picked, target:nil)
+    }
+    .onChange(of:singlePhotoItem){newItem in
+        guard let picked = newItem, let target = singlePhotoTarget else { return }
+        singlePhotoItem = nil
+        applyPickedPhoto(picked, target:target)
+    }}
+    private var snapshot:WidgetSnapshot {
+        var v = WidgetBridge.makeSnapshot(from:universe)
+        v.backgroundDim = bgDim
+        v.backgroundRevision = bgRevision
+        v.saved = Date().timeIntervalSince1970
+        WidgetSnapshot.saveLocalCache(v)
+        return v
+    }
 }
