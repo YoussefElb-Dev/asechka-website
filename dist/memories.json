@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-04T22:20:39.072Z",
+  "updatedAt": "2026-12-04T22:20:41.979Z",
   "quotes": [
     {
       "id": "3745774f-430b-4e5b-aaf5-6c51d122c325",
@@ -1209,7 +1209,8 @@
       "text": "Somewhere, the flowers are blooming without knowing how beautiful they are, the stars are shining without knowing who's looking at them, and the ocean keeps reaching for the shore without ever asking why. Maybe that's the most beautiful thing about love: the things that matter most don't need to try to be extraordinary. And somehow, you exist in a way that makes the whole world feel a little more beautiful.",
       "social": {
         "likes": {
-          "youssef": true
+          "youssef": true,
+          "asnat": true
         },
         "reactions": {},
         "comments": [],
@@ -1217,6 +1218,10 @@
           {
             "id": "96f54fd8-5221-412c-8648-4cff91647674",
             "hash": "ecd7828d1eee0557a58e6d22f100741b1780ce53d0b581e309eeccdafe05f1ac"
+          },
+          {
+            "id": "cd770901-8a89-4806-b4c0-783df5dd1ba4",
+            "hash": "07e1e64ab45a31c666d2dce0520caabf5d4845a3806e1cc469858fff060952db"
           }
         ]
       }
