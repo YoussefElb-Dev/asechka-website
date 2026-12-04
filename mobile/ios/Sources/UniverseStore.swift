@@ -695,6 +695,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         heartCommit?.cancel()
         heartCommit=Task{do{try await Task.sleep(nanoseconds:300_000_000)}catch{return};guard !Task.isCancelled else{return};flushHeartTaps()}
     }
+    private static let isoFormatter = ISO8601DateFormatter()
     private func flushHeartTaps(){
         heartCommit?.cancel();heartCommit=nil
         guard !heartTaps.isEmpty else{heartCounter.reset();return}
@@ -702,7 +703,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         let taps=heartTaps;heartTaps=[:]
         heartCounter.reset()
         var next=pending,days=heartDays,newHearts=hearts
-        let stamp=BookDates.iso.string(from:Date())
+        let stamp=Self.isoFormatter.string(from:Date())
         do {
             for (key,count) in taps {
                 let parts=key.split(separator:"|").map(String.init),from=parts[0],day=parts[1]
