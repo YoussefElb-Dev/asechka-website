@@ -1,10 +1,10 @@
 {
   "packageName": "app.asechka.android",
-  "versionCode": 52,
-  "versionName": "3.1.2",
+  "versionCode": 53,
+  "versionName": "3.1.3",
   "minSdk": 23,
   "url": "https://asechka-website.youssef-elboraei-2010.workers.dev/updates/Asechka-Android.apk",
-  "bytes": 12268131,
-  "sha256": "27d035e348d594ec09b4250ccb529d8f916bf77dce9a2a4ec1d99ccb3ba36db5",
+  "bytes": 12268532,
+  "sha256": "ea3025476eada48e74aefd308426f931a9eb500da53a41dc32a5eda52b43e0d4",
   "notes": "Asechka 3.1.1: real-time WebSocket live sync, photo removal & Photo/Quote composer switcher, evening Streak Shield, partner mood/status on widgets, 1-tap nudges from Home & Find Each Other, and Q&A archive."
 }
