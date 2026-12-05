@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-04T22:20:53.501Z",
+  "updatedAt": "2026-12-05T05:47:01.407Z",
   "quotes": [
     {
       "id": "3745774f-430b-4e5b-aaf5-6c51d122c325",
@@ -1265,6 +1265,13 @@
           }
         ]
       }
+    },
+    {
+      "id": "4c33112b-5334-4509-baad-1e5b074d45de",
+      "date": "2026-12-04",
+      "createdAt": "2026-12-05T05:47:01.407Z",
+      "author": "youssef",
+      "text": "Even when your thoughts get too loud and the world feels a little too heavy, please never forget that you don't have to face any of it alone. You don't have to be okay every second, and you never have to hide the parts of you that are hurting. On your hardest days, through every doubt and every overthought moment, love will still be here, holding your hand through it all. You are never a burden, sweetheart, and you never will be."
     }
   ],
   "photos": [
