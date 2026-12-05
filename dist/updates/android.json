@@ -1,10 +1,10 @@
 {
   "packageName": "app.asechka.android",
-  "versionCode": 55,
-  "versionName": "3.1.5",
+  "versionCode": 56,
+  "versionName": "3.1.6",
   "minSdk": 23,
   "url": "https://asechka-website.youssef-elboraei-2010.workers.dev/updates/Asechka-Android.apk",
-  "bytes": 12294132,
-  "sha256": "d9d741cec2f49e4a643107a72a6e39b048311e7065d8f573856a74698bb1beab",
-  "notes": "Asechka 3.1.5: fixed iOS widget Customize button tap-blocking after setting a background photo, and added private edge background sync + pre-baked WidgetKit backdrops so custom photos carry over to the Home Screen."
+  "bytes": 12294142,
+  "sha256": "dc88d321ce340ff572cc261d3da5a3038a93dfab9c60095c71b7d4166abf937e",
+  "notes": "Asechka 3.1.6: Home Screen widgets now automatically match whoever is signed in (Asnat sees Youssef’s mood, Youssef sees Asnat’s mood), with instant Android profile-switch refresh and an iOS Edit Widget profile selector for two-phone setups."
 }
