@@ -194,7 +194,7 @@ struct HomeHub:View {
                 Button{Touch.tap();open(BookRoute(personal:route.3,chapter:route.4))}label:{Label(route.0,systemImage:route.2).font(.system(size:12,weight:.medium)).foregroundColor(Palette.purple).multilineTextAlignment(.center).frame(maxWidth:.infinity,minHeight:44).padding(.horizontal,5).background(.white,in:RoundedRectangle(cornerRadius:16,style:.continuous)).overlay(RoundedRectangle(cornerRadius:16,style:.continuous).stroke(Palette.purple.opacity(0.09),lineWidth:1))}.accessibilityLabel(route.0).accessibilityHint(route.1)
             }}
             HomeLocationCard(model:universe.liveLocation,onNudge:{Touch.tap(true);HeartRain.shared.burst(from:CGPoint(x:UIScreen.main.bounds.midX,y:220));do{try universe.sendNudge();universe.showToast("Nudge sent to \(universe.partner) 💫")}catch{universe.error=error.localizedDescription}})
-        }.padding(.horizontal,16).sheet(isPresented:$filmCamera){FilmView()}.sheet(isPresented:$timeVault){TimeVaultWebView()}.sheet(isPresented:$musicSearch){MusicSearchView(forMoment:true)}.sheet(isPresented:$statusNoteEditor){StatusNoteSheet(draft:$statusNoteDraft)}.sheet(isPresented:$promptHistorySheet){PromptHistorySheet()}.sheet(isPresented:$widgetGallerySheet,onDismiss:{widgetStyleRevision=WidgetSnapshot.loadStyleConfig().revision}){NavigationStack{WidgetGallery()}}
+        }.padding(.horizontal,16).sheet(isPresented:$filmCamera){FilmView()}.sheet(isPresented:$timeVault){TimeVaultWebView()}.sheet(isPresented:$musicSearch){MusicSearchView(forMoment:true)}.sheet(isPresented:$statusNoteEditor){StatusNoteSheet(draft:$statusNoteDraft)}.sheet(isPresented:$promptHistorySheet){PromptHistorySheet()}.sheet(isPresented:$widgetGallerySheet,onDismiss:{widgetStyleRevision=WidgetSnapshot.loadStyleConfig().revision}){NavigationStack{WidgetGallery(showCloseButton:true)}}
     }
     private var heartCard:some View {
         let baseTotal=totalHearts
@@ -413,14 +413,23 @@ struct HomeHub:View {
                 Spacer()
                 Button{Touch.tap();widgetGallerySheet=true}label:{
                     Text(kinds.isEmpty ? "Choose widgets ↗" : "Customize (\(kinds.count)) ↗")
-                        .font(.system(size:11,weight:.semibold)).foregroundColor(Palette.purple)
+                        .font(.system(size:11.5,weight:.semibold))
+                        .foregroundColor(Palette.purple)
+                        .padding(.horizontal,11).padding(.vertical,5)
+                        .background(Palette.lavender.opacity(0.75),in:Capsule())
+                        .contentShape(Capsule())
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("home-customize-widgets")
             }
+            .zIndex(10)
             ForEach(kinds,id:\.self){kind in
                 UniverseWidgetCard(entry:UniverseEntry(date:Date(),value:snapshot),kind:kind,previewFamily:.systemMedium)
                     .id("home-widget-\(kind)-\(widgetStyleRevision)")
                     .frame(height:kind == 4 ? 174 : 162)
                     .clipShape(RoundedRectangle(cornerRadius:24,style:.continuous))
+                    .contentShape(RoundedRectangle(cornerRadius:24,style:.continuous))
+                    .allowsHitTesting(false)
                     .overlay(RoundedRectangle(cornerRadius:24,style:.continuous).stroke(Palette.purple.opacity(0.14),lineWidth:1))
                     .shadow(color:Palette.purple.opacity(0.08),radius:8,y:3)
             }

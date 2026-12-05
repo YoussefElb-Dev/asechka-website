@@ -19,11 +19,13 @@ struct WidgetStyleConfig: Codable, Equatable {
     var dim: Double = 0.42
     var revision: Int = 0
     var frames: [String: WidgetPhotoFrame] = [:]
+    var remoteRevision: Int = 0
 
-    init(dim: Double = 0.42, revision: Int = 0, frames: [String: WidgetPhotoFrame] = [:]) {
+    init(dim: Double = 0.42, revision: Int = 0, frames: [String: WidgetPhotoFrame] = [:], remoteRevision: Int = 0) {
         self.dim = dim
         self.revision = revision
         self.frames = frames
+        self.remoteRevision = remoteRevision
     }
 
     init(from decoder: Decoder) throws {
@@ -31,6 +33,7 @@ struct WidgetStyleConfig: Codable, Equatable {
         dim = try c.decodeIfPresent(Double.self, forKey: .dim) ?? 0.42
         revision = try c.decodeIfPresent(Int.self, forKey: .revision) ?? 0
         frames = try c.decodeIfPresent([String: WidgetPhotoFrame].self, forKey: .frames) ?? [:]
+        remoteRevision = try c.decodeIfPresent(Int.self, forKey: .remoteRevision) ?? 0
     }
 }
 
@@ -142,18 +145,51 @@ struct WidgetSnapshot: Codable {
     }
 
     static func loadStyleConfig() -> WidgetStyleConfig {
+        var best: WidgetStyleConfig? = nil
         for dir in assetDirectories {
             let url = dir.appendingPathComponent("widget-style.json")
             if let data = try? Data(contentsOf: url),
                let cfg = try? JSONDecoder().decode(WidgetStyleConfig.self, from: data) {
-                return cfg
+                if best == nil || cfg.revision > best!.revision { best = cfg }
             }
         }
         if let data = UserDefaults.standard.data(forKey: "asechka.widget.style"),
            let cfg = try? JSONDecoder().decode(WidgetStyleConfig.self, from: data) {
-            return cfg
+            if best == nil || cfg.revision > best!.revision { best = cfg }
         }
-        return WidgetStyleConfig()
+        return best ?? WidgetStyleConfig()
+    }
+
+    @discardableResult
+    static func applyRemoteStyle(
+        dim: Double,
+        remoteRevision: Int,
+        frames: [String: WidgetPhotoFrame],
+        hasAll: Bool,
+        kinds: [Int],
+        downloadedImages: [String: Data]
+    ) -> WidgetStyleConfig {
+        let kindSet = Set(kinds)
+        for dir in assetDirectories {
+            if !hasAll {
+                try? FileManager.default.removeItem(at: dir.appendingPathComponent(backgroundFilename(for: nil)))
+            }
+            for k in 0..<10 where !kindSet.contains(k) {
+                try? FileManager.default.removeItem(at: dir.appendingPathComponent(backgroundFilename(for: k)))
+            }
+            for (targetKey, data) in downloadedImages where !data.isEmpty {
+                let fileName = targetKey == "all" ? backgroundFilename(for: nil) : "widget-bg-\(targetKey).jpg"
+                try? data.write(to: dir.appendingPathComponent(fileName), options: .atomic)
+            }
+        }
+        let current = loadStyleConfig()
+        let merged = WidgetStyleConfig(
+            dim: dim,
+            revision: max(current.revision + 1, remoteRevision),
+            frames: frames,
+            remoteRevision: remoteRevision
+        )
+        return saveStyleConfig(merged)
     }
 
     @discardableResult

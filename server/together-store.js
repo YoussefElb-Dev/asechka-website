@@ -11,6 +11,8 @@ const SHA = /^[a-f0-9]{40}$/;
 const PHOTO_LIMIT = 320000;
 const HOT_ACTIONS = new Set(['sendHeart', 'sendMessage', 'closeMessage', 'pinMessage', 'answerPrompt', 'setStatusNote', 'sendNudge']);
 const HOT_ENVELOPE = Buffer.from('ASECHKA-TOGETHER-HOT-1');
+const WIDGET_BG_TARGETS = new Set(['all', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
+const WIDGET_BG_LIMIT = 240000;
 
 export class TogetherError extends Error {
   constructor(message, status = 503) { super(message); this.status = status; }
@@ -329,12 +331,128 @@ export class GitHubTogetherStore {
     this.preferFallbackBase = preferFallbackBase;
     this._hotKeySecret = '';
     this._hotKeyBuf = null;
+    this._widgetMem = new Map();
   }
   get hotCache() { return this._hotCacheRef.value; }
   set hotCache(v) { this._hotCacheRef.value = v; }
   get writable() { return !!this.token() || (this.constructor === GitHubTogetherStore && this.hasRedis()); }
   hasRedis() { return Boolean(this.redisClient || (typeof this.redisUrl === 'function' ? this.redisUrl() : this.redisUrl)); }
   hotKey() { return `${this.redisPrefix}:hot`; }
+  widgetStyleKey(actor) { return `${this.redisPrefix}:widget-style:${actor}`; }
+  widgetLatestKey() { return `${this.redisPrefix}:widget-style:_latest`; }
+  widgetBgKey(actor, target) { return `${this.redisPrefix}:widget-bg:${actor}:${target}`; }
+  async _kvGet(key) {
+    const client = await this.connectRedis().catch(() => null);
+    if (client) return client.get(key);
+    return this._widgetMem.get(key) ?? null;
+  }
+  async _kvSet(key, value) {
+    const client = await this.connectRedis().catch(() => null);
+    if (client) { await client.set(key, value); return; }
+    this._widgetMem.set(key, value);
+  }
+  async _kvDel(key) {
+    const client = await this.connectRedis().catch(() => null);
+    if (client) { await client.del(key); return; }
+    this._widgetMem.delete(key);
+  }
+  async readWidgetStyle(actor, { allowLatestFallback = false } = {}) {
+    const primary = ['asnat', 'youssef'].includes(actor) ? actor : 'asnat';
+    const readFor = async who => {
+      const raw = await this._kvGet(this.widgetStyleKey(who));
+      const parsed = this.openHot(raw);
+      return parsed && typeof parsed === 'object' ? { ...parsed, actor: who } : null;
+    };
+    const direct = await readFor(primary);
+    if (direct && !allowLatestFallback) return direct;
+    if (allowLatestFallback) {
+      const latest = await this._kvGet(this.widgetLatestKey());
+      if (latest && ['asnat', 'youssef'].includes(latest)) {
+        const latestStyle = await readFor(latest);
+        if (latestStyle) return latestStyle;
+      }
+    }
+    return direct;
+  }
+  async readWidgetBackground(actor, target, { allowLatestFallback = false } = {}) {
+    const cleanTarget = String(target || '');
+    if (!WIDGET_BG_TARGETS.has(cleanTarget)) return null;
+    let resolved = ['asnat', 'youssef'].includes(actor) ? actor : 'asnat';
+    if (allowLatestFallback) {
+      const latest = await this._kvGet(this.widgetLatestKey());
+      if (latest && ['asnat', 'youssef'].includes(latest)) resolved = latest;
+    }
+    let raw = await this._kvGet(this.widgetBgKey(resolved, cleanTarget));
+    if (!raw && allowLatestFallback && resolved !== actor && ['asnat', 'youssef'].includes(actor)) {
+      raw = await this._kvGet(this.widgetBgKey(actor, cleanTarget));
+    }
+    const parsed = this.openHot(raw);
+    if (!parsed || typeof parsed.jpg !== 'string' || !parsed.jpg) return null;
+    return Buffer.from(parsed.jpg, 'base64');
+  }
+  async saveWidgetStyle(input) {
+    const actor = ['asnat', 'youssef'].includes(input?.actor) ? input.actor : 'asnat';
+    const existing = (await this.readWidgetStyle(actor, { allowLatestFallback: false })) || {
+      dim: 0.42,
+      revision: 0,
+      frames: {},
+      hasAll: false,
+      kinds: [],
+    };
+    const style = {
+      dim: typeof existing.dim === 'number' ? existing.dim : 0.42,
+      revision: Number(existing.revision) || 0,
+      frames: existing.frames && typeof existing.frames === 'object' ? { ...existing.frames } : {},
+      hasAll: Boolean(existing.hasAll),
+      kinds: Array.isArray(existing.kinds) ? existing.kinds.map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= 9) : [],
+    };
+    if (typeof input?.dim === 'number' && Number.isFinite(input.dim)) {
+      style.dim = Math.min(0.75, Math.max(0.12, input.dim));
+    }
+    const hasTarget = input?.target !== undefined && input?.target !== null && input?.target !== '';
+    if (hasTarget) {
+      const target = String(input.target);
+      if (!WIDGET_BG_TARGETS.has(target)) {
+        throw new TogetherError('Invalid widget background target.', 400);
+      }
+      if (input.clear === true) {
+        await this._kvDel(this.widgetBgKey(actor, target));
+        delete style.frames[target];
+        if (target === 'all') style.hasAll = false;
+        else style.kinds = style.kinds.filter(k => String(k) !== target);
+      } else if (typeof input.imageBase64 === 'string' && input.imageBase64.length > 0) {
+        let encoded = input.imageBase64.trim();
+        if (encoded.startsWith('data:image/jpeg;base64,')) encoded = encoded.slice(23);
+        if (!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+          throw new TogetherError('Widget photo could not be read.', 400);
+        }
+        const bytes = Buffer.from(encoded, 'base64');
+        if (bytes.length < 20 || bytes.length > WIDGET_BG_LIMIT || bytes[0] !== 255 || bytes[1] !== 216) {
+          throw new TogetherError('Widget photo must be a valid JPEG under 240 KB.', 400);
+        }
+        await this._kvSet(this.widgetBgKey(actor, target), this.sealHot({ jpg: encoded }));
+        if (target === 'all') style.hasAll = true;
+        else if (!style.kinds.includes(Number(target))) style.kinds = [...style.kinds, Number(target)].sort((a, b) => a - b);
+        if (!input.frame) style.frames[target] = { scale: 1, offsetX: 0, offsetY: 0 };
+      }
+      if (input.frame && typeof input.frame === 'object' && input.clear !== true) {
+        const scale = Number(input.frame.scale);
+        const ox = Number(input.frame.offsetX);
+        const oy = Number(input.frame.offsetY);
+        style.frames[target] = {
+          scale: Number.isFinite(scale) ? Math.min(3, Math.max(1, scale)) : 1,
+          offsetX: Number.isFinite(ox) ? Math.min(1, Math.max(-1, ox)) : 0,
+          offsetY: Number.isFinite(oy) ? Math.min(1, Math.max(-1, oy)) : 0,
+        };
+      }
+    }
+    const epochSec = Math.floor(this.now() / 1000);
+    style.revision = Math.max(style.revision + 1, epochSec);
+    style.updatedAt = new Date(this.now()).toISOString();
+    await this._kvSet(this.widgetStyleKey(actor), this.sealHot(style));
+    await this._kvSet(this.widgetLatestKey(), actor);
+    return { actor, ...style };
+  }
   _deriveHotKey(secret) {
     if (secret === this._hotKeySecret && this._hotKeyBuf) return this._hotKeyBuf;
     this._hotKeyBuf = createHash('sha256').update('asechka-together-hot-v1\0' + secret).digest();

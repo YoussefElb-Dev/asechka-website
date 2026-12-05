@@ -233,8 +233,7 @@ struct WidgetPhotoEditorSheet: View {
                                     .foregroundColor(Palette.purple)
                             }
                             Button {
-                                WidgetBridge.setBackgroundDim(bgDim, store: universe)
-                                WidgetBridge.setBackgroundFrame(frame, for: targetKind, store: universe)
+                                WidgetBridge.setBackgroundFrame(frame, dim: bgDim, for: targetKind, store: universe)
                                 onSaved()
                                 Touch.tap(true)
                                 dismiss()
@@ -260,7 +259,9 @@ struct WidgetPhotoEditorSheet: View {
 }
 
 struct WidgetGallery:View {
+    var showCloseButton:Bool = false
     @EnvironmentObject private var universe:UniverseStore
+    @Environment(\.dismiss) private var dismiss
     @AppStorage("chosen-home-widgets") private var chosenWidgets="4"
     @State private var refreshed=false
     @State private var previewSize=1 // 0: Small, 1: Medium, 2: Large
@@ -311,8 +312,9 @@ struct WidgetGallery:View {
                 let prepared = try await Task.detached(priority:.userInitiated) { try WidgetBridge.prepareBackgroundPhoto(raw) }.value
                 WidgetBridge.setBackgroundImage(prepared, for:target, store:universe)
                 bgRevision = WidgetSnapshot.loadStyleConfig().revision
-                photoStatus = target == nil ? "Background photo set — adjust zoom & position below ♡" : "Custom photo set for “\(WidgetPresentation.titles[target!])” ♡"
+                photoStatus = target == nil ? "Background photo set & synced to Home Screen widgets ♡" : "Custom photo set & synced for “\(WidgetPresentation.titles[target!])” ♡"
                 Touch.tap(true)
+                try? await Task.sleep(nanoseconds: 250_000_000)
                 photoEditor = WidgetPhotoEditorTarget(kind: target)
             } catch {
                 photoStatus=error.localizedDescription
@@ -461,6 +463,7 @@ struct WidgetGallery:View {
                                 .overlay(Capsule().stroke(Palette.purple.opacity(0.22),lineWidth:1))
                                 .foregroundColor(Palette.purple)
                         }
+                        .buttonStyle(.plain)
                         .accessibilityLabel("Resize and position photo for \(WidgetPresentation.titles[kind])")
                         Button{
                             WidgetBridge.setBackgroundImage(nil, for:kind, store:universe)
@@ -471,6 +474,7 @@ struct WidgetGallery:View {
                                 .font(.system(size:14))
                                 .foregroundColor(Palette.muted)
                         }
+                        .buttonStyle(.plain)
                         .accessibilityLabel("Clear custom photo for \(WidgetPresentation.titles[kind])")
                     }
                     Button{toggleWidget(kind)}label:{
@@ -482,6 +486,7 @@ struct WidgetGallery:View {
                     }
                     .buttonStyle(.plain)
                 }
+                .zIndex(10)
                 Button{toggleWidget(kind)}label:{
                     let previewWidth:CGFloat? = previewSize == 0 ? 168 : nil
                     let previewHeight:CGFloat = previewSize == 0 ? 168 : (previewSize == 2 ? 336 : (kind == 4 || kind == 9 ? 174 : 164))
@@ -491,17 +496,19 @@ struct WidgetGallery:View {
                             .id("widget-\(kind)-\(bgRevision)-\(previewSize)")
                             .frame(width:previewWidth,height:previewHeight)
                             .clipShape(RoundedRectangle(cornerRadius:24,style:.continuous))
+                            .allowsHitTesting(false)
                             .overlay(RoundedRectangle(cornerRadius:24,style:.continuous).stroke(selected ? Palette.purple : Palette.purple.opacity(0.14),lineWidth:selected ? 2 : 1))
                             .shadow(color:Palette.purple.opacity(0.10),radius:10,y:4)
                         if previewSize == 0 { Spacer(minLength:0) }
                     }
+                    .contentShape(RoundedRectangle(cornerRadius:24,style:.continuous))
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("widget-preview-\(kind)")
             }
         }
         Text("Saved content works offline and syncs live from our edge server. The together timer runs live.").font(.caption).foregroundColor(Palette.muted)
-    }.padding(22)}.background(Palette.background).navigationTitle("Our widgets").task{WidgetBridge.refresh(universe)}
+    }.padding(22)}.background(Palette.background).navigationTitle("Our widgets").toolbar{if showCloseButton{ToolbarItem(placement:.confirmationAction){Button("Done"){dismiss()}.accessibilityIdentifier("widget-gallery-close")}}}.task{WidgetBridge.refresh(universe)}
     .sheet(item:$photoEditor){target in
         WidgetPhotoEditorSheet(targetKind:target.kind,snapshot:snapshot,bgDim:$bgDim){
             bgRevision = WidgetSnapshot.loadStyleConfig().revision

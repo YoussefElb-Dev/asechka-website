@@ -8,6 +8,9 @@ struct UniverseEntry: TimelineEntry {
 }
 
 struct UniverseProvider: TimelineProvider {
+    let kind: Int
+    init(kind: Int = 0) { self.kind = kind }
+
     func placeholder(in context: Context) -> UniverseEntry { UniverseEntry(date: Date(), value: .preview) }
 
     func getSnapshot(in context: Context, completion: @escaping (UniverseEntry) -> Void) {
@@ -20,7 +23,7 @@ struct UniverseProvider: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<UniverseEntry>) -> Void) {
         let initial = WidgetSnapshot.load()
-        Self.fetchRemoteSnapshot(fallback: initial) { snapshot in
+        Self.fetchRemoteSnapshot(kind: kind, fallback: initial) { snapshot in
             let now = Date()
             var dates = (0..<9).map { now.addingTimeInterval(Double($0) * 3600) }
             var eastern = Calendar(identifier: .gregorian)
@@ -36,14 +39,16 @@ struct UniverseProvider: TimelineProvider {
         }
     }
 
-    private static func fetchRemoteSnapshot(fallback: WidgetSnapshot, completion: @escaping (WidgetSnapshot) -> Void) {
+    private static func fetchRemoteSnapshot(kind: Int, fallback: WidgetSnapshot, completion: @escaping (WidgetSnapshot) -> Void) {
         let actorQuery = fallback.actor.isEmpty ? "asnat" : fallback.actor
-        guard let url = URL(string: "https://asechka-website.youssef-elboraei-2010.workers.dev/api/together?actor=\(actorQuery)") else {
+        let actorKnown = WidgetSnapshot.storageURL != nil ? "1" : "0"
+        guard let url = URL(string: "https://asechka-website.youssef-elboraei-2010.workers.dev/api/together?actor=\(actorQuery)&actorKnown=\(actorKnown)") else {
             completion(fallback)
             return
         }
         var req = URLRequest(url: url)
         req.timeoutInterval = 6
+        req.cachePolicy = .reloadIgnoringLocalCacheData
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         req.setValue("asechka-ios-widget-v1", forHTTPHeaderField: "X-Asechka-Widget-Key")
         URLSession.shared.dataTask(with: req) { data, response, _ in
@@ -117,12 +122,77 @@ struct UniverseProvider: TimelineProvider {
             }
             if updated.since <= 0 { updated.since = 1792184460 }
             if updated.startedTalkingAt.isEmpty { updated.startedTalkingAt = "2026-09-27" }
-            let style = WidgetSnapshot.loadStyleConfig()
-            updated.backgroundDim = style.dim
-            updated.backgroundRevision = style.revision
-            updated.saved = Date().timeIntervalSince1970
-            WidgetSnapshot.saveLocalCache(updated)
-            completion(updated)
+            let finishWithStyle: () -> Void = {
+                let style = WidgetSnapshot.loadStyleConfig()
+                updated.backgroundDim = style.dim
+                updated.backgroundRevision = style.revision
+                updated.saved = Date().timeIntervalSince1970
+                WidgetSnapshot.saveLocalCache(updated)
+                completion(updated)
+            }
+            if let ws = json["widgetStyle"] as? [String: Any] {
+                let styleActor = (ws["actor"] as? String)?.isEmpty == false ? (ws["actor"] as! String) : actorQuery
+                let remoteRev = (ws["revision"] as? Int) ?? 0
+                let dim = (ws["dim"] as? Double) ?? 0.42
+                let hasAll = (ws["hasAll"] as? Bool) ?? false
+                let kinds = (ws["kinds"] as? [Int]) ?? ((ws["kinds"] as? [NSNumber])?.map { $0.intValue } ?? [])
+                var parsedFrames: [String: WidgetPhotoFrame] = [:]
+                if let rawFrames = ws["frames"] as? [String: [String: Any]] {
+                    for (k, f) in rawFrames {
+                        parsedFrames[k] = WidgetPhotoFrame(
+                            scale: (f["scale"] as? Double) ?? 1.0,
+                            offsetX: (f["offsetX"] as? Double) ?? 0.0,
+                            offsetY: (f["offsetY"] as? Double) ?? 0.0
+                        ).clamped
+                    }
+                }
+                let localStyle = WidgetSnapshot.loadStyleConfig()
+                let preferredTarget: String? = kinds.contains(kind) ? String(kind) : (hasAll ? "all" : nil)
+                let targetMissingLocally: Bool = {
+                    guard let target = preferredTarget else { return false }
+                    if target == "all" { return !WidgetSnapshot.hasCustomBackground(for: nil) }
+                    if let k = Int(target) { return !WidgetSnapshot.hasCustomBackground(for: k) }
+                    return false
+                }()
+                let needsSync = remoteRev > localStyle.remoteRevision || targetMissingLocally
+                if needsSync {
+                    if let target = preferredTarget,
+                       let bgURL = URL(string: "https://asechka-website.youssef-elboraei-2010.workers.dev/api/together?actor=\(styleActor)&actorKnown=\(actorKnown)&widgetBg=\(target)&rev=\(remoteRev)") {
+                        var bgReq = URLRequest(url: bgURL)
+                        bgReq.timeoutInterval = 6
+                        bgReq.cachePolicy = .reloadIgnoringLocalCacheData
+                        bgReq.setValue("asechka-ios-widget-v1", forHTTPHeaderField: "X-Asechka-Widget-Key")
+                        URLSession.shared.dataTask(with: bgReq) { bgData, bgResp, _ in
+                            var imgs: [String: Data] = [:]
+                            if let bgData, !bgData.isEmpty,
+                               let bgHttp = bgResp as? HTTPURLResponse,
+                               (200..<300).contains(bgHttp.statusCode) {
+                                imgs[target] = bgData
+                            }
+                            _ = WidgetSnapshot.applyRemoteStyle(
+                                dim: dim,
+                                remoteRevision: imgs.isEmpty ? localStyle.remoteRevision : remoteRev,
+                                frames: parsedFrames,
+                                hasAll: hasAll,
+                                kinds: kinds,
+                                downloadedImages: imgs
+                            )
+                            finishWithStyle()
+                        }.resume()
+                        return
+                    } else {
+                        _ = WidgetSnapshot.applyRemoteStyle(
+                            dim: dim,
+                            remoteRevision: remoteRev,
+                            frames: parsedFrames,
+                            hasAll: hasAll,
+                            kinds: kinds,
+                            downloadedImages: [:]
+                        )
+                    }
+                }
+            }
+            finishWithStyle()
         }.resume()
     }
 }
@@ -244,45 +314,101 @@ private struct WidgetTheme {
     }
 }
 
+private func widgetTargetSize(for family: WidgetFamily) -> CGSize {
+    switch family {
+    case .systemSmall: return CGSize(width: 340, height: 340)
+    case .systemLarge: return CGSize(width: 680, height: 700)
+    default: return CGSize(width: 680, height: 320)
+    }
+}
+
+/// Pre-crops, zooms, pans, and composites the readability scrim into an exact-size bitmap so WidgetKit
+/// renders reliably within memory/pixel limits and SwiftUI views never overflow hit-test bounds.
+private func bakeWidgetBackdrop(image: UIImage, targetSize: CGSize, frame: WidgetPhotoFrame, dim: Double) -> UIImage {
+    let clamped = frame.clamped
+    let boxW = max(1, targetSize.width)
+    let boxH = max(1, targetSize.height)
+    let imgW = max(1, image.size.width)
+    let imgH = max(1, image.size.height)
+    let baseScale = max(boxW / imgW, boxH / imgH)
+    let drawW = imgW * baseScale * CGFloat(clamped.scale)
+    let drawH = imgH * baseScale * CGFloat(clamped.scale)
+    let maxPanX = max(0, (drawW - boxW) / 2.0)
+    let maxPanY = max(0, (drawH - boxH) / 2.0)
+    let drawX = (boxW - drawW) / 2.0 + CGFloat(clamped.offsetX) * maxPanX
+    let drawY = (boxH - drawH) / 2.0 + CGFloat(clamped.offsetY) * maxPanY
+
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    format.opaque = true
+    return UIGraphicsImageRenderer(size: CGSize(width: boxW, height: boxH), format: format).image { ctx in
+        UIColor.black.setFill()
+        ctx.fill(CGRect(x: 0, y: 0, width: boxW, height: boxH))
+        image.draw(in: CGRect(x: drawX, y: drawY, width: drawW, height: drawH))
+        let colors = [
+            UIColor.black.withAlphaComponent(CGFloat(dim * 0.52)).cgColor,
+            UIColor.black.withAlphaComponent(CGFloat(dim * 0.78)).cgColor,
+            UIColor.black.withAlphaComponent(CGFloat(min(0.88, dim * 1.32))).cgColor
+        ] as CFArray
+        let locations: [CGFloat] = [0.0, 0.52, 1.0]
+        if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: locations) {
+            ctx.cgContext.drawLinearGradient(
+                gradient,
+                start: CGPoint(x: 0, y: 0),
+                end: CGPoint(x: 0, y: boxH),
+                options: []
+            )
+        }
+    }
+}
+
 struct UniverseWidgetBackdrop: View {
     let kind: Int
     let backgroundImage: UIImage?
     let dim: Double
     var frame: WidgetPhotoFrame = WidgetPhotoFrame()
+    var prebakedSize: CGSize? = nil
 
     var body: some View {
         let theme = WidgetTheme.forKind(kind)
         let clamped = frame.clamped
         ZStack {
             if let image = backgroundImage {
-                GeometryReader { geo in
-                    let boxW = max(1, geo.size.width)
-                    let boxH = max(1, geo.size.height)
-                    let imgW = max(1, image.size.width)
-                    let imgH = max(1, image.size.height)
-                    let baseScale = max(boxW / imgW, boxH / imgH)
-                    let drawW = imgW * baseScale * CGFloat(clamped.scale)
-                    let drawH = imgH * baseScale * CGFloat(clamped.scale)
-                    let maxPanX = max(0, (drawW - boxW) / 2.0)
-                    let maxPanY = max(0, (drawH - boxH) / 2.0)
-                    Image(uiImage: image)
+                if let prebakedSize {
+                    Image(uiImage: bakeWidgetBackdrop(image: image, targetSize: prebakedSize, frame: clamped, dim: dim))
                         .resizable()
-                        .frame(width: drawW, height: drawH)
-                        .position(
-                            x: boxW / 2.0 + CGFloat(clamped.offsetX) * maxPanX,
-                            y: boxH / 2.0 + CGFloat(clamped.offsetY) * maxPanY
-                        )
+                        .scaledToFill()
+                        .clipped()
+                } else {
+                    GeometryReader { geo in
+                        let boxW = max(1, geo.size.width)
+                        let boxH = max(1, geo.size.height)
+                        let imgW = max(1, image.size.width)
+                        let imgH = max(1, image.size.height)
+                        let baseScale = max(boxW / imgW, boxH / imgH)
+                        let drawW = imgW * baseScale * CGFloat(clamped.scale)
+                        let drawH = imgH * baseScale * CGFloat(clamped.scale)
+                        let maxPanX = max(0, (drawW - boxW) / 2.0)
+                        let maxPanY = max(0, (drawH - boxH) / 2.0)
+                        Image(uiImage: image)
+                            .resizable()
+                            .frame(width: drawW, height: drawH)
+                            .position(
+                                x: boxW / 2.0 + CGFloat(clamped.offsetX) * maxPanX,
+                                y: boxH / 2.0 + CGFloat(clamped.offsetY) * maxPanY
+                            )
+                    }
+                    .clipped()
+                    LinearGradient(
+                        colors: [
+                            Color.black.opacity(dim * 0.52),
+                            Color.black.opacity(dim * 0.78),
+                            Color.black.opacity(min(0.88, dim * 1.32))
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
                 }
-                .clipped()
-                LinearGradient(
-                    colors: [
-                        Color.black.opacity(dim * 0.52),
-                        Color.black.opacity(dim * 0.78),
-                        Color.black.opacity(min(0.88, dim * 1.32))
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
             } else {
                 LinearGradient(
                     colors: [theme.start, theme.mid, theme.end],
@@ -308,6 +434,7 @@ struct UniverseWidgetBackdrop: View {
                 )
             }
         }
+        .allowsHitTesting(false)
     }
 }
 
@@ -324,8 +451,9 @@ struct UniverseWidgetCard: View {
         let photo = photoOverride ?? WidgetSnapshot.loadBackgroundData(for: kind).flatMap { UIImage(data: $0) }
         let activeFrame = frameOverride ?? WidgetSnapshot.photoFrame(for: kind)
         let activeDim = dimOverride ?? entry.value.backgroundDim
+        let bakedSize: CGSize? = frameOverride == nil ? widgetTargetSize(for: previewFamily) : nil
         ZStack {
-            UniverseWidgetBackdrop(kind: kind, backgroundImage: photo, dim: activeDim, frame: activeFrame)
+            UniverseWidgetBackdrop(kind: kind, backgroundImage: photo, dim: activeDim, frame: activeFrame, prebakedSize: bakedSize)
             UniverseWidgetView(entry: entry, kind: kind, forcedFamily: previewFamily, hasPhotoOverride: photo != nil)
         }
     }
@@ -1141,21 +1269,32 @@ private func widgetDescription(for kind: Int) -> String {
     }
 }
 
-private func makeUniverseConfiguration(kind: Int) -> some WidgetConfiguration {
-    StaticConfiguration(kind: "asechka.widget.\(kind)", provider: UniverseProvider()) { entry in
+private struct UniverseWidgetRoot: View {
+    @Environment(\.widgetFamily) private var family
+    let entry: UniverseEntry
+    let kind: Int
+
+    var body: some View {
         let photo = WidgetSnapshot.loadBackgroundData(for: kind).flatMap { UIImage(data: $0) }
         let frame = WidgetSnapshot.photoFrame(for: kind)
+        let targetSize = widgetTargetSize(for: family)
         if #available(iOS 17.0, *) {
             UniverseWidgetView(entry: entry, kind: kind, hasPhotoOverride: photo != nil)
                 .containerBackground(for: .widget) {
-                    UniverseWidgetBackdrop(kind: kind, backgroundImage: photo, dim: entry.value.backgroundDim, frame: frame)
+                    UniverseWidgetBackdrop(kind: kind, backgroundImage: photo, dim: entry.value.backgroundDim, frame: frame, prebakedSize: targetSize)
                 }
         } else {
             ZStack {
-                UniverseWidgetBackdrop(kind: kind, backgroundImage: photo, dim: entry.value.backgroundDim, frame: frame)
+                UniverseWidgetBackdrop(kind: kind, backgroundImage: photo, dim: entry.value.backgroundDim, frame: frame, prebakedSize: targetSize)
                 UniverseWidgetView(entry: entry, kind: kind, hasPhotoOverride: photo != nil)
             }
         }
+    }
+}
+
+private func makeUniverseConfiguration(kind: Int) -> some WidgetConfiguration {
+    StaticConfiguration(kind: "asechka.widget.\(kind)", provider: UniverseProvider(kind: kind)) { entry in
+        UniverseWidgetRoot(entry: entry, kind: kind)
     }
     .configurationDisplayName(WidgetPresentation.titles[kind])
     .description(widgetDescription(for: kind))

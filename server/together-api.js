@@ -28,11 +28,27 @@ export function createTogetherAPI({ favorites = store, now = () => new Date() } 
     try {
       const url = new URL(request.url);
       if (isWidgetSnapshot && url.pathname === '/api/together') {
+        const widgetActor = url.searchParams.get('actor') || 'asnat';
+        const allowLatestFallback = url.searchParams.get('actorKnown') !== '1';
+        const widgetBg = url.searchParams.get('widgetBg');
+        if (widgetBg) {
+          const bytes = typeof favorites.readWidgetBackground === 'function'
+            ? await favorites.readWidgetBackground(widgetActor, widgetBg, { allowLatestFallback })
+            : null;
+          if (!bytes) return new Response('Not found', { status: 404, headers: privateHeaders });
+          return new Response(bytes, {
+            status: 200,
+            headers: { ...privateHeaders, 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, no-store' },
+          });
+        }
         const data = await favorites.read({ freshHot: false });
-        const pub = publicTogether(data, now(), '', url.searchParams.get('actor') || 'asnat');
+        const pub = publicTogether(data, now(), '', widgetActor);
         const today = pub.streakStatus?.today || '';
+        const widgetStyle = typeof favorites.readWidgetStyle === 'function'
+          ? await favorites.readWidgetStyle(widgetActor, { allowLatestFallback })
+          : null;
         return jsonWithEtag(request, {
-          actor: url.searchParams.get('actor') || 'asnat',
+          actor: widgetActor,
           asnat: pub.heartSummary?.asechka || 0,
           youssef: pub.heartSummary?.me || 0,
           todayAsnat: pub.heartDays?.[today]?.asechka || 0,
@@ -46,6 +62,7 @@ export function createTogetherAPI({ favorites = store, now = () => new Date() } 
           statusNotes: pub.statusNotes || {},
           heartVibes: pub.heartVibes || {},
           pinnedNote: pub.pinnedNote || null,
+          widgetStyle: widgetStyle || null,
           day: today,
           saved: Date.now() / 1000,
         });
@@ -76,6 +93,12 @@ export function createTogetherAPI({ favorites = store, now = () => new Date() } 
       if (Buffer.byteLength(body, 'utf8') > 440000) return json({ error: 'That picture is a little too big. Choose it again.' }, 413);
       let input;
       try { input = JSON.parse(body); } catch { return json({ error: 'Please try that little change again.' }, 400); }
+      if (input?.action === 'setWidgetStyle') {
+        if (typeof favorites.saveWidgetStyle !== 'function') {
+          return json({ error: 'Widget style sync unavailable.' }, 503);
+        }
+        return json({ ok: true, widgetStyle: await favorites.saveWidgetStyle(input) });
+      }
       const viewer = input?.actor || (input?.from === 'asechka' ? 'asnat' : input?.from === 'me' ? 'youssef' : '');
       return json({ ...publicTogether(await favorites.change(input), now(), '', viewer), writable: true });
     } catch (error) {

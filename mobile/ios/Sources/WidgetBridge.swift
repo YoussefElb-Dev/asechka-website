@@ -108,12 +108,12 @@ import WidgetKit
         WidgetCenter.shared.reloadAllTimelines()
     }
 
-    /// Downscale selected widget background to a WidgetKit-safe size (<= 800px, <= 180 KB JPEG).
+    /// Downscale selected widget background to a WidgetKit & edge-sync safe size (<= 640px, <= 120 KB JPEG).
     nonisolated static func prepareBackgroundPhoto(_ data: Data) throws -> Data {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceThumbnailMaxPixelSize: 800,
+                kCGImageSourceThumbnailMaxPixelSize: 640,
                 kCGImageSourceCreateThumbnailWithTransform: true
               ] as CFDictionary) else {
             throw ServerError(message: "This picture couldn’t be prepared. Try another photo.", status: 400)
@@ -127,25 +127,97 @@ import WidgetKit
             ctx.fill(CGRect(origin: .zero, size: img.size))
             img.draw(in: CGRect(origin: .zero, size: img.size))
         }
-        for q in [0.80, 0.68, 0.55] {
-            if let jpeg = rendered.jpegData(compressionQuality: q), jpeg.count <= 180_000 {
+        for q in [0.76, 0.64, 0.52, 0.42] {
+            if let jpeg = rendered.jpegData(compressionQuality: q), jpeg.count <= 120_000 {
                 return jpeg
             }
         }
-        if let jpeg = rendered.jpegData(compressionQuality: 0.45) { return jpeg }
+        if let jpeg = rendered.jpegData(compressionQuality: 0.35) { return jpeg }
         throw ServerError(message: "This picture couldn’t be prepared. Try another photo.", status: 400)
+    }
+
+    /// Syncs widget background photo, framing, and tint to the private edge store so Home Screen widgets
+    /// always receive customizations even on sideloaded builds without shared App Groups.
+    private static func syncStyleToServer(
+        store: UniverseStore,
+        target: Int?,
+        includeTarget: Bool,
+        clear: Bool = false,
+        imageData: Data? = nil,
+        frame: WidgetPhotoFrame? = nil,
+        dim: Double? = nil
+    ) {
+        guard store.unlocked else { return }
+        var payload: [String: Any] = [
+            "action": "setWidgetStyle",
+            "actor": store.actor.isEmpty ? "asnat" : store.actor
+        ]
+        if let dim { payload["dim"] = dim }
+        if includeTarget {
+            payload["target"] = WidgetSnapshot.frameKey(for: target)
+            if clear {
+                payload["clear"] = true
+            } else {
+                if let imageData, !imageData.isEmpty {
+                    payload["imageBase64"] = imageData.base64EncodedString()
+                }
+                if let frame {
+                    let c = frame.clamped
+                    payload["frame"] = ["scale": c.scale, "offsetX": c.offsetX, "offsetY": c.offsetY]
+                }
+            }
+        }
+        guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return }
+        Task {
+            do {
+                let resp = try await store.request("/api/together", body: body)
+                if let json = (try? JSONSerialization.jsonObject(with: resp)) as? [String: Any],
+                   let ws = json["widgetStyle"] as? [String: Any],
+                   let rev = ws["revision"] as? Int {
+                    var local = WidgetSnapshot.loadStyleConfig()
+                    local.remoteRevision = max(local.remoteRevision, rev)
+                    WidgetSnapshot.saveStyleConfig(local)
+                }
+                WidgetCenter.shared.reloadAllTimelines()
+            } catch {
+                // Local & App Group copies remain active; next change or refresh retries.
+            }
+        }
     }
 
     static func setBackgroundImage(_ rawData: Data?, for kind: Int?, store: UniverseStore) {
         _ = WidgetSnapshot.saveBackgroundImage(rawData, for: kind)
+        let style = WidgetSnapshot.loadStyleConfig()
         previous = nil
         refresh(store)
+        syncStyleToServer(
+            store: store,
+            target: kind,
+            includeTarget: true,
+            clear: rawData == nil || rawData?.isEmpty == true,
+            imageData: rawData,
+            frame: WidgetPhotoFrame(),
+            dim: style.dim
+        )
     }
 
-    static func setBackgroundFrame(_ frame: WidgetPhotoFrame, for kind: Int?, store: UniverseStore) {
-        _ = WidgetSnapshot.savePhotoFrame(frame, for: kind)
+    static func setBackgroundFrame(_ frame: WidgetPhotoFrame, dim: Double? = nil, for kind: Int?, store: UniverseStore) {
+        var style = WidgetSnapshot.loadStyleConfig()
+        style.frames[WidgetSnapshot.frameKey(for: kind)] = frame.clamped
+        if let dim { style.dim = dim }
+        style.revision += 1
+        let savedStyle = WidgetSnapshot.saveStyleConfig(style)
         previous = nil
         refresh(store)
+        syncStyleToServer(
+            store: store,
+            target: kind,
+            includeTarget: true,
+            clear: false,
+            imageData: nil,
+            frame: frame,
+            dim: savedStyle.dim
+        )
     }
 
     static func setBackgroundDim(_ dim: Double, store: UniverseStore) {
@@ -155,5 +227,11 @@ import WidgetKit
         WidgetSnapshot.saveStyleConfig(style)
         previous = nil
         refresh(store)
+        syncStyleToServer(
+            store: store,
+            target: nil,
+            includeTarget: false,
+            dim: dim
+        )
     }
 }
