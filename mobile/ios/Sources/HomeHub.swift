@@ -426,12 +426,13 @@ struct HomeHub:View {
             ForEach(kinds,id:\.self){kind in
                 UniverseWidgetCard(entry:UniverseEntry(date:Date(),value:snapshot),kind:kind,previewFamily:.systemMedium)
                     .id("home-widget-\(kind)-\(widgetStyleRevision)")
-                    .frame(height:kind == 4 ? 174 : 162)
+                    .frame(maxWidth:.infinity)
+                    .frame(height:kind == 4 ? 184 : 168)
                     .clipShape(RoundedRectangle(cornerRadius:24,style:.continuous))
+                    .overlay(RoundedRectangle(cornerRadius:24,style:.continuous).stroke(Palette.purple.opacity(0.16),lineWidth:1))
+                    .shadow(color:Palette.purple.opacity(0.10),radius:10,y:4)
                     .contentShape(RoundedRectangle(cornerRadius:24,style:.continuous))
                     .allowsHitTesting(false)
-                    .overlay(RoundedRectangle(cornerRadius:24,style:.continuous).stroke(Palette.purple.opacity(0.14),lineWidth:1))
-                    .shadow(color:Palette.purple.opacity(0.08),radius:8,y:3)
             }
         }
     }

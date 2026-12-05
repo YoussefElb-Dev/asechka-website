@@ -150,6 +150,7 @@ struct WidgetPhotoEditorSheet: View {
                             frameOverride: frame,
                             dimOverride: bgDim
                         )
+                        .frame(maxWidth: previewW == nil ? .infinity : nil)
                         .frame(width: previewW, height: previewH)
                         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Palette.purple.opacity(0.45), lineWidth: 2))
@@ -528,6 +529,7 @@ struct WidgetGallery:View {
                         if previewSize == 0 { Spacer(minLength:0) }
                         UniverseWidgetCard(entry:UniverseEntry(date:Date(),value:currentSnapshot),kind:kind,previewFamily:previewFamily)
                             .id("widget-\(kind)-\(bgRevision)-\(previewSize)")
+                            .frame(maxWidth:previewWidth == nil ? .infinity : nil)
                             .frame(width:previewWidth,height:previewHeight)
                             .clipShape(RoundedRectangle(cornerRadius:24,style:.continuous))
                             .allowsHitTesting(false)

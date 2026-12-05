@@ -460,10 +460,12 @@ struct UniverseWidgetBackdrop: View {
         ZStack {
             if let image = backgroundImage {
                 if let prebakedSize {
-                    Image(uiImage: bakeWidgetBackdrop(image: image, targetSize: prebakedSize, frame: clamped, dim: dim))
-                        .resizable()
-                        .scaledToFill()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Color.clear
+                        .overlay {
+                            Image(uiImage: bakeWidgetBackdrop(image: image, targetSize: prebakedSize, frame: clamped, dim: dim))
+                                .resizable()
+                                .scaledToFill()
+                        }
                         .clipped()
                 } else {
                     GeometryReader { geo in
@@ -538,10 +540,12 @@ struct UniverseWidgetCard: View {
         let activeFrame = frameOverride ?? WidgetSnapshot.photoFrame(for: kind)
         let activeDim = dimOverride ?? entry.value.backgroundDim
         let bakedSize: CGSize? = frameOverride == nil ? widgetTargetSize(for: previewFamily) : nil
-        ZStack {
-            UniverseWidgetBackdrop(kind: kind, backgroundImage: photo, dim: activeDim, frame: activeFrame, prebakedSize: bakedSize)
-            UniverseWidgetView(entry: entry, kind: kind, forcedFamily: previewFamily, hasPhotoOverride: photo != nil)
-        }
+        UniverseWidgetView(entry: entry, kind: kind, forcedFamily: previewFamily, hasPhotoOverride: photo != nil)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                UniverseWidgetBackdrop(kind: kind, backgroundImage: photo, dim: activeDim, frame: activeFrame, prebakedSize: bakedSize)
+            }
+            .clipped()
     }
 }
 
