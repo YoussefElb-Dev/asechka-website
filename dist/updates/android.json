@@ -1,10 +1,10 @@
 {
   "packageName": "app.asechka.android",
-  "versionCode": 59,
-  "versionName": "3.1.9",
+  "versionCode": 60,
+  "versionName": "3.2.0",
   "minSdk": 23,
   "url": "https://asechka-website.youssef-elboraei-2010.workers.dev/updates/Asechka-Android.apk",
-  "bytes": 12294136,
-  "sha256": "b131b976aa9f4919785c35946b408457b23fd1e151c16395ff385419192163bf",
-  "notes": "Asechka 3.1.9: vivid Home Screen widget colors with standard sRGB rendering, iOS 18 fullColor backdrop mode, lighter vignette and glass tiles, and 3x Retina backdrop clarity."
+  "bytes": 12224378,
+  "sha256": "785e0942555df3c8b56c51af867d4da9d07d295c9dac883456837db0d0ee2f2d",
+  "notes": "Asechka 3.2.0: Replaced the static iOS widget header with signed, revocable 90-day X-Asechka-Widget-Token credentials issued on authenticated sync. Fixed real-time WebSocket live sync broadcasts in StateStoreDO.kvCas for :hot and asechka:snapshot: writes. Added atomic Durable Object fixed-window rate limiting (incrWindow) for login and translation endpoints. Separated DATA_ENCRYPTION_KEY (with zero-downtime DATA_E..."
 }
