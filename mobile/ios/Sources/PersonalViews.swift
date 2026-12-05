@@ -6,14 +6,35 @@ struct SettingsView:View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("haptics") private var haptics=true
     @AppStorage("motion-paused") private var paused=false
+    @AppStorage("appearance") private var appearance="system"
     @State private var reconnect=false
     @State private var code=""
     @State private var updateStatus:String?
     @State private var checkingUpdate=false
+    @State private var diagnosticsCopied=false
+    private func copyDiagnostics() {
+        let ver=Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.2.0"
+        let build=Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "60"
+        let lines=[
+            "Asechka iOS \(ver) (\(build))",
+            "Online: \(universe.online ? "yes" : "no") · Live WS: \(universe.liveConnected ? "connected" : "idle")",
+            "Pending outbox: \(universe.pending.count) · \(universe.lastSyncedLabel)",
+            "Widget extension: \(WidgetBridge.extensionPresent ? "yes" : "no") · App Group: \(WidgetBridge.sharedDataAvailable ? "yes" : "no") · Widget token: \(WidgetSnapshot.loadWidgetToken() != nil ? "ready" : "missing")",
+            "Appearance: \(appearance) · Alerts: \(universe.alertsEnabled ? "on" : "off")"
+        ]
+        UIPasteboard.general.string=lines.joined(separator:"\n")
+        Touch.tap(true)
+        diagnosticsCopied=true
+    }
     var body:some View {
         NavigationStack{List{
             Section{HStack(spacing:14){Avatar(actor:universe.actor,size:50);VStack(alignment:.leading){Text(universe.name).font(.headline);Text("Our little universe").foregroundColor(Palette.muted)}}}
             Section("Feel a little more"){
+                Picker("Appearance",selection:$appearance){
+                    Text("System").tag("system")
+                    Text("Light").tag("light")
+                    Text("Dark Lavender").tag("dark")
+                }
                 Toggle("Haptic feedback",isOn:$haptics)
                 Toggle("Pause gentle animations",isOn:$paused)
                 Toggle("Partner heart & Love Jar alerts",isOn:Binding(get:{universe.alertsEnabled},set:{enabled in Task{await universe.setAlerts(enabled)}}))
@@ -43,9 +64,10 @@ struct SettingsView:View {
                     Task { updateStatus = await universe.checkForUpdate(manual: true); checkingUpdate=false }
                 }.disabled(checkingUpdate)
                 if let status=updateStatus { Text(status).font(.caption).foregroundColor(Palette.purple) }
+                Button(diagnosticsCopied ? "Diagnostics copied" : "Copy diagnostics"){copyDiagnostics()}
                 Button("Refresh our universe"){Task{await universe.forceRefresh()}};Button("Reconnect with our code"){reconnect=true};Button("Switch profile"){universe.choose("");dismiss()};Button("Lock our little door",role:.destructive){universe.lock();dismiss()}
             }
-            Section{Text("Photos and content save for offline use. New content checks every minute while the app is open and when the connection returns. New translations and music searches need internet.").font(.caption).foregroundColor(Palette.muted);Text("Asechka \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.0.0") · made for us ♡").font(.caption)}
+            Section{Text("Photos and content save for offline use. New content checks every minute while the app is open and when the connection returns. New translations and music searches need internet.").font(.caption).foregroundColor(Palette.muted);Text("Asechka \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.2.0") · made for us ♡").font(.caption)}
         }.navigationTitle("Our little settings").toolbar{ToolbarItem(placement:.confirmationAction){Button("Done"){dismiss()}}}
             .alert("Reconnect",isPresented:$reconnect){SecureField("Our code",text:$code);Button("Open"){Task{await universe.login(code);code=""}};Button("Cancel",role:.cancel){code=""}}
         }
@@ -68,7 +90,7 @@ struct CornerView:View {
             VStack(alignment:.leading,spacing:8){
                 HStack(spacing:6){Image(systemName:"book.closed").font(.caption.weight(.bold));Text("DICTIONARY").font(.system(size:10,weight:.bold)).tracking(1.6)}.foregroundColor(Palette.purple)
                 Button("Secret vocab"){littleBook=true}.font(.subheadline.weight(.bold)).foregroundColor(Palette.ink).multilineTextAlignment(.leading)
-            }.frame(maxWidth:.infinity,alignment:.leading).padding(14).background(.white,in:RoundedRectangle(cornerRadius:18)).overlay(RoundedRectangle(cornerRadius:18).stroke(Palette.purple.opacity(0.18),lineWidth:1))
+            }.frame(maxWidth:.infinity,alignment:.leading).padding(14).background(Palette.surface,in:RoundedRectangle(cornerRadius:18)).overlay(RoundedRectangle(cornerRadius:18).stroke(Palette.purple.opacity(0.18),lineWidth:1))
         }
     }
     var body:some View {

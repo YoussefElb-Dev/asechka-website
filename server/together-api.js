@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { authorize, privateHeaders } from './auth.js';
+import { authorize, privateHeaders, verifyWidgetRequest, currentWidgetToken } from './auth.js';
 import { GitHubTogetherStore, TogetherError } from './together-store.js';
 import { publicTogether } from './heart-counts.js';
+import { logWarn } from './logger.js';
 
 const store = new GitHubTogetherStore();
 const privatePhotoHeaders = { ...privateHeaders, 'Cache-Control': 'private, max-age=86400, immutable' };
@@ -18,17 +19,48 @@ function jsonWithEtag(request, body) {
   return new Response(text, { status: 200, headers: { ...privateHeaders, 'Content-Type': 'application/json; charset=utf-8', ETag: etag } });
 }
 
-export function createTogetherAPI({ favorites = store, now = () => new Date() } = {}) {
+export function createTogetherAPI({
+  favorites = store,
+  now = () => new Date(),
+  onNotify = null,
+  routes = {},
+} = {}) {
   return async request => {
-    const isWidgetSnapshot = request.method === 'GET' && request.headers.get('x-asechka-widget-key') === 'asechka-ios-widget-v1';
-    if (!isWidgetSnapshot) {
+    const url = new URL(request.url);
+    const route = url.searchParams.get('__route');
+    if (route === 'health' && typeof routes.health === 'function') return routes.health(request);
+    if (route === 'push' && typeof routes.push === 'function') return routes.push(request);
+    if (route === 'backup' && typeof routes.backup === 'function') return routes.backup(request);
+
+    const nowMs = now().getTime();
+    const signedWidget = verifyWidgetRequest(request, nowMs);
+    const legacyWidgetAllowed = process.env.ALLOW_LEGACY_WIDGET_KEY === '1'
+      && request.method === 'GET'
+      && request.headers.get('x-asechka-widget-key') === 'asechka-ios-widget-v1';
+    const wantsWidgetSnapshot = request.method === 'GET'
+      && url.pathname === '/api/together'
+      && (Boolean(signedWidget) || legacyWidgetAllowed || url.searchParams.get('widgetSnapshot') === '1');
+    const isWidgetQuickHeart = request.method === 'POST'
+      && url.pathname === '/api/together'
+      && Boolean(signedWidget)
+      && request.headers.get('x-asechka-together') === '1';
+    const hasWidgetAttemptHeader = Boolean(
+      request.headers.get('x-asechka-widget-token')
+      || request.headers.get('x-asechka-widget-key')
+    );
+
+    if (!signedWidget && !legacyWidgetAllowed) {
+      if (hasWidgetAttemptHeader && !request.headers.get('cookie')) {
+        logWarn('widget.auth_rejected', { path: url.pathname, method: request.method });
+        return json({ error: 'Widget authorization expired. Open Asechka to reconnect your widgets.' }, 401);
+      }
       const denied = await authorize(request);
       if (denied) return denied;
     }
+
     try {
-      const url = new URL(request.url);
-      if (isWidgetSnapshot && url.pathname === '/api/together') {
-        const requestedActor = url.searchParams.get('actor') || 'asnat';
+      if (wantsWidgetSnapshot) {
+        const requestedActor = url.searchParams.get('actor') || signedWidget?.actor || 'asnat';
         const allowLatestFallback = url.searchParams.get('actorKnown') !== '1';
         let effectiveActor = ['asnat', 'youssef'].includes(requestedActor) ? requestedActor : 'asnat';
         if (allowLatestFallback && typeof favorites.readLatestWidgetActor === 'function') {
@@ -72,7 +104,6 @@ export function createTogetherAPI({ favorites = store, now = () => new Date() } 
           saved: Date.now() / 1000,
         });
       }
-      const route = url.searchParams.get('__route');
       if (url.pathname === '/api/daily-memory' || route === 'daily-memory') {
         if (request.method !== 'GET') return json({ error: 'Method not allowed.' }, 405);
         return json(await favorites.memory());
@@ -90,7 +121,12 @@ export function createTogetherAPI({ favorites = store, now = () => new Date() } 
         }
         const viewer = url.searchParams.get('actor') || '';
         const data = await favorites.read({ freshHot: Boolean(operation) });
-        return jsonWithEtag(request, { ...publicTogether(data, now(), operation, viewer), writable: favorites.writable });
+        const payload = { ...publicTogether(data, now(), operation, viewer), writable: favorites.writable };
+        if (url.searchParams.get('includeWidgetToken') === '1' || viewer === 'asnat' || viewer === 'youssef') {
+          const wt = currentWidgetToken(viewer || 'asnat', nowMs);
+          if (wt) payload.widgetToken = wt;
+        }
+        return jsonWithEtag(request, payload);
       }
       if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
       if (Number(request.headers.get('content-length') || 0) > 440000) return json({ error: 'That picture is a little too big. Choose it again.' }, 413);
@@ -98,15 +134,31 @@ export function createTogetherAPI({ favorites = store, now = () => new Date() } 
       if (Buffer.byteLength(body, 'utf8') > 440000) return json({ error: 'That picture is a little too big. Choose it again.' }, 413);
       let input;
       try { input = JSON.parse(body); } catch { return json({ error: 'Please try that little change again.' }, 400); }
+      if (isWidgetQuickHeart) {
+        if (input?.action !== 'sendHeart') {
+          return json({ error: 'Widgets can only send a quick heart.' }, 403);
+        }
+        const forcedFrom = signedWidget.actor === 'asnat' ? 'asechka' : 'me';
+        input = { ...input, from: forcedFrom };
+      }
       if (input?.action === 'setWidgetStyle') {
         if (typeof favorites.saveWidgetStyle !== 'function') {
           return json({ error: 'Widget style sync unavailable.' }, 503);
         }
-        return json({ ok: true, widgetStyle: await favorites.saveWidgetStyle(input) });
+        const widgetStyle = await favorites.saveWidgetStyle(input);
+        const wt = currentWidgetToken(widgetStyle?.actor || input?.actor || 'asnat', nowMs);
+        return json({ ok: true, widgetStyle, ...(wt ? { widgetToken: wt } : {}) });
       }
       const viewer = input?.actor || (input?.from === 'asechka' ? 'asnat' : input?.from === 'me' ? 'youssef' : '');
-      return json({ ...publicTogether(await favorites.change(input), now(), '', viewer), writable: true });
+      const updated = await favorites.change(input);
+      if (typeof onNotify === 'function' && ['sendHeart', 'sendMessage', 'answerPrompt', 'sendNudge', 'setStatusNote'].includes(input?.action)) {
+        try {
+          onNotify({ action: input.action, actor: viewer || 'youssef', input });
+        } catch {}
+      }
+      return json({ ...publicTogether(updated, now(), '', viewer), writable: true });
     } catch (error) {
+      logWarn('together.error', { status: error instanceof TogetherError ? error.status : 503 });
       return json(
         { error: error instanceof TogetherError ? error.message : 'Our little memories are taking a break. Try again shortly.' },
         error instanceof TogetherError ? error.status : 503

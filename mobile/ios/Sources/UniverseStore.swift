@@ -177,10 +177,13 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         }
     }
     @discardableResult private func saveTogether(_ data:Data)throws -> Bool {
+        let incoming=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] ?? [:]
+        if let token=incoming["widgetToken"] as? String, !token.isEmpty {
+            WidgetSnapshot.saveWidgetToken(token)
+        }
         if let last=lastTogetherBytes, last==data { return false }
         let saved=vault.read("snapshot:/api/together")
         if let saved, saved==data { lastTogetherBytes=data; return false }
-        let incoming=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] ?? [:]
         if let saved, let current=(try? JSONSerialization.jsonObject(with:saved)) as? [String:Any] {
             let curUpdated = current["updatedAt"] as? String ?? ""
             let incUpdated = incoming["updatedAt"] as? String ?? ""

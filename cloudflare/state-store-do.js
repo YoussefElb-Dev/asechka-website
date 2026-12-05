@@ -90,10 +90,27 @@ export class StateStoreDO extends DurableObject {
 
   async kvCas(key, expected, value, exSeconds = null) {
     const result = this.engine.cas(key, expected, value, exSeconds);
-    if (result === 1 && exSeconds) {
-      await this._scheduleExpiryAlarm(exSeconds);
+    if (result === 1) {
+      if (exSeconds) {
+        await this._scheduleExpiryAlarm(exSeconds);
+      }
+      if (typeof key === 'string' && (key.endsWith(':hot') || key.startsWith('asechka:snapshot:'))) {
+        this._broadcastSync(key);
+      }
     }
     return result;
+  }
+
+  async kvIncrWindow(key, windowSeconds, limit) {
+    const result = this.engine.incrWindow(key, windowSeconds, limit);
+    if (windowSeconds) {
+      await this._scheduleExpiryAlarm(windowSeconds);
+    }
+    return result;
+  }
+
+  async kvListPrefix(prefix) {
+    return this.engine.listByPrefix(prefix);
   }
 
   async kvLocationStart(ownerKey, pointKey, ownerValue) {

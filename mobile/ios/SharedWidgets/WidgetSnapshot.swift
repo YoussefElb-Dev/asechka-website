@@ -387,6 +387,47 @@ struct WidgetSnapshot: Codable {
         return v
     }
 
+    private static let widgetTokenFilename = "widget-token.txt"
+    private static let widgetTokenDefaultsKey = "asechka.widget.token"
+
+    static func saveWidgetToken(_ token: String?) {
+        let trimmed = (token ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            clearWidgetToken()
+            return
+        }
+        UserDefaults.standard.set(trimmed, forKey: widgetTokenDefaultsKey)
+        let data = Data(trimmed.utf8)
+        for dir in assetDirectories {
+            let url = dir.appendingPathComponent(widgetTokenFilename)
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    static func loadWidgetToken() -> String? {
+        for dir in assetDirectories {
+            let url = dir.appendingPathComponent(widgetTokenFilename)
+            if let data = try? Data(contentsOf: url),
+               let token = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !token.isEmpty {
+                return token
+            }
+        }
+        if let token = UserDefaults.standard.string(forKey: widgetTokenDefaultsKey)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !token.isEmpty {
+            return token
+        }
+        return nil
+    }
+
+    static func clearWidgetToken() {
+        UserDefaults.standard.removeObject(forKey: widgetTokenDefaultsKey)
+        for dir in assetDirectories {
+            let url = dir.appendingPathComponent(widgetTokenFilename)
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
     static func load() -> Self {
         let style = loadStyleConfig()
         if let url = storageURL, let data = try? Data(contentsOf: url), var value = try? JSONDecoder().decode(Self.self, from: data), value.saved > 0 {

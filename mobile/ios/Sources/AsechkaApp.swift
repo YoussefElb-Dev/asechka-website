@@ -4,13 +4,18 @@ import UserNotifications
 import WidgetKit
 
 enum Palette {
-    static let ink=Color(red:38/255,green:52/255,blue:81/255)
-    static let muted=Color(red:100/255,green:112/255,blue:139/255)
-    static let purple=Color(red:107/255,green:92/255,blue:181/255)
-    static let violet=Color(red:108/255,green:92/255,blue:231/255)
-    static let background=Color(red:247/255,green:249/255,blue:1)
-    static let lavender=Color(red:238/255,green:235/255,blue:248/255)
-    static let blue=Color(red:234/255,green:241/255,blue:252/255)
+    private static func dynamic(light:UIColor,dark:UIColor)->Color {
+        Color(UIColor { traits in traits.userInterfaceStyle == .dark ? dark : light })
+    }
+    static let ink=dynamic(light:UIColor(red:38/255,green:52/255,blue:81/255,alpha:1),dark:UIColor(red:244/255,green:242/255,blue:247/255,alpha:1))
+    static let muted=dynamic(light:UIColor(red:100/255,green:112/255,blue:139/255,alpha:1),dark:UIColor(red:164/255,green:163/255,blue:173/255,alpha:1))
+    static let purple=dynamic(light:UIColor(red:107/255,green:92/255,blue:181/255,alpha:1),dark:UIColor(red:185/255,green:168/255,blue:237/255,alpha:1))
+    static let violet=dynamic(light:UIColor(red:108/255,green:92/255,blue:231/255,alpha:1),dark:UIColor(red:162/255,green:142/255,blue:242/255,alpha:1))
+    static let background=dynamic(light:UIColor(red:247/255,green:249/255,blue:1,alpha:1),dark:UIColor(red:16/255,green:17/255,blue:18/255,alpha:1))
+    static let surface=dynamic(light:UIColor.white,dark:UIColor(red:25/255,green:26/255,blue:30/255,alpha:1))
+    static let border=dynamic(light:UIColor(red:238/255,green:235/255,blue:248/255,alpha:1),dark:UIColor(red:48/255,green:49/255,blue:55/255,alpha:1))
+    static let lavender=dynamic(light:UIColor(red:238/255,green:235/255,blue:248/255,alpha:1),dark:UIColor(red:34/255,green:35/255,blue:41/255,alpha:1))
+    static let blue=dynamic(light:UIColor(red:234/255,green:241/255,blue:252/255,alpha:1),dark:UIColor(red:30/255,green:32/255,blue:42/255,alpha:1))
     static let gradient=LinearGradient(colors:[lavender,blue],startPoint:.topLeading,endPoint:.bottomTrailing)
 }
 enum Touch {
@@ -42,7 +47,7 @@ struct NavTabButtonStyle:ButtonStyle {
     }
 }
 extension View {
-    func card()->some View {self.padding(20).frame(maxWidth:.infinity,alignment:.leading).background(.white,in:RoundedRectangle(cornerRadius:24)).overlay(RoundedRectangle(cornerRadius:24).stroke(Palette.lavender,lineWidth:1)).shadow(color:Palette.purple.opacity(0.05),radius:10,x:0,y:4)}
+    func card()->some View {self.padding(20).frame(maxWidth:.infinity,alignment:.leading).background(Palette.surface,in:RoundedRectangle(cornerRadius:24)).overlay(RoundedRectangle(cornerRadius:24).stroke(Palette.border,lineWidth:1)).shadow(color:Palette.purple.opacity(0.05),radius:10,x:0,y:4)}
     func primary()->some View {self.font(.system(size:15,weight:.semibold)).padding(.horizontal,20).frame(minHeight:48).foregroundColor(.white).background(Palette.purple,in:RoundedRectangle(cornerRadius:16))}
 }
 struct Avatar:View {
@@ -62,10 +67,14 @@ final class ForegroundNotificationDelegate:NSObject,UNUserNotificationCenterDele
 }
 @main struct AsechkaApp:App {
     @StateObject private var universe=UniverseStore()
+    @AppStorage("appearance") private var appearance="system"
     init(){
         UNUserNotificationCenter.current().delegate=ForegroundNotificationDelegate.shared
     }
-    var body:some Scene {WindowGroup{RootView().autocorrectionDisabled(false).environmentObject(universe).tint(Palette.purple).preferredColorScheme(.light).buttonStyle(SoftPress())}}
+    private var colorScheme:ColorScheme? {
+        appearance=="dark" ? .dark : appearance=="light" ? .light : nil
+    }
+    var body:some Scene {WindowGroup{RootView().autocorrectionDisabled(false).environmentObject(universe).tint(Palette.purple).preferredColorScheme(colorScheme).buttonStyle(SoftPress())}}
 }
 struct ComposeRequest:Identifiable {let id=UUID();var photo:Bool;var post:Post?;var collection:PhotoCollection = .memories}
 struct PostSelection:Identifiable {var post:Post;var id:String{post.key}}

@@ -1,11 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { GitHubCameraStore, cameraKey, sealFilm, openFilm } from './camera-store.js';
 import { TogetherError } from './together-store.js';
+import { resolveDataSecrets } from './crypto-keys.js';
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const SHA=/^[a-f0-9]{40}$/;
 export const CHUNK_SIZE=256*1024,MAX_FILE=16*1024*1024;
 export const mediaTypes=['image/jpeg','image/png','image/webp','image/heic','image/heif','video/mp4','video/quicktime','video/webm'];
 export const vaultKey=secret=>cameraKey('asechka-vault-v1\0'+secret);
+export const vaultKeys=explicitSecret=>{const secrets=resolveDataSecrets(explicitSecret);if(!secrets.length)return [vaultKey(explicitSecret)];return secrets.map(vaultKey);};
 const fail=(message,status=400)=>{throw new TogetherError(message,status);};
 export function vaultSummary(data,now=Date.now()){return {vaults:data.vaults.map(v=>({id:v.id,title:v.title,actor:v.actor,opensAt:v.opensAt,createdAt:v.createdAt,ready:Date.parse(v.opensAt)<=now,notes:v.notes.length,files:v.files.map(f=>({id:f.id,name:f.name,type:f.type,size:f.size}))}))};}
 export function changeVault(base,input,now=Date.now()){
@@ -35,14 +37,14 @@ export function changeVault(base,input,now=Date.now()){
   return {data,changed:true};
 }
 export class GitHubVaultStore extends GitHubCameraStore {
-  async read(options){const stored=await this.jsonFile('private/vault.json',options);if(!stored||stored.version!==1)fail('Our vault needs recovery.',503);if(!stored.sealed)return {version:1,vaults:[]};const data=JSON.parse(openFilm(Buffer.from(stored.sealed,'base64'),vaultKey(this.secret())).toString());if(data.version!==1||!Array.isArray(data.vaults))fail('Our vault needs recovery.',503);return data;}
+  async read(options){const stored=await this.jsonFile('private/vault.json',options);if(!stored||stored.version!==1)fail('Our vault needs recovery.',503);if(!stored.sealed)return {version:1,vaults:[]};const data=JSON.parse(openFilm(Buffer.from(stored.sealed,'base64'),vaultKeys(this.secret())).toString());if(data.version!==1||!Array.isArray(data.vaults))fail('Our vault needs recovery.',503);return data;}
   async change(input){
     if(!this.writable)fail('Vault saving needs a connection.',503);
     for(let attempt=0;attempt<5;attempt++){
       const ref=await this.github('/git/ref/heads/main'),sha=ref.object?.sha;if(!SHA.test(sha||''))fail('Vault connection unavailable.',503);
       const update=changeVault(await this.read({ref:sha,fresh:true}),input,this.now());if(!update.changed)return update.data;
       const parent=await this.github(`/git/commits/${sha}`);if(!SHA.test(parent.tree?.sha||''))fail('Vault connection unavailable.',503);
-      const sealed=sealFilm(Buffer.from(JSON.stringify(update.data)),vaultKey(this.secret())).toString('base64');
+      const sealed=sealFilm(Buffer.from(JSON.stringify(update.data)),vaultKeys(this.secret())[0]).toString('base64');
       const entries=[{path:'private/vault.json',mode:'100644',type:'blob',content:JSON.stringify({version:1,sealed})}];
       if(input.action==='file')input.file.chunks.forEach((c,i)=>entries.push({path:`private/vault/${input.vaultId}/${input.operationId}/${i}.bin`,mode:'100644',type:'blob',sha:c.sha}));
       const tree=await this.github('/git/trees','POST',{base_tree:parent.tree.sha,tree:entries});if(!SHA.test(tree.sha||''))fail('Vault could not be saved.',503);
@@ -50,6 +52,6 @@ export class GitHubVaultStore extends GitHubCameraStore {
       try{await this.github('/git/refs/heads/main','PATCH',{sha:commit.sha,force:false});this.cache.clear();this.cache.set('private/vault.json',{data:{version:1,sealed},until:this.now()+300_000});return update.data;}catch(e){this.cache.clear();if(e.status!==409||attempt===4)throw e;}
     }
   }
-  async blob(bytes){const value=await this.github('/git/blobs','POST',{encoding:'base64',content:sealFilm(bytes,vaultKey(this.secret())).toString('base64')});if(!SHA.test(value.sha||''))fail('This file could not be saved.',503);return {sha:value.sha,size:bytes.length};}
-  async chunk(file,index){const entry=file.chunks[index];if(!entry)fail('Frame not found.',404);const value=await this.github(`/git/blobs/${entry.sha}`);if(value.encoding!=='base64'||typeof value.content!=='string'||value.size>CHUNK_SIZE+100)fail('The file could not be read.',503);const bytes=openFilm(Buffer.from(value.content,'base64'),vaultKey(this.secret()));if(bytes.length!==entry.size)fail('File verification failed.',503);return bytes;}
+  async blob(bytes){const value=await this.github('/git/blobs','POST',{encoding:'base64',content:sealFilm(bytes,vaultKeys(this.secret())[0]).toString('base64')});if(!SHA.test(value.sha||''))fail('This file could not be saved.',503);return {sha:value.sha,size:bytes.length};}
+  async chunk(file,index){const entry=file.chunks[index];if(!entry)fail('Frame not found.',404);const value=await this.github(`/git/blobs/${entry.sha}`);if(value.encoding!=='base64'||typeof value.content!=='string'||value.size>CHUNK_SIZE+100)fail('The file could not be read.',503);const bytes=openFilm(Buffer.from(value.content,'base64'),vaultKeys(this.secret()));if(bytes.length!==entry.size)fail('File verification failed.',503);return bytes;}
 }

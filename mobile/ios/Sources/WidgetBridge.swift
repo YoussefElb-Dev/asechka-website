@@ -116,6 +116,7 @@ import WidgetKit
     static func clear() {
         reload?.cancel(); reload = nil
         if let url = WidgetSnapshot.storageURL { try? FileManager.default.removeItem(at: url) }
+        WidgetSnapshot.clearWidgetToken()
         previous = nil
         lastSyncedActor = ""
         syncedLocalStyleForActor = ""
@@ -205,13 +206,17 @@ import WidgetKit
         guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return "Could not encode widget style." }
         do {
             let resp = try await store.request("/api/together", body: body)
-            if let json = (try? JSONSerialization.jsonObject(with: resp)) as? [String: Any],
-               let ws = json["widgetStyle"] as? [String: Any],
-               let rev = ws["revision"] as? Int {
-                var local = WidgetSnapshot.loadStyleConfig()
-                local.remoteRevision = max(local.remoteRevision, rev)
-                local.remoteActor = activeActor
-                WidgetSnapshot.saveStyleConfig(local)
+            if let json = (try? JSONSerialization.jsonObject(with: resp)) as? [String: Any] {
+                if let token = json["widgetToken"] as? String, !token.isEmpty {
+                    WidgetSnapshot.saveWidgetToken(token)
+                }
+                if let ws = json["widgetStyle"] as? [String: Any],
+                   let rev = ws["revision"] as? Int {
+                    var local = WidgetSnapshot.loadStyleConfig()
+                    local.remoteRevision = max(local.remoteRevision, rev)
+                    local.remoteActor = activeActor
+                    WidgetSnapshot.saveStyleConfig(local)
+                }
             }
             lastSyncedActor = activeActor
             if !touchActorOnly { syncedLocalStyleForActor = activeActor }

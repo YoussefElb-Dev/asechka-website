@@ -4,6 +4,20 @@ const COOKIE = 'asechka_session';
 const LIFETIME = 7 * 24 * 60 * 60;
 const encoder = new TextEncoder();
 
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self' https://unpkg.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: blob: https://*.mzstatic.com https://*.tile.openstreetmap.org https://tile.openstreetmap.org https://unpkg.com",
+  "media-src 'self' blob: https://*.apple.com https://*.mzstatic.com",
+  "connect-src 'self' wss: ws: https://*.tile.openstreetmap.org",
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "object-src 'none'",
+].join('; ');
+
 export const privateHeaders = {
   'Cache-Control': 'private, no-store, max-age=0',
   'CDN-Cache-Control': 'no-store',
@@ -12,6 +26,9 @@ export const privateHeaders = {
   'Referrer-Policy': 'same-origin',
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
+  'Strict-Transport-Security': 'max-age=63072000; includeSubDomains',
+  'Permissions-Policy': 'camera=(self), geolocation=(self), microphone=(), payment=(), usb=(), interest-cohort=()',
+  'Content-Security-Policy': CONTENT_SECURITY_POLICY,
 };
 
 export const privateAssetHeaders = {
@@ -20,7 +37,7 @@ export const privateAssetHeaders = {
 };
 
 const CACHEABLE_ASSET = /\.(?:js|css|png|jpe?g|webp|avif|gif|svg|ico|woff2?|ttf|otf)$/i;
-const PUBLIC_UNAUTH = new Set(['/gate.css', '/gate.js', '/assets/favicon.svg']);
+const PUBLIC_UNAUTH = new Set(['/gate.css', '/gate.js', '/assets/favicon.svg', '/manifest.webmanifest', '/sw.js']);
 
 let cachedSecretId = '';
 let cachedHmacKey = null;

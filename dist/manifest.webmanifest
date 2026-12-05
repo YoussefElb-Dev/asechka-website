@@ -1,0 +1,41 @@
+{
+  "name": "A little universe for Asechka",
+  "short_name": "Asechka",
+  "description": "Our private little universe — hearts, memories, games, music, live map, and time vault.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f7f9ff",
+  "theme_color": "#6b5cb5",
+  "icons": [
+    {
+      "src": "/assets/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Our Games",
+      "short_name": "Games",
+      "url": "/games.html"
+    },
+    {
+      "name": "Disposable Camera",
+      "short_name": "Camera",
+      "url": "/camera.html"
+    },
+    {
+      "name": "Our Days",
+      "short_name": "Our days",
+      "url": "/together.html"
+    },
+    {
+      "name": "Our Words",
+      "short_name": "Translate",
+      "url": "/translation.html"
+    }
+  ]
+}

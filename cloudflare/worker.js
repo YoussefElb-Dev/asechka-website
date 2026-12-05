@@ -1,4 +1,4 @@
-import { authorize, privateHeaders } from '../server/auth.js';
+import { authorize, privateHeaders, maybeRenewSessionCookie } from '../server/auth.js';
 import { headersForNext } from '../server/edge-auth.js';
 import { createTogetherAPI } from '../server/together-api.js';
 import { GitHubTogetherStore } from '../server/together-store.js';
@@ -21,19 +21,25 @@ import { VaultPresence } from '../server/vault-presence.js';
 import { createTranslationAPI } from '../server/translation-api.js';
 import { createShakespeareAPI } from '../server/shakespeare-api.js';
 import { handleGamesSession } from '../server/games-session-api.js';
+import { createHealthAPI } from '../server/health-api.js';
+import { createBackupAPI } from '../server/backup-api.js';
+import { PushService, notificationForTogetherEvent } from '../server/push-service.js';
+import { createPushAPI } from '../server/push-api.js';
+import { logError } from '../server/logger.js';
 import { DoKvClient } from './do-kv-client.js';
 import { cfFetch } from './cf-fetch.js';
 
 export { StateStoreDO } from './state-store-do.js';
 export { GamesHubDO } from './games-hub-do.js';
 
-const PUBLIC_UNAUTH = new Set(['/gate.css', '/gate.js', '/assets/favicon.svg']);
+const PUBLIC_UNAUTH = new Set(['/gate.css', '/gate.js', '/assets/favicon.svg', '/manifest.webmanifest', '/sw.js']);
 const PUBLIC_CACHE_HEADERS = {
   'Cache-Control': 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=604800',
   'X-Robots-Tag': 'noindex, nofollow, noarchive',
   'Referrer-Policy': 'same-origin',
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
+  'Strict-Transport-Security': 'max-age=63072000; includeSubDomains',
 };
 
 function assetFallback(env) {
@@ -54,18 +60,45 @@ const sharedJsonCache = new Map();
 const sharedPhotoCache = new Map();
 const sharedHotCacheRef = { value: null };
 const sharedMusicCacheRef = { value: null };
-let sharedTranslation = null;
 
-function buildHandlers(env) {
+function attachSlidingRenewal(request, response) {
+  if (!response || response.status >= 400 || response.headers.has('set-cookie')) return response;
+  const renewed = maybeRenewSessionCookie(request);
+  if (!renewed) return response;
+  const headers = new Headers(response.headers);
+  headers.append('Set-Cookie', renewed);
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+function buildHandlers(env, ctx) {
   const kvClient = new DoKvClient(() => env.STATE_STORE.get(env.STATE_STORE.idFromName('global')));
   const fallback = assetFallback(env);
-  const secret = () => env.SESSION_SECRET || process.env.SESSION_SECRET;
+  const secret = () => env.DATA_ENCRYPTION_KEY || env.SESSION_SECRET || process.env.DATA_ENCRYPTION_KEY || process.env.SESSION_SECRET;
   const token = () => env.MUSIC_GITHUB_TOKEN || process.env.MUSIC_GITHUB_TOKEN;
   const geminiKey = () => env.GEMINI_API_KEY || process.env.GEMINI_API_KEY;
+  const geminiModels = () => env.GEMINI_MODELS || process.env.GEMINI_MODELS || '';
 
-  if (!sharedTranslation) {
-    sharedTranslation = createTranslationAPI({ key: () => process.env.GEMINI_API_KEY, fetcher: cfFetch });
-  }
+  const rateLimiter = async (bucket, windowSeconds, limit) => {
+    try {
+      const res = await kvClient.incrWindow(`asechka:rl:${bucket}`, windowSeconds, limit);
+      return Boolean(res?.allowed);
+    } catch {
+      return true;
+    }
+  };
+
+  const pushService = new PushService({
+    kv: kvClient,
+    secret,
+    vapidPublicKey: () => env.VAPID_PUBLIC_KEY || process.env.VAPID_PUBLIC_KEY || '',
+    vapidPrivateKey: () => env.VAPID_PRIVATE_KEY || process.env.VAPID_PRIVATE_KEY || '',
+    vapidSubject: () => env.VAPID_SUBJECT || process.env.VAPID_SUBJECT || 'mailto:love@asechka.app',
+    fetcher: cfFetch,
+  });
 
   const togetherStore = new GitHubTogetherStore({
     token,
@@ -94,8 +127,30 @@ function buildHandlers(env) {
   const vaultStore = new GitHubVaultStore({ token, secret, fetcher: cfFetch, fallback, redisUrl: () => null, cache: sharedJsonCache, photos: sharedPhotoCache });
   const vaultPresence = new VaultPresence({ storage: locationStore });
 
+  const health = createHealthAPI({ kv: kvClient, env: () => ({ ...process.env, ...env }) });
+  const push = createPushAPI({ service: pushService });
+  const backup = createBackupAPI({
+    together: togetherStore,
+    memories: memoriesStore,
+    music: musicStore,
+    keepsakes: keepsakesStore,
+    journal: journalStore,
+    camera: cameraStore,
+  });
+
+  const onNotify = evt => {
+    const note = notificationForTogetherEvent(evt);
+    if (!note || !pushService.configured) return;
+    const work = pushService.notifyPartner({ fromActor: evt.actor, ...note }).catch(() => {});
+    if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(work);
+  };
+
   return {
-    together: createTogetherAPI({ favorites: togetherStore }),
+    rateLimiter,
+    health,
+    push,
+    backup,
+    together: createTogetherAPI({ favorites: togetherStore, onNotify, routes: { health, push, backup } }),
     memories: createMemoriesAPI({ collection: memoriesStore }),
     music: createMusicAPI({ catalog: sharedMusicCatalog, store: musicStore }),
     journal: createJournalAPI({ collection: journalStore }),
@@ -103,15 +158,9 @@ function buildHandlers(env) {
     camera: createCameraAPI({ collection: cameraStore }),
     location: createLocationAPI({ store: locationStore }),
     vault: createVaultAPI({ collection: vaultStore, storage: locationStore, presence: vaultPresence }),
-    translation: env.GEMINI_API_KEY && !process.env.GEMINI_API_KEY
-      ? createTranslationAPI({ key: geminiKey, fetcher: cfFetch })
-      : sharedTranslation,
+    translation: createTranslationAPI({ key: geminiKey, models: geminiModels, rateLimiter, fetcher: cfFetch }),
     shakespeare: createShakespeareAPI({ collection: memoriesStore }),
   };
-}
-
-function getHandlers(env) {
-  return buildHandlers(env);
 }
 
 function allowedSocketOrigin(request, env) {
@@ -127,7 +176,7 @@ function allowedSocketOrigin(request, env) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     let pathname;
     try {
       pathname = decodeURIComponent(new URL(request.url).pathname);
@@ -135,75 +184,90 @@ export default {
       return new Response('Bad request', { status: 400, headers: privateHeaders });
     }
 
-    // 1. Real-time WebSocket multiplayer hub & live couple sync hub (Durable Objects with Hibernation)
-    if (pathname === '/api/games-socket') {
-      if (request.method === 'GET' && request.headers.get('upgrade')?.toLowerCase() === 'websocket') {
+    try {
+      // 1. Real-time WebSocket multiplayer hub & live couple sync hub (Durable Objects with Hibernation)
+      if (pathname === '/api/games-socket') {
+        if (request.method === 'GET' && request.headers.get('upgrade')?.toLowerCase() === 'websocket') {
+          if (!allowedSocketOrigin(request, env)) {
+            return new Response('Forbidden', { status: 403, headers: privateHeaders });
+          }
+          const hub = env.GAMES_HUB.get(env.GAMES_HUB.idFromName('global'));
+          return hub.fetch(request);
+        }
+        return Response.json({ error: 'WebSocket upgrade required.' }, { status: 426, headers: privateHeaders });
+      }
+      if (pathname === '/api/together' && request.method === 'GET' && request.headers.get('upgrade')?.toLowerCase() === 'websocket') {
+        const denied = await authorize(request);
+        if (denied) return denied;
         if (!allowedSocketOrigin(request, env)) {
           return new Response('Forbidden', { status: 403, headers: privateHeaders });
         }
-        const hub = env.GAMES_HUB.get(env.GAMES_HUB.idFromName('global'));
-        return hub.fetch(request);
+        const stateStore = env.STATE_STORE.get(env.STATE_STORE.idFromName('global'));
+        return stateStore.fetch(request);
       }
-      return Response.json({ error: 'WebSocket upgrade required.' }, { status: 426, headers: privateHeaders });
-    }
-    if (pathname === '/api/together' && request.method === 'GET' && request.headers.get('upgrade')?.toLowerCase() === 'websocket') {
-      const denied = await authorize(request);
-      if (denied) return denied;
-      if (!allowedSocketOrigin(request, env)) {
-        return new Response('Forbidden', { status: 403, headers: privateHeaders });
+
+      // 2. Games session ticket endpoint
+      if (pathname === '/api/games-session') {
+        return attachSlidingRenewal(request, await handleGamesSession(request));
       }
-      const stateStore = env.STATE_STORE.get(env.STATE_STORE.idFromName('global'));
-      return stateStore.fetch(request);
-    }
 
-    // 2. Games session ticket endpoint
-    if (pathname === '/api/games-session') {
-      return handleGamesSession(request);
-    }
+      // 3. Authenticated API endpoints
+      if (pathname.startsWith('/api/')) {
+        const h = buildHandlers(env, ctx);
+        if (pathname === '/api/session' || pathname === '/api/logout') {
+          const authRes = await authorize(request, { rateLimiter: h.rateLimiter });
+          if (authRes) return authRes;
+        }
+        if (pathname === '/api/health') return h.health(request);
+        if (pathname === '/api/push') return attachSlidingRenewal(request, await h.push(request));
+        if (pathname === '/api/backup') return attachSlidingRenewal(request, await h.backup(request));
+        if (pathname === '/api/together' || pathname === '/api/together-photo' || pathname === '/api/daily-memory') {
+          return attachSlidingRenewal(request, await h.together(request));
+        }
+        if (pathname === '/api/memories') return attachSlidingRenewal(request, await h.memories(request));
+        if (pathname === '/api/music' || pathname === '/api/music-search') return attachSlidingRenewal(request, await h.music(request));
+        if (pathname === '/api/journal') return attachSlidingRenewal(request, await h.journal(request));
+        if (pathname === '/api/keepsakes') return attachSlidingRenewal(request, await h.keepsakes(request));
+        if (pathname === '/api/camera') return attachSlidingRenewal(request, await h.camera(request));
+        if (pathname === '/api/location') return attachSlidingRenewal(request, await h.location(request));
+        if (pathname === '/api/vault') return attachSlidingRenewal(request, await h.vault(request));
+        if (pathname === '/api/translation') return attachSlidingRenewal(request, await h.translation(request));
+        if (pathname === '/api/shakespeare') return attachSlidingRenewal(request, await h.shakespeare(request));
 
-    // 3. Authenticated API endpoints
-    if (pathname.startsWith('/api/')) {
-      if (pathname === '/api/session' || pathname === '/api/logout') {
-        const authRes = await authorize(request);
-        if (authRes) return authRes;
+        const denied = await authorize(request);
+        if (denied) return denied;
+        return Response.json({ error: 'Not found.' }, { status: 404, headers: privateHeaders });
       }
-      const h = getHandlers(env);
-      if (pathname === '/api/together' || pathname === '/api/together-photo' || pathname === '/api/daily-memory') {
-        return h.together(request);
+
+      // 4. Auth gate, /login, /welcome, /robots.txt, PWA shell assets, and static assets
+      if (!PUBLIC_UNAUTH.has(pathname)) {
+        const denied = await authorize(request);
+        if (denied) return denied;
       }
-      if (pathname === '/api/memories') return h.memories(request);
-      if (pathname === '/api/music' || pathname === '/api/music-search') return h.music(request);
-      if (pathname === '/api/journal') return h.journal(request);
-      if (pathname === '/api/keepsakes') return h.keepsakes(request);
-      if (pathname === '/api/camera') return h.camera(request);
-      if (pathname === '/api/location') return h.location(request);
-      if (pathname === '/api/vault') return h.vault(request);
-      if (pathname === '/api/translation') return h.translation(request);
-      if (pathname === '/api/shakespeare') return h.shakespeare(request);
 
-      const denied = await authorize(request);
-      if (denied) return denied;
-      return Response.json({ error: 'Not found.' }, { status: 404, headers: privateHeaders });
+      if (!env.ASSETS) {
+        return new Response('Static assets binding unavailable', { status: 503, headers: privateHeaders });
+      }
+
+      const assetResponse = await env.ASSETS.fetch(request);
+      const headers = new Headers(assetResponse.headers);
+      const policy = PUBLIC_UNAUTH.has(pathname) ? PUBLIC_CACHE_HEADERS : headersForNext(request);
+      for (const [key, value] of Object.entries(policy)) {
+        headers.set(key, value);
+      }
+      if (pathname === '/sw.js') {
+        headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+        headers.set('Service-Worker-Allowed', '/');
+      }
+      const out = new Response(assetResponse.body, {
+        status: assetResponse.status,
+        statusText: assetResponse.statusText,
+        headers,
+      });
+      return PUBLIC_UNAUTH.has(pathname) ? out : attachSlidingRenewal(request, out);
+    } catch (error) {
+      logError('worker.unhandled', { path: pathname, name: error?.name || 'Error' });
+      return Response.json({ error: 'Our little universe hit a snag. Please try again.' }, { status: 500, headers: privateHeaders });
     }
-
-    // 4. Auth gate, /login, /welcome, /robots.txt, and static assets
-    const denied = await authorize(request);
-    if (denied) return denied;
-
-    if (!env.ASSETS) {
-      return new Response('Static assets binding unavailable', { status: 503, headers: privateHeaders });
-    }
-
-    const assetResponse = await env.ASSETS.fetch(request);
-    const headers = new Headers(assetResponse.headers);
-    const policy = PUBLIC_UNAUTH.has(pathname) ? PUBLIC_CACHE_HEADERS : headersForNext(request);
-    for (const [key, value] of Object.entries(policy)) {
-      headers.set(key, value);
-    }
-    return new Response(assetResponse.body, {
-      status: assetResponse.status,
-      statusText: assetResponse.statusText,
-      headers,
-    });
   },
 };

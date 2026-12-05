@@ -1,5 +1,6 @@
 import { createHash, randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
 import { createClient } from 'redis';
+import { deriveDomainKeys } from './crypto-keys.js';
 
 export const LOCATION_TTL = 300;
 export const LIVE_AGE = 60_000;
@@ -17,9 +18,10 @@ export function validatePosition(input, now=Date.now()) {
 }
 export class RedisLocationStore {
   constructor({url=process.env.REDIS_URL, prefix=process.env.VERCEL_ENV==='preview' ? `asechka:location:preview:${process.env.VERCEL_GIT_COMMIT_REF || 'default'}` : 'asechka:location:v1', secret=()=>process.env.SESSION_SECRET, now=Date.now, client}={}) {Object.assign(this,{url,prefix,secret,now,client,_keySecret:'',_keyBuf:null,_viewCache:null});}
-  key(){const secret=this.secret();if(!secret || secret.length<32)throw new Error('Location encryption is unavailable.');if(secret===this._keySecret&&this._keyBuf)return this._keyBuf;this._keyBuf=createHash('sha256').update('asechka-location-v1\0'+secret).digest();this._keySecret=secret;return this._keyBuf;}
+  keys(){const list=deriveDomainKeys('asechka-location-v1',this.secret());if(!list.length)throw new Error('Location encryption is unavailable.');return list;}
+  key(){return this.keys()[0];}
   seal(value){const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',this.key(),iv);cipher.setAAD(Buffer.from(this.prefix));const encrypted=Buffer.concat([cipher.update(Buffer.from(JSON.stringify(value),'utf8')),cipher.final()]);return Buffer.concat([iv,cipher.getAuthTag(),encrypted]).toString('base64');}
-  open(raw){if(!raw)return null;const b=Buffer.from(raw,'base64'),cipher=createDecipheriv('aes-256-gcm',this.key(),b.subarray(0,12));cipher.setAAD(Buffer.from(this.prefix));cipher.setAuthTag(b.subarray(12,28));return JSON.parse(Buffer.concat([cipher.update(b.subarray(28)),cipher.final()]).toString());}
+  open(raw){if(!raw)return null;const b=Buffer.from(raw,'base64');let lastErr;for(const k of this.keys()){try{const cipher=createDecipheriv('aes-256-gcm',k,b.subarray(0,12));cipher.setAAD(Buffer.from(this.prefix));cipher.setAuthTag(b.subarray(12,28));return JSON.parse(Buffer.concat([cipher.update(b.subarray(28)),cipher.final()]).toString());}catch(e){lastErr=e;}}throw lastErr||new Error('Location decryption failed.');}
   async connect(){
     if(this.client)return this.client;
     if(!this.connecting)this.connecting=(async()=>{if(!this.url)throw new Error('Location storage is unavailable.');const url=new URL(this.url);if(url.protocol!=='rediss:' && !(url.protocol==='redis:'&&['localhost','127.0.0.1','redis'].includes(url.hostname)))throw new Error('Location storage needs TLS.');const c=createClient({url:this.url,socket:{connectTimeout:5000,reconnectStrategy:false}});c.on('error',()=>{});await c.connect();this.client=c;return c;})().catch(e=>{this.connecting=null;throw e;});

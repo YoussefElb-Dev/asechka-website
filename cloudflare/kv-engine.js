@@ -134,6 +134,51 @@ export class SqliteKvEngine {
     return 1;
   }
 
+  incrWindow(key, windowSeconds, limit) {
+    this.init();
+    const nowMs = this.now();
+    const winMs = Math.max(1, Math.round(Number(windowSeconds) * 1000));
+    const rows = [...this.sql.exec('SELECT v, expires_at FROM kv WHERE k = ?', key)];
+    let count = 0;
+    let expiresAt = nowMs + winMs;
+    if (rows.length) {
+      const row = rows[0];
+      if (row.expires_at !== null && row.expires_at !== undefined && Number(row.expires_at) > nowMs) {
+        count = Number(row.v) || 0;
+        expiresAt = Number(row.expires_at);
+      }
+    }
+    count += 1;
+    this.sql.exec(
+      'INSERT INTO kv (k, v, expires_at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, expires_at = excluded.expires_at',
+      key,
+      String(count),
+      expiresAt
+    );
+    return {
+      allowed: count <= limit,
+      count,
+      remaining: Math.max(0, limit - count),
+      retryAfterSec: Math.max(1, Math.ceil((expiresAt - nowMs) / 1000)),
+      expiresAt,
+    };
+  }
+
+  listByPrefix(prefix) {
+    this.init();
+    const nowMs = this.now();
+    const rows = [...this.sql.exec('SELECT k, v, expires_at FROM kv WHERE k LIKE ?', `${prefix}%`)];
+    const out = [];
+    for (const row of rows) {
+      if (row.expires_at !== null && row.expires_at !== undefined && Number(row.expires_at) <= nowMs) {
+        this.sql.exec('DELETE FROM kv WHERE k = ?', row.k);
+        continue;
+      }
+      out.push({ key: String(row.k), value: String(row.v), expiresAt: row.expires_at === null ? null : Number(row.expires_at) });
+    }
+    return out;
+  }
+
   purgeExpired() {
     this.init();
     const nowMs = this.now();

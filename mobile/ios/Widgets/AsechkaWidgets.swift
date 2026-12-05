@@ -38,6 +38,43 @@ struct AsechkaWidgetIntent: WidgetConfigurationIntent {
     init() {}
 }
 
+struct SendQuickHeartIntent: AppIntent {
+    static var title: LocalizedStringResource { "Send a little heart" }
+    static var description: IntentDescription {
+        IntentDescription("Sends one quick heart right from your Home Screen widget.")
+    }
+
+    init() {}
+
+    func perform() async throws -> some IntentResult {
+        guard let token = WidgetSnapshot.loadWidgetToken(), !token.isEmpty else {
+            return .result()
+        }
+        guard let url = URL(string: "https://asechka-website.youssef-elboraei-2010.workers.dev/api/together") else {
+            return .result()
+        }
+        let payload: [String: Any] = [
+            "action": "sendHeart",
+            "count": 1,
+            "operationId": UUID().uuidString.lowercased()
+        ]
+        guard let body = try? JSONSerialization.data(withJSONObject: payload) else {
+            return .result()
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 8
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue("1", forHTTPHeaderField: "X-Asechka-Together")
+        req.setValue(token, forHTTPHeaderField: "X-Asechka-Widget-Token")
+        req.httpBody = body
+        _ = try? await URLSession.shared.data(for: req)
+        WidgetCenter.shared.reloadAllTimelines()
+        return .result()
+    }
+}
+
 struct UniverseEntry: TimelineEntry {
     let date: Date
     let value: WidgetSnapshot
@@ -106,6 +143,9 @@ struct UniverseProvider: AppIntentTimelineProvider {
             }
             return (offline, WidgetSnapshot.loadBackgroundData(for: kind), WidgetSnapshot.photoFrame(for: kind))
         }
+        guard let widgetToken = WidgetSnapshot.loadWidgetToken(), !widgetToken.isEmpty else {
+            return offlineFallback()
+        }
         guard let url = URL(string: "https://asechka-website.youssef-elboraei-2010.workers.dev/api/together?actor=\(actorQuery)&actorKnown=\(actorKnown)") else {
             return offlineFallback()
         }
@@ -113,7 +153,7 @@ struct UniverseProvider: AppIntentTimelineProvider {
         req.timeoutInterval = 8
         req.cachePolicy = .reloadIgnoringLocalCacheData
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.setValue("asechka-ios-widget-v1", forHTTPHeaderField: "X-Asechka-Widget-Key")
+        req.setValue(widgetToken, forHTTPHeaderField: "X-Asechka-Widget-Token")
         guard let (data, response) = try? await URLSession.shared.data(for: req),
               let http = response as? HTTPURLResponse,
               (200..<300).contains(http.statusCode),
@@ -235,7 +275,7 @@ struct UniverseProvider: AppIntentTimelineProvider {
                     var bgReq = URLRequest(url: bgURL)
                     bgReq.timeoutInterval = 8
                     bgReq.cachePolicy = .reloadIgnoringLocalCacheData
-                    bgReq.setValue("asechka-ios-widget-v1", forHTTPHeaderField: "X-Asechka-Widget-Key")
+                    bgReq.setValue(widgetToken, forHTTPHeaderField: "X-Asechka-Widget-Token")
                     if let (bgData, bgResp) = try? await URLSession.shared.data(for: bgReq),
                        !bgData.isEmpty,
                        let bgHttp = bgResp as? HTTPURLResponse,
@@ -1252,7 +1292,22 @@ struct UniverseWidgetView: View {
                         .overlay(Capsule().stroke(pillStroke, lineWidth: 0.6))
                 }
                 Spacer(minLength: 2)
-                if !isSmall || content.statusLine.isEmpty {
+                if content.connected && (kind == 1 || kind == 2 || kind == 3) {
+                    Button(intent: SendQuickHeartIntent()) {
+                        HStack(spacing: 3) {
+                            Image(systemName: "heart.fill")
+                                .font(.system(size: 8.5, weight: .bold))
+                            Text("+1")
+                                .font(.system(size: 9.5, weight: .bold, design: .rounded))
+                        }
+                        .foregroundColor(hasPhoto ? .white : theme.accent)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(pillFill, in: Capsule())
+                        .overlay(Capsule().stroke(pillStroke, lineWidth: 0.7))
+                    }
+                    .buttonStyle(.plain)
+                } else if !isSmall || content.statusLine.isEmpty {
                     Text(content.connected ? "Saved · " + WidgetSnapshot.stamp(Date(timeIntervalSince1970: entry.value.saved)) : "asechka. · tap to connect")
                         .font(.system(size: 8.5, weight: .medium))
                         .foregroundColor(secondaryInk.opacity(0.85))

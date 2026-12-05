@@ -51,7 +51,7 @@ public final class ApiClient {
 
   String userAgent() {
     if (cachedUserAgent != null) return cachedUserAgent;
-    String version = "3.1.1";
+    String version = "3.2.0";
     try {
       String name = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName;
       if (name != null && !name.isEmpty()) version = name;

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#edf2ff">
+  <meta name="description" content="Play real-time two-player games together — Pool, Drawing, Battleship, Checkers, Connect Four, Hangman, and Tic-Tac-Toe.">
+  <title>Our Games · Asechka ♡</title>
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&family=Caveat:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="games.css">
+  <link rel="stylesheet" href="dark-lavender.css">
+  <script type="module" src="pwa-shell.js"></script>
+  <script type="module" src="games.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to our games</a>
+  <svg class="svg-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="sparkle" viewBox="0 0 32 32"><path d="M16 2c1 9 5 13 14 14-9 1-13 5-14 14-1-9-5-13-14-14C11 15 15 11 16 2Z"/></symbol>
+  </svg>
+
+  <header class="site-header wrap">
+    <a class="brand" href="/" aria-label="Asechka's little universe, home"><span class="brand-mark"><svg><use href="#sparkle"/></svg></span>asechka<span class="brand-dot">.</span></a>
+    <nav aria-label="Main navigation">
+      <a href="/quotes.html">Quotes</a>
+      <a href="/pictures.html">Pictures</a>
+      <a href="/music.html">Music</a>
+      <a href="/camera.html">Camera</a>
+      <a href="/games.html" aria-current="page">Games</a>
+      <a href="/together.html">Our days</a>
+      <a class="nav-secret" href="/us.html">Us <svg><use href="#sparkle"/></svg></a>
+    </nav>
+  </header>
+
+  <main id="main" class="wrap games-page">
+    <section class="games-hero">
+      <div>
+        <h1>Our Games Hub.</h1>
+        <p class="games-hero-sub">All seven real-time games synced live across web, iPhone, and Android.</p>
+      </div>
+      <div class="games-controls">
+        <label class="sr-only" for="games-actor">Playing as</label>
+        <select id="games-actor" class="games-select">
+          <option value="asnat">Playing as Asnat</option>
+          <option value="youssef">Playing as Youssef</option>
+        </select>
+        <form id="games-join-form" class="games-controls">
+          <input id="games-join-code" class="games-input" type="text" maxlength="12" placeholder="Room code" aria-label="Room code">
+          <button type="submit" class="button button-outline" style="margin:0;min-height:40px;padding:8px 14px">Join code</button>
+        </form>
+      </div>
+    </section>
+
+    <section class="games-status-bar" aria-live="polite">
+      <span id="games-connection">Connecting to Games Hub…</span>
+      <div class="games-presence" id="games-presence"></div>
+    </section>
+
+    <section id="games-stage-panel" class="games-panel" hidden>
+      <div id="games-stage" class="games-stage"></div>
+    </section>
+
+    <section class="games-panel">
+      <div class="games-panel-head">
+        <h2>Start a new match</h2>
+      </div>
+      <div id="games-catalog" class="games-catalog"></div>
+    </section>
+
+    <section class="games-panel">
+      <div class="games-panel-head">
+        <h2>Active &amp; recent rooms</h2>
+        <button type="button" id="games-refresh" class="shell-chip">Refresh rooms</button>
+      </div>
+      <div id="games-rooms" class="games-room-list">
+        <p class="games-hero-sub">No rooms yet — pick a game above to start one together.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer wrap">
+    <div><a class="brand footer-brand" href="/">asechka<span class="brand-dot">.</span></a><p>Made with a whole lot of love. Only for you.</p></div>
+    <span class="footer-heart" aria-hidden="true">♡</span>
+    <div class="footer-controls"><form method="post" action="/api/logout"><button class="lock-site" type="submit">Lock our little door ↗</button></form></div>
+  </footer>
+</body>
+</html>

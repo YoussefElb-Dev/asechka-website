@@ -95,6 +95,7 @@ function projectTogetherOutbox(base) {
   }
   return copy;
 }
+const OUTBOX_MAX_RETRIES = 6;
 async function flushTogetherOutbox() {
   if (outboxSending || !navigator.onLine || !togetherOutbox.length) return;
   outboxSending = true;
@@ -102,14 +103,33 @@ async function flushTogetherOutbox() {
   try {
     while (togetherOutbox.length && navigator.onLine) {
       const next = togetherOutbox[0];
-      const { queuedAt, ...body } = next;
-      const saved = await api('/api/together', body);
-      togetherOutbox.shift();
-      saveTogetherOutbox(togetherOutbox);
-      installState(saved);
+      const { queuedAt, retries, ...body } = next;
+      try {
+        const saved = await api('/api/together', body);
+        togetherOutbox.shift();
+        saveTogetherOutbox(togetherOutbox);
+        installState(saved);
+      } catch (error) {
+        const status = Number(error?.status || 0);
+        if (status === 401) {
+          notice(error.message || 'Unlock our little door to finish syncing.', error);
+          break;
+        }
+        // Permanent 4xx rejection (expired prompt, invalid payload, conflict) should not
+        // block newer Love Jar notes, nudges, or status updates queued behind it.
+        const isPermanent = status >= 400 && status < 500 && status !== 408 && status !== 429;
+        const nextRetries = (Number(retries) || 0) + 1;
+        if (isPermanent || nextRetries >= OUTBOX_MAX_RETRIES) {
+          togetherOutbox.shift();
+          saveTogetherOutbox(togetherOutbox);
+          notice(error?.message || 'One queued update could not be saved and was skipped.');
+          continue;
+        }
+        next.retries = nextRetries;
+        saveTogetherOutbox(togetherOutbox);
+        break;
+      }
     }
-  } catch {
-    // Keep remaining items in outbox until online/retry.
   } finally {
     outboxSending = false;
     renderSyncPill();
@@ -1136,7 +1156,51 @@ async function loadCameraBadge() {
   } catch { badge.hidden = true; }
 }
 
-// --- Opt-in Web Notifications ---
+// --- Opt-in Web Notifications + Web Push (VAPID) ---
+function b64uToUint8(base64url) {
+  const pad = '='.repeat((4 - (base64url.length % 4)) % 4);
+  const raw = atob((base64url + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+async function syncWebPushSubscription(enable) {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const existing = await reg.pushManager.getSubscription();
+    if (!enable) {
+      if (existing) {
+        const endpoint = existing.endpoint;
+        await existing.unsubscribe().catch(() => {});
+        await fetch('/api/push', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'X-Asechka-Push': '1', Accept: 'application/json' },
+          body: JSON.stringify({ action: 'unsubscribe', endpoint }),
+        }).catch(() => {});
+      }
+      return;
+    }
+    const statusRes = await fetch('/api/push', { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+    if (!statusRes.ok) return;
+    const status = await statusRes.json();
+    if (!status?.enabled || !status?.vapidPublicKey) return;
+    const sub = existing || await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: b64uToUint8(status.vapidPublicKey),
+    });
+    const actor = actorFromSide(side) || 'asnat';
+    await fetch('/api/push', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-Asechka-Push': '1', Accept: 'application/json' },
+      body: JSON.stringify({ action: 'subscribe', actor, subscription: sub.toJSON() }),
+    });
+  } catch {
+    // Fall back gracefully to foreground notifications if PushManager is unsupported.
+  }
+}
 const notifyBtn = $('[data-notify-toggle]');
 if (notifyBtn && typeof Notification !== 'undefined') {
   notifyBtn.hidden = false;
@@ -1148,12 +1212,16 @@ if (notifyBtn && typeof Notification !== 'undefined') {
   syncNotifyBtn();
   notifyBtn.addEventListener('click', async () => {
     if (notifyEnabled && Notification.permission === 'granted') {
-      notifyEnabled = false; try { localStorage.setItem('asechka-web-notify', '0'); } catch {} syncNotifyBtn(); return;
+      notifyEnabled = false; try { localStorage.setItem('asechka-web-notify', '0'); } catch {}
+      syncNotifyBtn();
+      await syncWebPushSubscription(false);
+      return;
     }
     const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
     notifyEnabled = perm === 'granted';
     try { localStorage.setItem('asechka-web-notify', notifyEnabled ? '1' : '0'); } catch {}
     syncNotifyBtn();
+    if (notifyEnabled) await syncWebPushSubscription(true);
   });
 }
 

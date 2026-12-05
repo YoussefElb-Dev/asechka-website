@@ -36,5 +36,27 @@
   ],
   "vars": {
     "CLOUDFLARE_WORKERS": "1"
+  },
+  "env": {
+    "staging": {
+      "name": "asechka-website-staging",
+      "workers_dev": true,
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "STATE_STORE",
+            "class_name": "StateStoreDO"
+          },
+          {
+            "name": "GAMES_HUB",
+            "class_name": "GamesHubDO"
+          }
+        ]
+      },
+      "vars": {
+        "CLOUDFLARE_WORKERS": "1",
+        "ASECHKA_ENV": "staging"
+      }
+    }
   }
 }

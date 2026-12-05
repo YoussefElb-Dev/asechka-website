@@ -5,6 +5,7 @@ import { createClient } from 'redis';
 import { UUID, photoPath, dailyMemory } from './daily-memory.js';
 import { addHearts, validHeartDay, saveSharedStreak, HEART_VIBES, setStatusNote, recordNudge } from './heart-counts.js';
 import { checkedPromptChange, applyPromptAnswer } from './daily-prompt.js';
+import { primaryDataSecret, resolveDataSecrets } from './crypto-keys.js';
 
 const repo = 'https://api.github.com/repos/YoussefElb-Dev/asechka-website';
 const SHA = /^[a-f0-9]{40}$/;
@@ -470,7 +471,8 @@ export class GitHubTogetherStore {
   }
   sealHot(value) {
     const raw = JSON.stringify(value);
-    const secret = typeof this.secret === 'function' ? this.secret() : this.secret;
+    const explicit = typeof this.secret === 'function' ? this.secret() : this.secret;
+    const secret = primaryDataSecret(explicit);
     if (typeof secret !== 'string' || secret.length < 32) return 'plain:' + raw;
     const key = this._deriveHotKey(secret);
     const iv = randomBytes(12), cipher = createCipheriv('aes-256-gcm', key, iv);
@@ -483,14 +485,20 @@ export class GitHubTogetherStore {
     try {
       if (stored.startsWith('plain:')) return JSON.parse(stored.slice(6));
       if (stored.startsWith('enc:')) {
-        const secret = typeof this.secret === 'function' ? this.secret() : this.secret;
-        if (typeof secret !== 'string' || secret.length < 32) return null;
-        const key = this._deriveHotKey(secret);
+        const explicit = typeof this.secret === 'function' ? this.secret() : this.secret;
+        const secrets = resolveDataSecrets(explicit);
+        if (!secrets.length) return null;
         const buf = Buffer.from(stored.slice(4), 'base64');
-        const decipher = createDecipheriv('aes-256-gcm', key, buf.subarray(0, 12));
-        decipher.setAAD(HOT_ENVELOPE);
-        decipher.setAuthTag(buf.subarray(12, 28));
-        return JSON.parse(Buffer.concat([decipher.update(buf.subarray(28)), decipher.final()]).toString('utf8'));
+        for (const secret of secrets) {
+          try {
+            const key = this._deriveHotKey(secret);
+            const decipher = createDecipheriv('aes-256-gcm', key, buf.subarray(0, 12));
+            decipher.setAAD(HOT_ENVELOPE);
+            decipher.setAuthTag(buf.subarray(12, 28));
+            return JSON.parse(Buffer.concat([decipher.update(buf.subarray(28)), decipher.final()]).toString('utf8'));
+          } catch {}
+        }
+        return null;
       }
       return JSON.parse(stored);
     } catch {

@@ -12,7 +12,9 @@
     "games:test": "node --test tests/games-*.test.mjs",
     "games:benchmark": "node server/games/benchmark.mjs",
     "cf:dev": "wrangler dev",
-    "cf:deploy": "wrangler deploy"
+    "cf:deploy": "wrangler deploy",
+    "cf:deploy:staging": "wrangler deploy --env staging",
+    "vapid:generate": "node scripts/generate-vapid.mjs"
   },
   "dependencies": {
     "@vercel/functions": "3.11.3",

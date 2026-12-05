@@ -35,6 +35,18 @@
     {
       "source": "/api/vault",
       "destination": "/api/journal?__vault=1"
+    },
+    {
+      "source": "/api/health",
+      "destination": "/api/together?__route=health"
+    },
+    {
+      "source": "/api/push",
+      "destination": "/api/together?__route=push"
+    },
+    {
+      "source": "/api/backup",
+      "destination": "/api/together?__route=backup"
     }
   ],
   "functions": {
@@ -85,7 +97,7 @@
       "supportsCancellation": true
     },
     "api/translation.js": {
-      "maxDuration": 25,
+      "maxDuration": 60,
       "supportsCancellation": true
     }
   }

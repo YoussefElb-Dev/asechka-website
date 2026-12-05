@@ -9,3 +9,7 @@ publisher/.local/
 .games-data/
 benchmark-results/
 mobile/ios/package/
+releases/
+*.apk
+*.ipa
+job.log

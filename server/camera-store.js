@@ -2,6 +2,7 @@ import { createHash, createCipheriv, createDecipheriv, randomBytes, randomUUID }
 import { readFile } from 'node:fs/promises';
 import { GitHubTogetherStore, TogetherError, checkedPhoto } from './together-store.js';
 import { UUID } from './daily-memory.js';
+import { resolveDataSecrets, primaryDataSecret } from './crypto-keys.js';
 
 export const ROLL_SIZE = 8;
 export const MAX_LEGACY_ROLL_SIZE = 24;
@@ -67,19 +68,31 @@ export function cameraKey(secret) {
   if (typeof secret !== 'string' || secret.length < 32) fail('Our camera encryption needs its connection restored.');
   return createHash('sha256').update('asechka-camera-v1\0' + secret).digest();
 }
+export function cameraKeys(explicitSecret) {
+  const secrets = resolveDataSecrets(explicitSecret);
+  if (!secrets.length) fail('Our camera encryption needs its connection restored.');
+  return secrets.map(cameraKey);
+}
 export function sealFilm(bytes, key) {
   const iv = randomBytes(12), cipher = createCipheriv('aes-256-gcm', key, iv);
   cipher.setAAD(envelope);
   const encrypted = Buffer.concat([cipher.update(bytes), cipher.final()]);
   return Buffer.concat([envelope, iv, cipher.getAuthTag(), encrypted]);
 }
-export function openFilm(bytes, key) {
-  try {
-    if (bytes.length < envelope.length + 28 || !bytes.subarray(0, envelope.length).equals(envelope)) throw Error();
-    const offset = envelope.length, decipher = createDecipheriv('aes-256-gcm', key, bytes.subarray(offset, offset + 12));
-    decipher.setAAD(envelope); decipher.setAuthTag(bytes.subarray(offset + 12, offset + 28));
-    return Buffer.concat([decipher.update(bytes.subarray(offset + 28)), decipher.final()]);
-  } catch { fail('This film couldn’t be unlocked. Restore the original camera encryption secret.'); }
+export function openFilm(bytes, keyOrKeys) {
+  const keys = Array.isArray(keyOrKeys) ? keyOrKeys : [keyOrKeys];
+  if (bytes.length < envelope.length + 28 || !bytes.subarray(0, envelope.length).equals(envelope)) {
+    fail('This film couldn’t be unlocked. Restore the original camera encryption secret.');
+  }
+  const offset = envelope.length;
+  for (const key of keys) {
+    try {
+      const decipher = createDecipheriv('aes-256-gcm', key, bytes.subarray(offset, offset + 12));
+      decipher.setAAD(envelope); decipher.setAuthTag(bytes.subarray(offset + 12, offset + 28));
+      return Buffer.concat([decipher.update(bytes.subarray(offset + 28)), decipher.final()]);
+    } catch {}
+  }
+  fail('This film couldn’t be unlocked. Restore the original camera encryption secret.');
 }
 export function storedCamera(data, key) {
   const stored = checkedCamera(data);
@@ -201,9 +214,9 @@ export function changeCamera(base, change, now = new Date()) {
   return { data: checkedCamera(data), changed: true };
 }
 export class GitHubCameraStore extends GitHubTogetherStore {
-  constructor({ secret = () => process.env.SESSION_SECRET, ...options } = {}) { super(options); this.secret = secret; }
+  constructor({ secret = () => primaryDataSecret(process.env.SESSION_SECRET), ...options } = {}) { super(options); this.secret = secret; }
   async read(options) {
-    const data = unlockedCamera(await this.jsonFile('private/camera.json', options), cameraKey(this.secret()));
+    const data = unlockedCamera(await this.jsonFile('private/camera.json', options), cameraKeys(this.secret()));
     return data;
   }
   async readWithAutoDevelop(options) {
@@ -228,7 +241,7 @@ export class GitHubCameraStore extends GitHubTogetherStore {
     const path = `private/camera/${id}.bin`;
     const bytes = this.token() ? await this.file(path) : await readFile(new URL(`../${path}`, import.meta.url));
     if (!bytes || bytes.length > 320100) fail('This frame couldn’t be read.');
-    return openFilm(bytes, cameraKey(this.secret()));
+    return openFilm(bytes, cameraKeys(this.secret()));
   }
   async change(input) {
     if (!this.token()) fail('Reconnect our shared camera before saving.');
@@ -240,7 +253,7 @@ export class GitHubCameraStore extends GitHubTogetherStore {
       if (!update.changed) return update.data;
       const parent = await this.github(`/git/commits/${sha}`);
       if (!SHA.test(parent.tree?.sha || '')) fail('Our camera connection couldn’t be read.');
-      const key = cameraKey(this.secret());
+      const key = cameraKeys(this.secret())[0];
       const stored = storedCamera(update.data, key);
       const entries = [{ path: 'private/camera.json', mode: '100644', type: 'blob', content: JSON.stringify(stored, null, 2) + '\n' }];
       if (change.photo) {

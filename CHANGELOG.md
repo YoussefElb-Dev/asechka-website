@@ -1,0 +1,28 @@
+# Changelog
+
+All notable releases for Asechka (Web, Cloudflare Worker, iPhone, and Android).
+
+## [3.2.0] - 2026-12-05
+
+### Security & Infrastructure
+- Replaced the static iOS widget header with signed, revocable 90-day `X-Asechka-Widget-Token` credentials issued on authenticated sync.
+- Fixed real-time WebSocket live sync broadcasts in `StateStoreDO.kvCas` for `:hot` and `asechka:snapshot:` writes.
+- Added atomic Durable Object fixed-window rate limiting (`incrWindow`) for login and translation endpoints.
+- Separated `DATA_ENCRYPTION_KEY` (with zero-downtime `DATA_ENCRYPTION_KEY_PREVIOUS` rotation) from `SESSION_SECRET`, maintaining full backward compatibility.
+- Added `Content-Security-Policy`, `Strict-Transport-Security`, and `Permissions-Policy` response headers.
+- Added sliding session cookie renewal, optional per-person passwords (`SITE_PASSWORD_ASNAT` / `SITE_PASSWORD_YOUSSEF`), and configurable `GEMINI_MODELS`.
+- Added `/api/health`, `/api/backup` full JSON keepsake archive export, structured redacting logging, and `wrangler.jsonc` `staging` environment.
+- Added zero-dependency free Web Push (RFC 8292 VAPID + RFC 8291 `aes128gcm`) via `/api/push`.
+
+### Web & PWA
+- Added full PWA support (`manifest.webmanifest`, `sw.js` static shell caching & Web Push notifications).
+- Added Dark Lavender theme toggle, Cmd/Ctrl+K Global Search across all collections, logout localStorage cleanup, and Keepsake backup download.
+- Added real-time Web Games (`/games.html`) for all 7 authoritative games over WebSockets.
+- Fixed head-of-line blocking in the web offline outbox and added two-stage translation progress.
+
+### Mobile (iOS & Android)
+- iOS: Added Dark Lavender appearance mode, interactive Home Screen quick-heart widget intent (`SendQuickHeartIntent`), signed widget tokens, background fetch capability, and Diagnostics copy in Settings; removed exposed Documents file sharing.
+- Android: Enabled R8 code & resource shrinking with explicit ProGuard keep rules and aligned User-Agent version fallback.
+
+## [3.1.9] - 2026-12-04
+- Vivid Home Screen widget colors with standard sRGB rendering, iOS 18 `fullColor` backdrop mode, lighter vignette and glass tiles, and 3x Retina backdrop clarity.

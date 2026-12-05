@@ -1,6 +1,10 @@
 name: Native Android and iPhone apps
-# Builds are manual to avoid spending private-repository minutes on each edit.
+# Fast backend/games verification runs on push/PR; native mobile builds stay manual to preserve private-repo minutes.
 on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
       platform:
@@ -54,7 +58,7 @@ jobs:
     permissions:
       contents: write
     needs: backend
-    if: ${{ github.event_name == 'push' || inputs.platform == 'android' || inputs.platform == 'both' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.platform == 'android' || inputs.platform == 'both') }}
     timeout-minutes: 15
     name: Android APK
     runs-on: ubuntu-latest
@@ -132,9 +136,8 @@ jobs:
           retention-days: 3
       - name: Publish verified release to the in-app update feed
         if: ${{ steps.signing.outputs.variant == 'release' && github.ref == 'refs/heads/main' }}
-        env:
-          ANDROID_RELEASE_NOTES: 'Asechka 3.1.9: vivid Home Screen widget colors with standard sRGB rendering, iOS 18 fullColor backdrop mode, lighter vignette and glass tiles, and 3x Retina backdrop clarity.'
         run: |
+          export ANDROID_RELEASE_NOTES="$(node scripts/read-release-notes.mjs)"
           node mobile/tools/publish-android-update.mjs output/Asechka-Android.apk
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
@@ -150,7 +153,7 @@ jobs:
         run: rm -f "$RUNNER_TEMP/asechka-release.jks"
   iphone:
     needs: backend
-    if: ${{ github.event_name == 'push' || inputs.platform == 'iphone' || inputs.platform == 'both' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.platform == 'iphone' || inputs.platform == 'both') }}
     name: iPhone IPA for sideloading
     runs-on: macos-15
     # A fresh hosted simulator can spend more than ten minutes on its first boot.

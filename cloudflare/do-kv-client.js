@@ -33,6 +33,14 @@ export class DoKvClient {
     return this.stub.kvDel(Array.isArray(keys) ? keys : [keys]);
   }
 
+  async incrWindow(key, windowSeconds, limit) {
+    return this.stub.kvIncrWindow(key, windowSeconds, limit);
+  }
+
+  async listPrefix(prefix) {
+    return this.stub.kvListPrefix(prefix);
+  }
+
   async watch(key) {
     this._watched.set(key, null);
     return 'OK';
