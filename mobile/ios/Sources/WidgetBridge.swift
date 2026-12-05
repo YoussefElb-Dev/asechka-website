@@ -123,12 +123,12 @@ import WidgetKit
         WidgetCenter.shared.reloadAllTimelines()
     }
 
-    /// Downscale selected widget background to a WidgetKit & edge-sync safe size (<= 640px, <= 120 KB JPEG).
+    /// Downscale selected widget background to a crisp standard-sRGB WidgetKit & edge-sync safe JPEG (<= 800px, <= 180 KB).
     nonisolated static func prepareBackgroundPhoto(_ data: Data) throws -> Data {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceThumbnailMaxPixelSize: 640,
+                kCGImageSourceThumbnailMaxPixelSize: 800,
                 kCGImageSourceCreateThumbnailWithTransform: true
               ] as CFDictionary) else {
             throw ServerError(message: "This picture couldn’t be prepared. Try another photo.", status: 400)
@@ -137,23 +137,25 @@ import WidgetKit
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
+        format.preferredRange = .standard
         let rendered = UIGraphicsImageRenderer(size: img.size, format: format).image { ctx in
+            ctx.cgContext.interpolationQuality = .high
             UIColor.black.setFill()
             ctx.fill(CGRect(origin: .zero, size: img.size))
             img.draw(in: CGRect(origin: .zero, size: img.size))
         }
-        for q in [0.76, 0.64, 0.52, 0.42, 0.32, 0.22] {
-            if let jpeg = rendered.jpegData(compressionQuality: q), jpeg.count <= 120_000 {
+        for q in [0.86, 0.78, 0.70, 0.60, 0.48, 0.36] {
+            if let jpeg = rendered.jpegData(compressionQuality: q), jpeg.count <= 180_000 {
                 return jpeg
             }
         }
-        if let jpeg = rendered.jpegData(compressionQuality: 0.18) { return jpeg }
+        if let jpeg = rendered.jpegData(compressionQuality: 0.28) { return jpeg }
         throw ServerError(message: "This picture couldn’t be prepared. Try another photo.", status: 400)
     }
 
     private static func normalizedUploadImage(_ raw: Data?, for target: Int?) -> Data? {
         guard let raw, !raw.isEmpty else { return nil }
-        if raw.count <= 120_000 && raw.count >= 20 && raw[raw.startIndex] == 0xFF && raw[raw.index(after: raw.startIndex)] == 0xD8 {
+        if raw.count <= 180_000 && raw.count >= 20 && raw[raw.startIndex] == 0xFF && raw[raw.index(after: raw.startIndex)] == 0xD8 {
             return raw
         }
         if let prepared = try? prepareBackgroundPhoto(raw) {

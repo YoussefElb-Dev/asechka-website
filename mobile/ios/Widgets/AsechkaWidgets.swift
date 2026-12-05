@@ -297,102 +297,102 @@ private struct WidgetTheme {
         switch kind {
         case 0: // Words to keep
             return WidgetTheme(
-                start: Color(red: 243/255, green: 238/255, blue: 253/255),
-                mid: Color(red: 234/255, green: 232/255, blue: 251/255),
-                end: Color(red: 246/255, green: 235/255, blue: 247/255),
-                accent: Color(red: 108/255, green: 86/255, blue: 184/255),
-                orbA: Color(red: 176/255, green: 148/255, blue: 245/255),
-                orbB: Color(red: 242/255, green: 186/255, blue: 224/255),
+                start: Color(red: 230/255, green: 218/255, blue: 252/255),
+                mid: Color(red: 218/255, green: 214/255, blue: 250/255),
+                end: Color(red: 242/255, green: 216/255, blue: 244/255),
+                accent: Color(red: 102/255, green: 74/255, blue: 186/255),
+                orbA: Color(red: 156/255, green: 120/255, blue: 245/255),
+                orbB: Color(red: 238/255, green: 156/255, blue: 214/255),
                 icon: "quote.opening"
             )
         case 1: // Your little hearts
             return WidgetTheme(
-                start: Color(red: 252/255, green: 239/255, blue: 248/255),
-                mid: Color(red: 242/255, green: 235/255, blue: 252/255),
-                end: Color(red: 235/255, green: 240/255, blue: 254/255),
-                accent: Color(red: 158/255, green: 72/255, blue: 142/255),
-                orbA: Color(red: 244/255, green: 162/255, blue: 208/255),
-                orbB: Color(red: 168/255, green: 154/255, blue: 242/255),
+                start: Color(red: 250/255, green: 222/255, blue: 242/255),
+                mid: Color(red: 232/255, green: 218/255, blue: 252/255),
+                end: Color(red: 218/255, green: 228/255, blue: 254/255),
+                accent: Color(red: 158/255, green: 62/255, blue: 138/255),
+                orbA: Color(red: 242/255, green: 136/255, blue: 198/255),
+                orbB: Color(red: 152/255, green: 134/255, blue: 242/255),
                 icon: "heart.fill"
             )
         case 2: // Hearts from us both
             return WidgetTheme(
-                start: Color(red: 241/255, green: 236/255, blue: 253/255),
-                mid: Color(red: 235/255, green: 241/255, blue: 254/255),
-                end: Color(red: 248/255, green: 236/255, blue: 248/255),
-                accent: Color(red: 107/255, green: 92/255, blue: 181/255),
-                orbA: Color(red: 164/255, green: 146/255, blue: 244/255),
-                orbB: Color(red: 156/255, green: 204/255, blue: 252/255),
+                start: Color(red: 226/255, green: 218/255, blue: 252/255),
+                mid: Color(red: 216/255, green: 230/255, blue: 254/255),
+                end: Color(red: 244/255, green: 218/255, blue: 246/255),
+                accent: Color(red: 98/255, green: 80/255, blue: 184/255),
+                orbA: Color(red: 148/255, green: 124/255, blue: 244/255),
+                orbB: Color(red: 128/255, green: 190/255, blue: 252/255),
                 icon: "heart.circle.fill"
             )
         case 3: // A little love today
             return WidgetTheme(
-                start: Color(red: 234/255, green: 244/255, blue: 255/255),
-                mid: Color(red: 241/255, green: 238/255, blue: 254/255),
-                end: Color(red: 253/255, green: 242/255, blue: 248/255),
-                accent: Color(red: 86/255, green: 102/255, blue: 196/255),
-                orbA: Color(red: 142/255, green: 194/255, blue: 252/255),
-                orbB: Color(red: 248/255, green: 186/255, blue: 220/255),
+                start: Color(red: 214/255, green: 234/255, blue: 255/255),
+                mid: Color(red: 228/255, green: 222/255, blue: 254/255),
+                end: Color(red: 252/255, green: 224/255, blue: 240/255),
+                accent: Color(red: 76/255, green: 92/255, blue: 196/255),
+                orbA: Color(red: 118/255, green: 180/255, blue: 252/255),
+                orbB: Color(red: 246/255, green: 164/255, blue: 208/255),
                 icon: "sun.max.fill"
             )
         case 4: // Our time together (All Time + Partner Mood)
             return WidgetTheme(
-                start: Color(red: 235/255, green: 232/255, blue: 253/255),
-                mid: Color(red: 233/255, green: 242/255, blue: 254/255),
-                end: Color(red: 249/255, green: 237/255, blue: 250/255),
-                accent: Color(red: 96/255, green: 82/255, blue: 186/255),
-                orbA: Color(red: 150/255, green: 138/255, blue: 248/255),
-                orbB: Color(red: 244/255, green: 174/255, blue: 222/255),
+                start: Color(red: 222/255, green: 214/255, blue: 252/255),
+                mid: Color(red: 214/255, green: 232/255, blue: 254/255),
+                end: Color(red: 246/255, green: 220/255, blue: 248/255),
+                accent: Color(red: 88/255, green: 70/255, blue: 186/255),
+                orbA: Color(red: 134/255, green: 118/255, blue: 248/255),
+                orbB: Color(red: 242/255, green: 150/255, blue: 214/255),
                 icon: "infinity"
             )
         case 5: // Our shared streak
             return WidgetTheme(
-                start: Color(red: 245/255, green: 236/255, blue: 253/255),
-                mid: Color(red: 253/255, green: 243/255, blue: 237/255),
-                end: Color(red: 238/255, green: 237/255, blue: 253/255),
-                accent: Color(red: 122/255, green: 82/255, blue: 180/255),
-                orbA: Color(red: 246/255, green: 196/255, blue: 146/255),
-                orbB: Color(red: 172/255, green: 144/255, blue: 244/255),
+                start: Color(red: 236/255, green: 220/255, blue: 252/255),
+                mid: Color(red: 252/255, green: 230/255, blue: 218/255),
+                end: Color(red: 224/255, green: 220/255, blue: 252/255),
+                accent: Color(red: 118/255, green: 72/255, blue: 182/255),
+                orbA: Color(red: 246/255, green: 176/255, blue: 118/255),
+                orbB: Color(red: 158/255, green: 124/255, blue: 244/255),
                 icon: "sparkles"
             )
         case 6: // How they're feeling (Partner Mood Spotlight)
             return WidgetTheme(
-                start: Color(red: 254/255, green: 238/255, blue: 245/255),
-                mid: Color(red: 246/255, green: 235/255, blue: 253/255),
-                end: Color(red: 254/255, green: 243/255, blue: 236/255),
-                accent: Color(red: 184/255, green: 68/255, blue: 126/255),
-                orbA: Color(red: 250/255, green: 164/255, blue: 204/255),
-                orbB: Color(red: 200/255, green: 162/255, blue: 250/255),
+                start: Color(red: 252/255, green: 220/255, blue: 236/255),
+                mid: Color(red: 238/255, green: 218/255, blue: 252/255),
+                end: Color(red: 252/255, green: 230/255, blue: 218/255),
+                accent: Color(red: 184/255, green: 54/255, blue: 118/255),
+                orbA: Color(red: 248/255, green: 138/255, blue: 192/255),
+                orbB: Color(red: 186/255, green: 140/255, blue: 250/255),
                 icon: "heart.text.square.fill"
             )
         case 7: // Pinned Love Jar
             return WidgetTheme(
-                start: Color(red: 254/255, green: 246/255, blue: 235/255),
-                mid: Color(red: 250/255, green: 239/255, blue: 250/255),
-                end: Color(red: 240/255, green: 237/255, blue: 253/255),
-                accent: Color(red: 146/255, green: 88/255, blue: 158/255),
-                orbA: Color(red: 252/255, green: 206/255, blue: 158/255),
-                orbB: Color(red: 196/255, green: 160/255, blue: 246/255),
+                start: Color(red: 252/255, green: 234/255, blue: 214/255),
+                mid: Color(red: 244/255, green: 224/255, blue: 248/255),
+                end: Color(red: 226/255, green: 220/255, blue: 252/255),
+                accent: Color(red: 142/255, green: 76/255, blue: 158/255),
+                orbA: Color(red: 250/255, green: 188/255, blue: 132/255),
+                orbB: Color(red: 180/255, green: 140/255, blue: 246/255),
                 icon: "envelope.open.fill"
             )
         case 8: // Song of the moment
             return WidgetTheme(
-                start: Color(red: 233/255, green: 237/255, blue: 254/255),
-                mid: Color(red: 243/255, green: 234/255, blue: 253/255),
-                end: Color(red: 251/255, green: 236/255, blue: 246/255),
-                accent: Color(red: 92/255, green: 86/255, blue: 192/255),
-                orbA: Color(red: 142/255, green: 164/255, blue: 252/255),
-                orbB: Color(red: 242/255, green: 168/255, blue: 218/255),
+                start: Color(red: 216/255, green: 224/255, blue: 254/255),
+                mid: Color(red: 234/255, green: 218/255, blue: 252/255),
+                end: Color(red: 248/255, green: 220/255, blue: 238/255),
+                accent: Color(red: 82/255, green: 74/255, blue: 192/255),
+                orbA: Color(red: 122/255, green: 148/255, blue: 252/255),
+                orbB: Color(red: 240/255, green: 146/255, blue: 206/255),
                 icon: "music.note"
             )
         default: // 9: Our next milestone
             return WidgetTheme(
-                start: Color(red: 239/255, green: 235/255, blue: 254/255),
-                mid: Color(red: 235/255, green: 246/255, blue: 252/255),
-                end: Color(red: 253/255, green: 244/255, blue: 238/255),
-                accent: Color(red: 102/255, green: 84/255, blue: 184/255),
-                orbA: Color(red: 162/255, green: 206/255, blue: 252/255),
-                orbB: Color(red: 246/255, green: 196/255, blue: 168/255),
+                start: Color(red: 226/255, green: 220/255, blue: 254/255),
+                mid: Color(red: 218/255, green: 238/255, blue: 252/255),
+                end: Color(red: 252/255, green: 232/255, blue: 218/255),
+                accent: Color(red: 94/255, green: 74/255, blue: 186/255),
+                orbA: Color(red: 138/255, green: 194/255, blue: 252/255),
+                orbB: Color(red: 246/255, green: 178/255, blue: 142/255),
                 icon: "calendar.badge.clock"
             )
         }
@@ -401,14 +401,14 @@ private struct WidgetTheme {
 
 private func widgetTargetSize(for family: WidgetFamily) -> CGSize {
     switch family {
-    case .systemSmall: return CGSize(width: 340, height: 340)
-    case .systemLarge: return CGSize(width: 680, height: 700)
-    default: return CGSize(width: 680, height: 320)
+    case .systemSmall: return CGSize(width: 440, height: 440)
+    case .systemLarge: return CGSize(width: 820, height: 840)
+    default: return CGSize(width: 840, height: 400)
     }
 }
 
-/// Pre-crops, zooms, pans, and composites the readability scrim into an exact-size bitmap so WidgetKit
-/// renders reliably within memory/pixel limits and SwiftUI views never overflow hit-test bounds.
+/// Pre-crops, zooms, pans, and composites a subtle readability vignette in standard sRGB so
+/// WidgetKit renders crisp, vivid, full-color backdrops without gamma wash-out.
 private func bakeWidgetBackdrop(image: UIImage, targetSize: CGSize, frame: WidgetPhotoFrame, dim: Double) -> UIImage {
     let clamped = frame.clamped
     let boxW = max(1, targetSize.width)
@@ -426,17 +426,23 @@ private func bakeWidgetBackdrop(image: UIImage, targetSize: CGSize, frame: Widge
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1
     format.opaque = true
+    format.preferredRange = .standard
     return UIGraphicsImageRenderer(size: CGSize(width: boxW, height: boxH), format: format).image { ctx in
+        ctx.cgContext.interpolationQuality = .high
         UIColor.black.setFill()
         ctx.fill(CGRect(x: 0, y: 0, width: boxW, height: boxH))
         image.draw(in: CGRect(x: drawX, y: drawY, width: drawW, height: drawH))
+        let topAlpha = CGFloat(min(0.42, max(0.04, dim * 0.22)))
+        let midAlpha = CGFloat(min(0.52, max(0.08, dim * 0.36)))
+        let botAlpha = CGFloat(min(0.72, max(0.18, dim * 0.72)))
         let colors = [
-            UIColor.black.withAlphaComponent(CGFloat(dim * 0.52)).cgColor,
-            UIColor.black.withAlphaComponent(CGFloat(dim * 0.78)).cgColor,
-            UIColor.black.withAlphaComponent(CGFloat(min(0.88, dim * 1.32))).cgColor
+            UIColor(red: 0, green: 0, blue: 0, alpha: topAlpha).cgColor,
+            UIColor(red: 0, green: 0, blue: 0, alpha: midAlpha).cgColor,
+            UIColor(red: 0, green: 0, blue: 0, alpha: botAlpha).cgColor
         ] as CFArray
-        let locations: [CGFloat] = [0.0, 0.52, 1.0]
-        if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: locations) {
+        let locations: [CGFloat] = [0.0, 0.55, 1.0]
+        if let space = CGColorSpace(name: CGColorSpace.sRGB),
+           let gradient = CGGradient(colorsSpace: space, colors: colors, locations: locations) {
             ctx.cgContext.drawLinearGradient(
                 gradient,
                 start: CGPoint(x: 0, y: 0),
@@ -460,11 +466,19 @@ struct UniverseWidgetBackdrop: View {
         ZStack {
             if let image = backgroundImage {
                 if let prebakedSize {
+                    let baked = bakeWidgetBackdrop(image: image, targetSize: prebakedSize, frame: clamped, dim: dim)
                     Color.clear
                         .overlay {
-                            Image(uiImage: bakeWidgetBackdrop(image: image, targetSize: prebakedSize, frame: clamped, dim: dim))
-                                .resizable()
-                                .scaledToFill()
+                            if #available(iOS 18.0, *) {
+                                Image(uiImage: baked)
+                                    .resizable()
+                                    .widgetAccentedRenderingMode(.fullColor)
+                                    .scaledToFill()
+                            } else {
+                                Image(uiImage: baked)
+                                    .resizable()
+                                    .scaledToFill()
+                            }
                         }
                         .clipped()
                 } else {
@@ -489,9 +503,9 @@ struct UniverseWidgetBackdrop: View {
                     .clipped()
                     LinearGradient(
                         colors: [
-                            Color.black.opacity(dim * 0.52),
-                            Color.black.opacity(dim * 0.78),
-                            Color.black.opacity(min(0.88, dim * 1.32))
+                            Color.black.opacity(min(0.42, max(0.04, dim * 0.22))),
+                            Color.black.opacity(min(0.52, max(0.08, dim * 0.36))),
+                            Color.black.opacity(min(0.72, max(0.18, dim * 0.72)))
                         ],
                         startPoint: .top,
                         endPoint: .bottom
@@ -504,21 +518,16 @@ struct UniverseWidgetBackdrop: View {
                     endPoint: .bottomTrailing
                 )
                 RadialGradient(
-                    colors: [theme.orbA.opacity(0.32), theme.orbA.opacity(0.0)],
+                    colors: [theme.orbA.opacity(0.44), theme.orbA.opacity(0.0)],
                     center: .topTrailing,
                     startRadius: 4,
-                    endRadius: 150
+                    endRadius: 155
                 )
                 RadialGradient(
-                    colors: [theme.orbB.opacity(0.30), theme.orbB.opacity(0.0)],
+                    colors: [theme.orbB.opacity(0.40), theme.orbB.opacity(0.0)],
                     center: .bottomLeading,
                     startRadius: 4,
-                    endRadius: 145
-                )
-                LinearGradient(
-                    colors: [Color.white.opacity(0.45), Color.white.opacity(0.0)],
-                    startPoint: .top,
-                    endPoint: .center
+                    endRadius: 150
                 )
             }
         }
@@ -567,13 +576,13 @@ struct UniverseWidgetView: View {
         return WidgetSnapshot.loadBackgroundData(for: kind) != nil
     }
 
-    private var primaryInk: Color { hasPhoto ? .white : Color(red: 32/255, green: 42/255, blue: 72/255) }
-    private var secondaryInk: Color { hasPhoto ? Color.white.opacity(0.84) : Color(red: 88/255, green: 98/255, blue: 128/255) }
-    private var accentInk: Color { hasPhoto ? Color(red: 234/255, green: 224/255, blue: 1.0) : theme.accent }
-    private var tileFill: Color { hasPhoto ? Color.black.opacity(0.32) : Color.white.opacity(0.64) }
-    private var tileStroke: Color { hasPhoto ? Color.white.opacity(0.24) : Color.white.opacity(0.86) }
-    private var pillFill: Color { hasPhoto ? Color.black.opacity(0.36) : Color.white.opacity(0.76) }
-    private var pillStroke: Color { hasPhoto ? Color.white.opacity(0.26) : theme.accent.opacity(0.18) }
+    private var primaryInk: Color { hasPhoto ? .white : Color(red: 26/255, green: 34/255, blue: 66/255) }
+    private var secondaryInk: Color { hasPhoto ? Color.white.opacity(0.92) : Color(red: 74/255, green: 84/255, blue: 118/255) }
+    private var accentInk: Color { hasPhoto ? Color(red: 242/255, green: 232/255, blue: 1.0) : theme.accent }
+    private var tileFill: Color { hasPhoto ? Color.black.opacity(0.20) : Color.white.opacity(0.68) }
+    private var tileStroke: Color { hasPhoto ? Color.white.opacity(0.28) : Color.white.opacity(0.88) }
+    private var pillFill: Color { hasPhoto ? Color.black.opacity(0.28) : Color.white.opacity(0.82) }
+    private var pillStroke: Color { hasPhoto ? Color.white.opacity(0.30) : theme.accent.opacity(0.22) }
 
     var body: some View {
         Group {
@@ -591,7 +600,7 @@ struct UniverseWidgetView: View {
             }
         }
         .foregroundColor(primaryInk)
-        .shadow(color: hasPhoto ? Color.black.opacity(0.28) : Color.clear, radius: 2, x: 0, y: 1)
+        .shadow(color: hasPhoto ? Color.black.opacity(0.55) : Color.clear, radius: 3, x: 0, y: 1)
         .padding(isSmall ? 11 : 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .widgetURL(URL(string: "asechka://home"))
@@ -1370,8 +1379,18 @@ private struct UniverseWidgetRoot: View {
         let frame = entry.backgroundData != nil ? entry.photoFrame : WidgetSnapshot.photoFrame(for: kind)
         let targetSize = widgetTargetSize(for: family)
         UniverseWidgetView(entry: entry, kind: kind, hasPhotoOverride: photo != nil)
-            .containerBackground(for: .widget) {
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
                 UniverseWidgetBackdrop(kind: kind, backgroundImage: photo, dim: entry.value.backgroundDim, frame: frame, prebakedSize: targetSize)
+                    .ignoresSafeArea()
+            }
+            .environment(\.colorScheme, photo != nil ? .dark : .light)
+            .containerBackground(for: .widget) {
+                if photo != nil {
+                    Color.black
+                } else {
+                    WidgetTheme.forKind(kind).mid
+                }
             }
     }
 }

@@ -208,7 +208,7 @@ struct WidgetPhotoEditorSheet: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("PHOTO OVERLAY TINT").font(.system(size: 10, weight: .bold)).tracking(1.4).foregroundColor(Palette.purple)
                             HStack(spacing: 6) {
-                                ForEach([(0.26, "Soft"), (0.42, "Balanced"), (0.58, "Deep")], id: \.0) { option in
+                                ForEach([(0.16, "Vivid"), (0.32, "Balanced"), (0.52, "Deep")], id: \.0) { option in
                                     let active = abs(bgDim - option.0) < 0.06
                                     Button {
                                         bgDim = option.0
@@ -410,7 +410,7 @@ struct WidgetGallery:View {
                 VStack(alignment:.leading,spacing:6){
                     Text("PHOTO OVERLAY TINT").font(.system(size:9.5,weight:.bold)).tracking(1.4).foregroundColor(Palette.muted)
                     HStack(spacing:6){
-                        ForEach([(0.26,"Soft"),(0.42,"Balanced"),(0.58,"Deep")],id:\.0){option in
+                        ForEach([(0.16,"Vivid"),(0.32,"Balanced"),(0.52,"Deep")],id:\.0){option in
                             let active = abs(bgDim - option.0) < 0.06
                             Button{updateDim(option.0)}label:{
                                 Text(option.1)
