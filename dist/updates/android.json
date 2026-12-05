@@ -1,10 +1,10 @@
 {
   "packageName": "app.asechka.android",
-  "versionCode": 54,
-  "versionName": "3.1.4",
+  "versionCode": 55,
+  "versionName": "3.1.5",
   "minSdk": 23,
   "url": "https://asechka-website.youssef-elboraei-2010.workers.dev/updates/Asechka-Android.apk",
-  "bytes": 12294136,
-  "sha256": "bfcd80a8e17b16654a3a73ce690d6ff30a1ed368bce43b1a9e41f11af5501350",
-  "notes": "Asechka 3.1.4: redesigned 10-widget native studio for iOS and Android, partner-only live mood and status on widgets, full Our time together stats with partner mood, and interactive photo zoom and pan background editor."
+  "bytes": 12294132,
+  "sha256": "d9d741cec2f49e4a643107a72a6e39b048311e7065d8f573856a74698bb1beab",
+  "notes": "Asechka 3.1.5: fixed iOS widget Customize button tap-blocking after setting a background photo, and added private edge background sync + pre-baked WidgetKit backdrops so custom photos carry over to the Home Screen."
 }
