@@ -356,6 +356,10 @@ export class GitHubTogetherStore {
     if (client) { await client.del(key); return; }
     this._widgetMem.delete(key);
   }
+  async readLatestWidgetActor() {
+    const latest = await this._kvGet(this.widgetLatestKey());
+    return ['asnat', 'youssef'].includes(latest) ? latest : null;
+  }
   async readWidgetStyle(actor, { allowLatestFallback = false } = {}) {
     const primary = ['asnat', 'youssef'].includes(actor) ? actor : 'asnat';
     const readFor = async who => {
@@ -392,6 +396,11 @@ export class GitHubTogetherStore {
   }
   async saveWidgetStyle(input) {
     const actor = ['asnat', 'youssef'].includes(input?.actor) ? input.actor : 'asnat';
+    if (input?.touchActorOnly === true) {
+      await this._kvSet(this.widgetLatestKey(), actor);
+      const current = await this.readWidgetStyle(actor, { allowLatestFallback: false });
+      return current || { actor, dim: 0.42, revision: 0, frames: {}, hasAll: false, kinds: [] };
+    }
     const existing = (await this.readWidgetStyle(actor, { allowLatestFallback: false })) || {
       dim: 0.42,
       revision: 0,

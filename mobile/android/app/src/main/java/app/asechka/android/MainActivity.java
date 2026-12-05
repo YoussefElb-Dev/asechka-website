@@ -552,6 +552,7 @@ public class MainActivity extends Activity implements SocialFeed.Host {
         .putString("asnat-birthday", "08-05")
         .putString("youssef-birthday", "01-25")
         .apply();
+    UniverseWidgets.updateAll(this);
     wordDraft = "";
     translations = null;
     sourceChoice = 0;

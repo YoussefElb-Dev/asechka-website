@@ -133,7 +133,7 @@ jobs:
       - name: Publish verified release to the in-app update feed
         if: ${{ steps.signing.outputs.variant == 'release' && github.ref == 'refs/heads/main' }}
         env:
-          ANDROID_RELEASE_NOTES: 'Asechka 3.1.5: fixed iOS widget Customize button tap-blocking after setting a background photo, and added private edge background sync + pre-baked WidgetKit backdrops so custom photos carry over to the Home Screen.'
+          ANDROID_RELEASE_NOTES: 'Asechka 3.1.6: Home Screen widgets now automatically match whoever is signed in (Asnat sees Youssef’s mood, Youssef sees Asnat’s mood), with instant Android profile-switch refresh and an iOS Edit Widget profile selector for two-phone setups.'
         run: |
           node mobile/tools/publish-android-update.mjs output/Asechka-Android.apk
           git config user.name 'github-actions[bot]'

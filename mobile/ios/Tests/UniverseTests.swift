@@ -49,6 +49,12 @@ final class UniverseTests:XCTestCase {
         // Strictly partner-only mood: never falls back to own mood when partner mood is absent
         var onlyOwn=v;onlyOwn.partnerMoodId="";onlyOwn.partnerMoodLabel="";onlyOwn.partnerVibe="";onlyOwn.partnerStatus=""
         XCTAssertTrue(WidgetPresentation(kind:6,date:now,snapshot:onlyOwn).primaryMoodChip.isEmpty)
+        // When Youssef is signed in, widgets show Asnat's mood (never Youssef's own mood)
+        var asYoussef=v;asYoussef.actor="youssef";asYoussef.ownName="Youssef";asYoussef.partnerName="Asnat"
+        asYoussef.partnerMoodId="miss-you";asYoussef.partnerMoodSymbol="🥺";asYoussef.partnerMoodLabel="Missing you"
+        let yPres=WidgetPresentation(kind:6,date:now,snapshot:asYoussef)
+        XCTAssertEqual(yPres.resolvedPartnerName,"Asnat")
+        XCTAssertEqual(yPres.primaryMoodChip,"🥺 Asnat · Missing you")
         XCTAssertEqual(WidgetPresentation(kind:7,date:now,snapshot:v).pinnedAuthorDisplay,"Youssef")
         XCTAssertEqual(WidgetPresentation(kind:8,date:now,snapshot:v).leftValue,"Lover")
         XCTAssertEqual(WidgetPresentation(kind:9,date:now,snapshot:v).leftValue,"Dec 16")

@@ -1,199 +1,254 @@
+import AppIntents
 import SwiftUI
 import UIKit
 import WidgetKit
+
+enum WidgetViewerProfile: String, AppEnum {
+    case auto
+    case asnat
+    case youssef
+
+    static var typeDisplayRepresentation: TypeDisplayRepresentation { "Signed in as" }
+    static var caseDisplayRepresentations: [WidgetViewerProfile: DisplayRepresentation] {
+        [
+            .auto: "Automatic (from app)",
+            .asnat: "Asnat (shows Youssef’s mood)",
+            .youssef: "Youssef (shows Asnat’s mood)"
+        ]
+    }
+
+    var actorCode: String? {
+        switch self {
+        case .auto: return nil
+        case .asnat: return "asnat"
+        case .youssef: return "youssef"
+        }
+    }
+}
+
+struct AsechkaWidgetIntent: WidgetConfigurationIntent {
+    static var title: LocalizedStringResource { "Widget Profile" }
+    static var description: IntentDescription {
+        IntentDescription("Choose who is signed in on this iPhone so the widget always shows the other person’s mood and your custom background.")
+    }
+
+    @Parameter(title: "Signed in as", default: .auto)
+    var viewer: WidgetViewerProfile
+
+    init() {}
+}
 
 struct UniverseEntry: TimelineEntry {
     let date: Date
     let value: WidgetSnapshot
 }
 
-struct UniverseProvider: TimelineProvider {
+struct UniverseProvider: AppIntentTimelineProvider {
+    typealias Entry = UniverseEntry
+    typealias Intent = AsechkaWidgetIntent
     let kind: Int
     init(kind: Int = 0) { self.kind = kind }
 
     func placeholder(in context: Context) -> UniverseEntry { UniverseEntry(date: Date(), value: .preview) }
 
-    func getSnapshot(in context: Context, completion: @escaping (UniverseEntry) -> Void) {
+    func snapshot(for configuration: AsechkaWidgetIntent, in context: Context) async -> UniverseEntry {
         if context.isPreview {
-            completion(UniverseEntry(date: Date(), value: .preview))
-            return
+            return UniverseEntry(date: Date(), value: .preview)
         }
-        completion(UniverseEntry(date: Date(), value: WidgetSnapshot.load()))
+        var snap = WidgetSnapshot.load()
+        if let forced = configuration.viewer.actorCode, forced != snap.actor {
+            snap.actor = forced
+            snap.ownName = forced == "asnat" ? "Asnat" : "Youssef"
+            snap.partnerName = forced == "asnat" ? "Youssef" : "Asnat"
+            snap.partnerMoodId = ""; snap.partnerMoodSymbol = ""; snap.partnerMoodLabel = ""; snap.partnerMoodSentAt = ""; snap.partnerVibe = ""; snap.partnerStatus = ""
+        }
+        return UniverseEntry(date: Date(), value: snap)
     }
 
-    func getTimeline(in context: Context, completion: @escaping (Timeline<UniverseEntry>) -> Void) {
+    func timeline(for configuration: AsechkaWidgetIntent, in context: Context) async -> Timeline<UniverseEntry> {
         let initial = WidgetSnapshot.load()
-        Self.fetchRemoteSnapshot(kind: kind, fallback: initial) { snapshot in
-            let now = Date()
-            var dates = (0..<9).map { now.addingTimeInterval(Double($0) * 3600) }
-            var eastern = Calendar(identifier: .gregorian)
-            eastern.timeZone = TimeZone(identifier: "America/New_York")!
-            if let midnight = eastern.date(byAdding: .day, value: 1, to: eastern.startOfDay(for: now)) { dates.append(midnight) }
-            dates.append(Date(timeIntervalSince1970: (floor(now.timeIntervalSince1970 / 21600) + 1) * 21600))
-            if snapshot.since > 0 {
-                let days = max(0, floor((now.timeIntervalSince1970 - snapshot.since) / 86400))
-                dates.append(Date(timeIntervalSince1970: snapshot.since + (days + 1) * 86400))
-            }
-            let entries = Set(dates.filter { $0 >= now && $0 <= now.addingTimeInterval(9 * 3600) }).sorted().map { UniverseEntry(date: $0, value: snapshot) }
-            completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(900))))
+        let snapshot = await Self.fetchRemoteSnapshot(kind: kind, viewer: configuration.viewer, fallback: initial)
+        let now = Date()
+        var dates = (0..<9).map { now.addingTimeInterval(Double($0) * 3600) }
+        var eastern = Calendar(identifier: .gregorian)
+        eastern.timeZone = TimeZone(identifier: "America/New_York")!
+        if let midnight = eastern.date(byAdding: .day, value: 1, to: eastern.startOfDay(for: now)) { dates.append(midnight) }
+        dates.append(Date(timeIntervalSince1970: (floor(now.timeIntervalSince1970 / 21600) + 1) * 21600))
+        if snapshot.since > 0 {
+            let days = max(0, floor((now.timeIntervalSince1970 - snapshot.since) / 86400))
+            dates.append(Date(timeIntervalSince1970: snapshot.since + (days + 1) * 86400))
         }
+        let entries = Set(dates.filter { $0 >= now && $0 <= now.addingTimeInterval(9 * 3600) }).sorted().map { UniverseEntry(date: $0, value: snapshot) }
+        return Timeline(entries: entries, policy: .after(now.addingTimeInterval(900)))
     }
 
-    private static func fetchRemoteSnapshot(kind: Int, fallback: WidgetSnapshot, completion: @escaping (WidgetSnapshot) -> Void) {
-        let actorQuery = fallback.actor.isEmpty ? "asnat" : fallback.actor
-        let actorKnown = WidgetSnapshot.storageURL != nil ? "1" : "0"
+    private static func fetchRemoteSnapshot(kind: Int, viewer: WidgetViewerProfile, fallback: WidgetSnapshot) async -> WidgetSnapshot {
+        let explicitActor = viewer.actorCode
+        let actorQuery = explicitActor ?? (fallback.actor == "youssef" ? "youssef" : "asnat")
+        let actorKnown = (explicitActor != nil || WidgetSnapshot.storageURL != nil) ? "1" : "0"
+        let offlineFallback: () -> WidgetSnapshot = {
+            var offline = fallback
+            if let forced = explicitActor, forced != offline.actor {
+                offline.actor = forced
+                offline.ownName = forced == "asnat" ? "Asnat" : "Youssef"
+                offline.partnerName = forced == "asnat" ? "Youssef" : "Asnat"
+                offline.partnerMoodId = ""; offline.partnerMoodSymbol = ""; offline.partnerMoodLabel = ""; offline.partnerMoodSentAt = ""; offline.partnerVibe = ""; offline.partnerStatus = ""
+            }
+            return offline
+        }
         guard let url = URL(string: "https://asechka-website.youssef-elboraei-2010.workers.dev/api/together?actor=\(actorQuery)&actorKnown=\(actorKnown)") else {
-            completion(fallback)
-            return
+            return offlineFallback()
         }
         var req = URLRequest(url: url)
         req.timeoutInterval = 6
         req.cachePolicy = .reloadIgnoringLocalCacheData
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         req.setValue("asechka-ios-widget-v1", forHTTPHeaderField: "X-Asechka-Widget-Key")
-        URLSession.shared.dataTask(with: req) { data, response, _ in
-            guard let data,
-                  let http = response as? HTTPURLResponse,
-                  (200..<300).contains(http.statusCode),
-                  let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-                completion(fallback)
-                return
+        guard let (data, response) = try? await URLSession.shared.data(for: req),
+              let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode),
+              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            return offlineFallback()
+        }
+        var updated = fallback
+        if let forced = explicitActor {
+            updated.actor = forced
+        } else if let remoteActor = json["actor"] as? String, remoteActor == "asnat" || remoteActor == "youssef" {
+            updated.actor = remoteActor
+        } else {
+            updated.actor = actorQuery
+        }
+        if let a = json["asnat"] as? Int { updated.asnat = a }
+        if let y = json["youssef"] as? Int { updated.youssef = y }
+        if let ta = json["todayAsnat"] as? Int { updated.todayAsnat = ta }
+        if let ty = json["todayYoussef"] as? Int { updated.todayYoussef = ty }
+        if let la = json["lastAsnat"] as? String, !la.isEmpty { updated.lastAsnat = la }
+        if let ly = json["lastYoussef"] as? String, !ly.isEmpty { updated.lastYoussef = ly }
+        if let d = json["days"] as? Int { updated.days = d }
+        if let l = json["lives"] as? Int { updated.lives = l }
+        if let tc = json["todayComplete"] as? Bool { updated.todayComplete = tc }
+        if let day = json["day"] as? String, !day.isEmpty { updated.day = day }
+        if let rawLedger = json["ledger"] as? [String: [String: Any]] {
+            var parsed: [String: [String: Int]] = [:]
+            for (k, v) in rawLedger {
+                var row: [String: Int] = [:]
+                if let m = v["me"] as? Int { row["me"] = m }
+                if let a = v["asechka"] as? Int { row["asechka"] = a }
+                parsed[k] = row
             }
-            var updated = fallback
-            if let a = json["asnat"] as? Int { updated.asnat = a }
-            if let y = json["youssef"] as? Int { updated.youssef = y }
-            if let ta = json["todayAsnat"] as? Int { updated.todayAsnat = ta }
-            if let ty = json["todayYoussef"] as? Int { updated.todayYoussef = ty }
-            if let la = json["lastAsnat"] as? String, !la.isEmpty { updated.lastAsnat = la }
-            if let ly = json["lastYoussef"] as? String, !ly.isEmpty { updated.lastYoussef = ly }
-            if let d = json["days"] as? Int { updated.days = d }
-            if let l = json["lives"] as? Int { updated.lives = l }
-            if let tc = json["todayComplete"] as? Bool { updated.todayComplete = tc }
-            if let day = json["day"] as? String, !day.isEmpty { updated.day = day }
-            if let rawLedger = json["ledger"] as? [String: [String: Any]] {
-                var parsed: [String: [String: Int]] = [:]
-                for (k, v) in rawLedger {
-                    var row: [String: Int] = [:]
-                    if let m = v["me"] as? Int { row["me"] = m }
-                    if let a = v["asechka"] as? Int { row["asechka"] = a }
-                    parsed[k] = row
+            if !parsed.isEmpty { updated.ledger = parsed }
+        }
+        // Strictly read the OTHER person's mood and status note based on the resolved signed-in actor.
+        let otherKey = updated.actor == "asnat" ? "me" : "asechka"
+        let ownName = updated.actor == "asnat" ? "Asnat" : "Youssef"
+        let partnerName = updated.actor == "asnat" ? "Youssef" : "Asnat"
+        updated.ownName = ownName
+        updated.partnerName = partnerName
+        let isoFrac = ISO8601DateFormatter(); isoFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let isoPlain = ISO8601DateFormatter()
+        let isFresh: (String?) -> Bool = { stamp in
+            guard let stamp, !stamp.isEmpty, let dt = isoFrac.date(from: stamp) ?? isoPlain.date(from: stamp) else { return true }
+            return Date().timeIntervalSince(dt) <= 24 * 3600
+        }
+        let vibes = json["heartVibes"] as? [String: Any]
+        if let v = vibes?[otherKey] as? [String: Any], isFresh(v["sentAt"] as? String) {
+            let rawId = (v["vibe"] as? String) ?? ""
+            let sym = WidgetPresentation.formatMoodSymbol(rawId, fallback: (v["symbol"] as? String) ?? "")
+            let lbl = WidgetPresentation.formatMoodLabel(rawId, fallback: (v["label"] as? String) ?? "")
+            updated.partnerMoodId = rawId
+            updated.partnerMoodSymbol = lbl.isEmpty ? "" : sym
+            updated.partnerMoodLabel = lbl
+            updated.partnerMoodSentAt = (v["sentAt"] as? String) ?? ""
+            updated.partnerVibe = lbl.isEmpty ? "" : "\(sym) \(partnerName) · \(lbl)"
+        } else {
+            updated.partnerMoodId = ""; updated.partnerMoodSymbol = ""; updated.partnerMoodLabel = ""; updated.partnerMoodSentAt = ""; updated.partnerVibe = ""
+        }
+        let notes = json["statusNotes"] as? [String: Any]
+        if let s = notes?[otherKey] as? [String: Any], isFresh(s["sentAt"] as? String) {
+            let txt = ((s["text"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            updated.partnerStatus = txt.isEmpty ? "" : "💬 \(partnerName): “\(txt)”"
+        } else {
+            updated.partnerStatus = ""
+        }
+        if let pinned = json["pinnedNote"] as? [String: Any] {
+            let txt = ((pinned["text"] as? String) ?? (pinned["preview"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !txt.isEmpty {
+                updated.pinnedNoteText = txt
+                updated.pinnedNoteAuthor = (pinned["from"] as? String) ?? ""
+                updated.pinnedNoteAt = (pinned["createdAt"] as? String) ?? ""
+            }
+        }
+        if updated.since <= 0 { updated.since = 1792184460 }
+        if updated.startedTalkingAt.isEmpty { updated.startedTalkingAt = "2026-09-27" }
+
+        let localStyle = WidgetSnapshot.loadStyleConfig()
+        if let ws = json["widgetStyle"] as? [String: Any] {
+            let styleActor = (ws["actor"] as? String)?.isEmpty == false ? (ws["actor"] as! String) : updated.actor
+            let remoteRev = (ws["revision"] as? Int) ?? 0
+            let dim = (ws["dim"] as? Double) ?? 0.42
+            let hasAll = (ws["hasAll"] as? Bool) ?? false
+            let kinds = (ws["kinds"] as? [Int]) ?? ((ws["kinds"] as? [NSNumber])?.map { $0.intValue } ?? [])
+            var parsedFrames: [String: WidgetPhotoFrame] = [:]
+            if let rawFrames = ws["frames"] as? [String: [String: Any]] {
+                for (k, f) in rawFrames {
+                    parsedFrames[k] = WidgetPhotoFrame(
+                        scale: (f["scale"] as? Double) ?? 1.0,
+                        offsetX: (f["offsetX"] as? Double) ?? 0.0,
+                        offsetY: (f["offsetY"] as? Double) ?? 0.0
+                    ).clamped
                 }
-                if !parsed.isEmpty { updated.ledger = parsed }
             }
-            let otherKey = updated.actor == "asnat" ? "me" : "asechka"
-            let ownName = updated.actor == "asnat" ? "Asnat" : "Youssef"
-            let partnerName = updated.actor == "asnat" ? "Youssef" : "Asnat"
-            updated.ownName = ownName
-            updated.partnerName = partnerName
-            let isoFrac = ISO8601DateFormatter(); isoFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            let isoPlain = ISO8601DateFormatter()
-            let isFresh: (String?) -> Bool = { stamp in
-                guard let stamp, !stamp.isEmpty, let dt = isoFrac.date(from: stamp) ?? isoPlain.date(from: stamp) else { return true }
-                return Date().timeIntervalSince(dt) <= 24 * 3600
-            }
-            // Strictly read the OTHER person's mood and status note.
-            let vibes = json["heartVibes"] as? [String: Any]
-            if let v = vibes?[otherKey] as? [String: Any], isFresh(v["sentAt"] as? String) {
-                let rawId = (v["vibe"] as? String) ?? ""
-                let sym = WidgetPresentation.formatMoodSymbol(rawId, fallback: (v["symbol"] as? String) ?? "")
-                let lbl = WidgetPresentation.formatMoodLabel(rawId, fallback: (v["label"] as? String) ?? "")
-                updated.partnerMoodId = rawId
-                updated.partnerMoodSymbol = lbl.isEmpty ? "" : sym
-                updated.partnerMoodLabel = lbl
-                updated.partnerMoodSentAt = (v["sentAt"] as? String) ?? ""
-                updated.partnerVibe = lbl.isEmpty ? "" : "\(sym) \(partnerName) · \(lbl)"
-            } else {
-                updated.partnerMoodId = ""; updated.partnerMoodSymbol = ""; updated.partnerMoodLabel = ""; updated.partnerMoodSentAt = ""; updated.partnerVibe = ""
-            }
-            let notes = json["statusNotes"] as? [String: Any]
-            if let s = notes?[otherKey] as? [String: Any], isFresh(s["sentAt"] as? String) {
-                let txt = ((s["text"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                updated.partnerStatus = txt.isEmpty ? "" : "💬 \(partnerName): “\(txt)”"
-            } else {
-                updated.partnerStatus = ""
-            }
-            if let pinned = json["pinnedNote"] as? [String: Any] {
-                let txt = ((pinned["text"] as? String) ?? (pinned["preview"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                if !txt.isEmpty {
-                    updated.pinnedNoteText = txt
-                    updated.pinnedNoteAuthor = (pinned["from"] as? String) ?? ""
-                    updated.pinnedNoteAt = (pinned["createdAt"] as? String) ?? ""
-                }
-            }
-            if updated.since <= 0 { updated.since = 1792184460 }
-            if updated.startedTalkingAt.isEmpty { updated.startedTalkingAt = "2026-09-27" }
-            let finishWithStyle: () -> Void = {
-                let style = WidgetSnapshot.loadStyleConfig()
-                updated.backgroundDim = style.dim
-                updated.backgroundRevision = style.revision
-                updated.saved = Date().timeIntervalSince1970
-                WidgetSnapshot.saveLocalCache(updated)
-                completion(updated)
-            }
-            if let ws = json["widgetStyle"] as? [String: Any] {
-                let styleActor = (ws["actor"] as? String)?.isEmpty == false ? (ws["actor"] as! String) : actorQuery
-                let remoteRev = (ws["revision"] as? Int) ?? 0
-                let dim = (ws["dim"] as? Double) ?? 0.42
-                let hasAll = (ws["hasAll"] as? Bool) ?? false
-                let kinds = (ws["kinds"] as? [Int]) ?? ((ws["kinds"] as? [NSNumber])?.map { $0.intValue } ?? [])
-                var parsedFrames: [String: WidgetPhotoFrame] = [:]
-                if let rawFrames = ws["frames"] as? [String: [String: Any]] {
-                    for (k, f) in rawFrames {
-                        parsedFrames[k] = WidgetPhotoFrame(
-                            scale: (f["scale"] as? Double) ?? 1.0,
-                            offsetX: (f["offsetX"] as? Double) ?? 0.0,
-                            offsetY: (f["offsetY"] as? Double) ?? 0.0
-                        ).clamped
+            let preferredTarget: String? = kinds.contains(kind) ? String(kind) : (hasAll ? "all" : nil)
+            let targetMissingLocally: Bool = {
+                guard let target = preferredTarget else { return false }
+                if target == "all" { return !WidgetSnapshot.hasCustomBackground(for: nil) }
+                if let k = Int(target) { return !WidgetSnapshot.hasCustomBackground(for: k) }
+                return false
+            }()
+            let needsSync = remoteRev != localStyle.remoteRevision || styleActor != localStyle.remoteActor || targetMissingLocally
+            if needsSync {
+                var imgs: [String: Data] = [:]
+                if let target = preferredTarget,
+                   let bgURL = URL(string: "https://asechka-website.youssef-elboraei-2010.workers.dev/api/together?actor=\(styleActor)&actorKnown=1&widgetBg=\(target)&rev=\(remoteRev)") {
+                    var bgReq = URLRequest(url: bgURL)
+                    bgReq.timeoutInterval = 6
+                    bgReq.cachePolicy = .reloadIgnoringLocalCacheData
+                    bgReq.setValue("asechka-ios-widget-v1", forHTTPHeaderField: "X-Asechka-Widget-Key")
+                    if let (bgData, bgResp) = try? await URLSession.shared.data(for: bgReq),
+                       !bgData.isEmpty,
+                       let bgHttp = bgResp as? HTTPURLResponse,
+                       (200..<300).contains(bgHttp.statusCode) {
+                        imgs[target] = bgData
                     }
                 }
-                let localStyle = WidgetSnapshot.loadStyleConfig()
-                let preferredTarget: String? = kinds.contains(kind) ? String(kind) : (hasAll ? "all" : nil)
-                let targetMissingLocally: Bool = {
-                    guard let target = preferredTarget else { return false }
-                    if target == "all" { return !WidgetSnapshot.hasCustomBackground(for: nil) }
-                    if let k = Int(target) { return !WidgetSnapshot.hasCustomBackground(for: k) }
-                    return false
-                }()
-                let needsSync = remoteRev > localStyle.remoteRevision || targetMissingLocally
-                if needsSync {
-                    if let target = preferredTarget,
-                       let bgURL = URL(string: "https://asechka-website.youssef-elboraei-2010.workers.dev/api/together?actor=\(styleActor)&actorKnown=\(actorKnown)&widgetBg=\(target)&rev=\(remoteRev)") {
-                        var bgReq = URLRequest(url: bgURL)
-                        bgReq.timeoutInterval = 6
-                        bgReq.cachePolicy = .reloadIgnoringLocalCacheData
-                        bgReq.setValue("asechka-ios-widget-v1", forHTTPHeaderField: "X-Asechka-Widget-Key")
-                        URLSession.shared.dataTask(with: bgReq) { bgData, bgResp, _ in
-                            var imgs: [String: Data] = [:]
-                            if let bgData, !bgData.isEmpty,
-                               let bgHttp = bgResp as? HTTPURLResponse,
-                               (200..<300).contains(bgHttp.statusCode) {
-                                imgs[target] = bgData
-                            }
-                            _ = WidgetSnapshot.applyRemoteStyle(
-                                dim: dim,
-                                remoteRevision: imgs.isEmpty ? localStyle.remoteRevision : remoteRev,
-                                frames: parsedFrames,
-                                hasAll: hasAll,
-                                kinds: kinds,
-                                downloadedImages: imgs
-                            )
-                            finishWithStyle()
-                        }.resume()
-                        return
-                    } else {
-                        _ = WidgetSnapshot.applyRemoteStyle(
-                            dim: dim,
-                            remoteRevision: remoteRev,
-                            frames: parsedFrames,
-                            hasAll: hasAll,
-                            kinds: kinds,
-                            downloadedImages: [:]
-                        )
-                    }
-                }
+                _ = WidgetSnapshot.applyRemoteStyle(
+                    actor: styleActor,
+                    dim: dim,
+                    remoteRevision: (preferredTarget != nil && imgs.isEmpty) ? localStyle.remoteRevision : remoteRev,
+                    frames: parsedFrames,
+                    hasAll: hasAll,
+                    kinds: kinds,
+                    downloadedImages: imgs
+                )
             }
-            finishWithStyle()
-        }.resume()
+        } else if (!localStyle.remoteActor.isEmpty && localStyle.remoteActor != updated.actor) || (WidgetSnapshot.storageURL == nil && localStyle.remoteRevision > 0) {
+            _ = WidgetSnapshot.applyRemoteStyle(
+                actor: updated.actor,
+                dim: 0.42,
+                remoteRevision: 0,
+                frames: [:],
+                hasAll: false,
+                kinds: [],
+                downloadedImages: [:]
+            )
+        }
+
+        let style = WidgetSnapshot.loadStyleConfig()
+        updated.backgroundDim = style.dim
+        updated.backgroundRevision = style.revision
+        updated.saved = Date().timeIntervalSince1970
+        WidgetSnapshot.saveLocalCache(updated)
+        return updated
     }
 }
 
@@ -1278,22 +1333,15 @@ private struct UniverseWidgetRoot: View {
         let photo = WidgetSnapshot.loadBackgroundData(for: kind).flatMap { UIImage(data: $0) }
         let frame = WidgetSnapshot.photoFrame(for: kind)
         let targetSize = widgetTargetSize(for: family)
-        if #available(iOS 17.0, *) {
-            UniverseWidgetView(entry: entry, kind: kind, hasPhotoOverride: photo != nil)
-                .containerBackground(for: .widget) {
-                    UniverseWidgetBackdrop(kind: kind, backgroundImage: photo, dim: entry.value.backgroundDim, frame: frame, prebakedSize: targetSize)
-                }
-        } else {
-            ZStack {
+        UniverseWidgetView(entry: entry, kind: kind, hasPhotoOverride: photo != nil)
+            .containerBackground(for: .widget) {
                 UniverseWidgetBackdrop(kind: kind, backgroundImage: photo, dim: entry.value.backgroundDim, frame: frame, prebakedSize: targetSize)
-                UniverseWidgetView(entry: entry, kind: kind, hasPhotoOverride: photo != nil)
             }
-        }
     }
 }
 
 private func makeUniverseConfiguration(kind: Int) -> some WidgetConfiguration {
-    StaticConfiguration(kind: "asechka.widget.\(kind)", provider: UniverseProvider(kind: kind)) { entry in
+    AppIntentConfiguration(kind: "asechka.widget.\(kind)", intent: AsechkaWidgetIntent.self, provider: UniverseProvider(kind: kind)) { entry in
         UniverseWidgetRoot(entry: entry, kind: kind)
     }
     .configurationDisplayName(WidgetPresentation.titles[kind])

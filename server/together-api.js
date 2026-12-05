@@ -28,12 +28,17 @@ export function createTogetherAPI({ favorites = store, now = () => new Date() } 
     try {
       const url = new URL(request.url);
       if (isWidgetSnapshot && url.pathname === '/api/together') {
-        const widgetActor = url.searchParams.get('actor') || 'asnat';
+        const requestedActor = url.searchParams.get('actor') || 'asnat';
         const allowLatestFallback = url.searchParams.get('actorKnown') !== '1';
+        let effectiveActor = ['asnat', 'youssef'].includes(requestedActor) ? requestedActor : 'asnat';
+        if (allowLatestFallback && typeof favorites.readLatestWidgetActor === 'function') {
+          const latest = await favorites.readLatestWidgetActor();
+          if (latest === 'asnat' || latest === 'youssef') effectiveActor = latest;
+        }
         const widgetBg = url.searchParams.get('widgetBg');
         if (widgetBg) {
           const bytes = typeof favorites.readWidgetBackground === 'function'
-            ? await favorites.readWidgetBackground(widgetActor, widgetBg, { allowLatestFallback })
+            ? await favorites.readWidgetBackground(effectiveActor, widgetBg, { allowLatestFallback: false })
             : null;
           if (!bytes) return new Response('Not found', { status: 404, headers: privateHeaders });
           return new Response(bytes, {
@@ -42,13 +47,13 @@ export function createTogetherAPI({ favorites = store, now = () => new Date() } 
           });
         }
         const data = await favorites.read({ freshHot: false });
-        const pub = publicTogether(data, now(), '', widgetActor);
+        const pub = publicTogether(data, now(), '', effectiveActor);
         const today = pub.streakStatus?.today || '';
         const widgetStyle = typeof favorites.readWidgetStyle === 'function'
-          ? await favorites.readWidgetStyle(widgetActor, { allowLatestFallback })
+          ? await favorites.readWidgetStyle(effectiveActor, { allowLatestFallback: false })
           : null;
         return jsonWithEtag(request, {
-          actor: widgetActor,
+          actor: effectiveActor,
           asnat: pub.heartSummary?.asechka || 0,
           youssef: pub.heartSummary?.me || 0,
           todayAsnat: pub.heartDays?.[today]?.asechka || 0,

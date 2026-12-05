@@ -20,12 +20,14 @@ struct WidgetStyleConfig: Codable, Equatable {
     var revision: Int = 0
     var frames: [String: WidgetPhotoFrame] = [:]
     var remoteRevision: Int = 0
+    var remoteActor: String = ""
 
-    init(dim: Double = 0.42, revision: Int = 0, frames: [String: WidgetPhotoFrame] = [:], remoteRevision: Int = 0) {
+    init(dim: Double = 0.42, revision: Int = 0, frames: [String: WidgetPhotoFrame] = [:], remoteRevision: Int = 0, remoteActor: String = "") {
         self.dim = dim
         self.revision = revision
         self.frames = frames
         self.remoteRevision = remoteRevision
+        self.remoteActor = remoteActor
     }
 
     init(from decoder: Decoder) throws {
@@ -34,6 +36,7 @@ struct WidgetStyleConfig: Codable, Equatable {
         revision = try c.decodeIfPresent(Int.self, forKey: .revision) ?? 0
         frames = try c.decodeIfPresent([String: WidgetPhotoFrame].self, forKey: .frames) ?? [:]
         remoteRevision = try c.decodeIfPresent(Int.self, forKey: .remoteRevision) ?? 0
+        remoteActor = try c.decodeIfPresent(String.self, forKey: .remoteActor) ?? ""
     }
 }
 
@@ -162,6 +165,7 @@ struct WidgetSnapshot: Codable {
 
     @discardableResult
     static func applyRemoteStyle(
+        actor: String,
         dim: Double,
         remoteRevision: Int,
         frames: [String: WidgetPhotoFrame],
@@ -187,7 +191,8 @@ struct WidgetSnapshot: Codable {
             dim: dim,
             revision: max(current.revision + 1, remoteRevision),
             frames: frames,
-            remoteRevision: remoteRevision
+            remoteRevision: remoteRevision,
+            remoteActor: actor
         )
         return saveStyleConfig(merged)
     }

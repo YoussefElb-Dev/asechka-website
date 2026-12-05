@@ -16,6 +16,7 @@ import WidgetKit
     private static var previous: Data?
     private static var lastReload = Date.distantPast
     private static var reload: Task<Void, Never>?
+    private static var lastSyncedActor = ""
 
     static func makeSnapshot(from store: UniverseStore) -> WidgetSnapshot {
         var value = WidgetSnapshot()
@@ -81,6 +82,11 @@ import WidgetKit
 
     static func save(_ store: UniverseStore, forceReload: Bool = false) {
         guard store.unlocked else { return }
+        let activeActor = store.actor.isEmpty ? "asnat" : store.actor
+        if activeActor != lastSyncedActor {
+            lastSyncedActor = activeActor
+            syncActiveActorToServer(store: store, actor: activeActor)
+        }
         var value = makeSnapshot(from: store)
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         guard let comparison = try? encoder.encode(value), forceReload || comparison != previous else { return }
@@ -105,7 +111,23 @@ import WidgetKit
         reload?.cancel(); reload = nil
         if let url = WidgetSnapshot.storageURL { try? FileManager.default.removeItem(at: url) }
         previous = nil
+        lastSyncedActor = ""
         WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    private static func syncActiveActorToServer(store: UniverseStore, actor: String) {
+        let payload: [String: Any] = [
+            "action": "setWidgetStyle",
+            "actor": actor,
+            "touchActorOnly": true
+        ]
+        guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return }
+        Task {
+            do {
+                _ = try await store.request("/api/together", body: body)
+                WidgetCenter.shared.reloadAllTimelines()
+            } catch {}
+        }
     }
 
     /// Downscale selected widget background to a WidgetKit & edge-sync safe size (<= 640px, <= 120 KB JPEG).

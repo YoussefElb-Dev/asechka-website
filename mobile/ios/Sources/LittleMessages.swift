@@ -412,7 +412,7 @@ struct WidgetGallery:View {
         }.card()
     }
     var body:some View {ScrollView{VStack(alignment:.leading,spacing:16){
-        Text("Tap any widget below to pin it right onto your Asechka Home screen, or add it to your iPhone Home Screen via Edit → Add Widget → Asechka.").font(.subheadline).foregroundColor(Palette.muted)
+        Text("Tap any widget below to pin it right onto your Asechka Home screen, or add it to your iPhone Home Screen via Edit → Add Widget → Asechka. Widgets automatically show \(universe.partner)’s mood — long-press any Home Screen widget → Edit Widget → Signed in as to lock it to Asnat or Youssef.").font(.subheadline).foregroundColor(Palette.muted)
         backgroundStudioCard
         VStack(alignment:.leading,spacing:10){
             Label(WidgetBridge.extensionPresent ? "Widget extension included":"Widget extension missing",systemImage:WidgetBridge.extensionPresent ? "checkmark.circle":"exclamationmark.circle").font(.subheadline.weight(.semibold)).accessibilityIdentifier("widget-extension-status")
