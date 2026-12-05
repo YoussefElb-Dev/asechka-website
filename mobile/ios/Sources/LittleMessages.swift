@@ -102,15 +102,16 @@ struct WidgetPhotoEditorSheet: View {
     let targetKind: Int?
     let snapshot: WidgetSnapshot
     @Binding var bgDim: Double
-    var onSaved: () -> Void
+    var onSaved: (String?) -> Void
     @EnvironmentObject private var universe: UniverseStore
     @Environment(\.dismiss) private var dismiss
     @State private var frame: WidgetPhotoFrame
     @State private var dragStart: CGPoint? = nil
     @State private var pinchStartScale: Double? = nil
     @State private var previewSize = 1
+    @State private var saving = false
 
-    init(targetKind: Int?, snapshot: WidgetSnapshot, bgDim: Binding<Double>, onSaved: @escaping () -> Void) {
+    init(targetKind: Int?, snapshot: WidgetSnapshot, bgDim: Binding<Double>, onSaved: @escaping (String?) -> Void) {
         self.targetKind = targetKind
         self.snapshot = snapshot
         self._bgDim = bgDim
@@ -233,17 +234,23 @@ struct WidgetPhotoEditorSheet: View {
                                     .foregroundColor(Palette.purple)
                             }
                             Button {
-                                WidgetBridge.setBackgroundFrame(frame, dim: bgDim, for: targetKind, store: universe)
-                                onSaved()
-                                Touch.tap(true)
-                                dismiss()
+                                guard !saving else { return }
+                                saving = true
+                                Task {
+                                    let err = await WidgetBridge.setBackgroundFrame(frame, dim: bgDim, for: targetKind, store: universe)
+                                    saving = false
+                                    onSaved(err)
+                                    Touch.tap(true)
+                                    dismiss()
+                                }
                             } label: {
-                                Text("Save framing ♡")
+                                Text(saving ? "Syncing…" : "Save framing ♡")
                                     .font(.system(size: 13, weight: .bold))
                                     .frame(maxWidth: .infinity).padding(.vertical, 11)
                                     .background(Palette.purple, in: Capsule())
                                     .foregroundColor(.white)
                             }
+                            .disabled(saving)
                         }
                     }.card()
                 }.padding(20)
@@ -310,11 +317,15 @@ struct WidgetGallery:View {
                     return
                 }
                 let prepared = try await Task.detached(priority:.userInitiated) { try WidgetBridge.prepareBackgroundPhoto(raw) }.value
-                WidgetBridge.setBackgroundImage(prepared, for:target, store:universe)
+                photoStatus = "Uploading photo to Home Screen widgets…"
+                let syncErr = await WidgetBridge.setBackgroundImage(prepared, for:target, store:universe)
                 bgRevision = WidgetSnapshot.loadStyleConfig().revision
-                photoStatus = target == nil ? "Background photo set & synced to Home Screen widgets ♡" : "Custom photo set & synced for “\(WidgetPresentation.titles[target!])” ♡"
+                if let syncErr {
+                    photoStatus = "Saved in app, widget sync needs retry: \(syncErr)"
+                } else {
+                    photoStatus = target == nil ? "Background photo synced to Home Screen widgets ♡" : "Custom photo synced for “\(WidgetPresentation.titles[target!])” ♡"
+                }
                 Touch.tap(true)
-                try? await Task.sleep(nanoseconds: 250_000_000)
                 photoEditor = WidgetPhotoEditorTarget(kind: target)
             } catch {
                 photoStatus=error.localizedDescription
@@ -323,9 +334,12 @@ struct WidgetGallery:View {
     }
     private func updateDim(_ value:Double) {
         bgDim=value
-        WidgetBridge.setBackgroundDim(value, store:universe)
-        bgRevision = WidgetSnapshot.loadStyleConfig().revision
         Touch.tap()
+        Task {
+            let err = await WidgetBridge.setBackgroundDim(value, store:universe)
+            bgRevision = WidgetSnapshot.loadStyleConfig().revision
+            if let err { photoStatus = "Tint saved in app, sync error: \(err)" }
+        }
     }
     private var backgroundStudioCard:some View {
         let hasAllBg = WidgetSnapshot.hasCustomBackground(for:nil)
@@ -375,10 +389,12 @@ struct WidgetGallery:View {
                     }
                     .accessibilityIdentifier("widget-bg-position-all")
                     Button(role:.destructive){
-                        WidgetBridge.setBackgroundImage(nil, for:nil, store:universe)
-                        bgRevision = WidgetSnapshot.loadStyleConfig().revision
-                        photoStatus="Restored signature gradient backdrop ♡"
                         Touch.tap()
+                        Task {
+                            let err = await WidgetBridge.setBackgroundImage(nil, for:nil, store:universe)
+                            bgRevision = WidgetSnapshot.loadStyleConfig().revision
+                            photoStatus = err == nil ? "Restored signature gradient backdrop ♡" : "Cleared locally, sync error: \(err!)"
+                        }
                     }label:{
                         Image(systemName:"trash")
                             .font(.system(size:13,weight:.semibold))
@@ -419,7 +435,22 @@ struct WidgetGallery:View {
             if !WidgetBridge.extensionPresent{Text("In Sideloadly, leave Remove App Extensions (Plug-ins) unchecked, then reinstall this IPA using the same Apple ID.").font(.caption)}
             Label(WidgetBridge.sharedDataAvailable ? "Shared widget data connected":"Live edge widget sync active",systemImage:"checkmark.circle").font(.subheadline).accessibilityIdentifier("widget-data-status")
             HStack{
-                Button{WidgetBridge.refresh(universe);bgRevision = WidgetSnapshot.loadStyleConfig().revision;refreshed=true;Touch.tap()}label:{Label(refreshed ? "Widgets refreshed":"Refresh widgets",systemImage:"arrow.clockwise")}.accessibilityIdentifier("refresh-widgets")
+                Button{
+                    Touch.tap()
+                    refreshed = false
+                    photoStatus = hasAnyBackground ? "Syncing background to Home Screen widgets…" : nil
+                    Task {
+                        WidgetBridge.refresh(universe)
+                        let err = await WidgetBridge.syncAllLocalStylesToServer(store: universe, force: true)
+                        bgRevision = WidgetSnapshot.loadStyleConfig().revision
+                        refreshed = true
+                        if let err {
+                            photoStatus = "Widget sync failed: \(err)"
+                        } else if hasAnyBackground {
+                            photoStatus = "Widgets & background photo synced to Home Screen ♡"
+                        }
+                    }
+                }label:{Label(refreshed ? "Widgets synced":"Refresh & sync widgets",systemImage:"arrow.clockwise")}.accessibilityIdentifier("refresh-widgets")
                 Spacer()
             }
             Picker("Preview size",selection:$previewSize){
@@ -466,9 +497,12 @@ struct WidgetGallery:View {
                         .buttonStyle(.plain)
                         .accessibilityLabel("Resize and position photo for \(WidgetPresentation.titles[kind])")
                         Button{
-                            WidgetBridge.setBackgroundImage(nil, for:kind, store:universe)
-                            bgRevision = WidgetSnapshot.loadStyleConfig().revision
                             Touch.tap()
+                            Task {
+                                let err = await WidgetBridge.setBackgroundImage(nil, for:kind, store:universe)
+                                bgRevision = WidgetSnapshot.loadStyleConfig().revision
+                                if let err { photoStatus = "Cleared locally, sync error: \(err)" }
+                            }
                         }label:{
                             Image(systemName:"xmark.circle.fill")
                                 .font(.system(size:14))
@@ -508,11 +542,16 @@ struct WidgetGallery:View {
             }
         }
         Text("Saved content works offline and syncs live from our edge server. The together timer runs live.").font(.caption).foregroundColor(Palette.muted)
-    }.padding(22)}.background(Palette.background).navigationTitle("Our widgets").toolbar{if showCloseButton{ToolbarItem(placement:.confirmationAction){Button("Done"){dismiss()}.accessibilityIdentifier("widget-gallery-close")}}}.task{WidgetBridge.refresh(universe)}
+    }.padding(22)}.background(Palette.background).navigationTitle("Our widgets").toolbar{if showCloseButton{ToolbarItem(placement:.confirmationAction){Button("Done"){dismiss()}.accessibilityIdentifier("widget-gallery-close")}}}.task{
+        WidgetBridge.refresh(universe)
+        let err = await WidgetBridge.syncAllLocalStylesToServer(store: universe, force: false)
+        bgRevision = WidgetSnapshot.loadStyleConfig().revision
+        if let err { photoStatus = "Widget sync needs retry: \(err)" }
+    }
     .sheet(item:$photoEditor){target in
-        WidgetPhotoEditorSheet(targetKind:target.kind,snapshot:snapshot,bgDim:$bgDim){
+        WidgetPhotoEditorSheet(targetKind:target.kind,snapshot:snapshot,bgDim:$bgDim){ err in
             bgRevision = WidgetSnapshot.loadStyleConfig().revision
-            photoStatus = "Saved photo position & zoom ♡"
+            photoStatus = err == nil ? "Saved & synced photo position & zoom ♡" : "Saved framing locally, sync error: \(err!)"
         }
     }
     .onChange(of:allPhotoItem){newItem in

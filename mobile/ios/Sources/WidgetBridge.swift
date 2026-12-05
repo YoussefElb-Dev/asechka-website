@@ -17,6 +17,8 @@ import WidgetKit
     private static var lastReload = Date.distantPast
     private static var reload: Task<Void, Never>?
     private static var lastSyncedActor = ""
+    private static var syncedLocalStyleForActor = ""
+    private static var syncInFlight = false
 
     static func makeSnapshot(from store: UniverseStore) -> WidgetSnapshot {
         var value = WidgetSnapshot()
@@ -83,9 +85,13 @@ import WidgetKit
     static func save(_ store: UniverseStore, forceReload: Bool = false) {
         guard store.unlocked else { return }
         let activeActor = store.actor.isEmpty ? "asnat" : store.actor
-        if activeActor != lastSyncedActor {
-            lastSyncedActor = activeActor
-            syncActiveActorToServer(store: store, actor: activeActor)
+        let style = WidgetSnapshot.loadStyleConfig()
+        let hasLocalBg = WidgetSnapshot.hasCustomBackground(for: nil) || (0..<10).contains { WidgetSnapshot.hasCustomBackground(for: $0) }
+        let needsStyleUpload = hasLocalBg && syncedLocalStyleForActor != activeActor && (style.remoteRevision == 0 || style.remoteActor != activeActor)
+        if activeActor != lastSyncedActor || needsStyleUpload {
+            if !syncInFlight {
+                Task { _ = await syncAllLocalStylesToServer(store: store, force: needsStyleUpload) }
+            }
         }
         var value = makeSnapshot(from: store)
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
@@ -112,22 +118,9 @@ import WidgetKit
         if let url = WidgetSnapshot.storageURL { try? FileManager.default.removeItem(at: url) }
         previous = nil
         lastSyncedActor = ""
+        syncedLocalStyleForActor = ""
+        syncInFlight = false
         WidgetCenter.shared.reloadAllTimelines()
-    }
-
-    private static func syncActiveActorToServer(store: UniverseStore, actor: String) {
-        let payload: [String: Any] = [
-            "action": "setWidgetStyle",
-            "actor": actor,
-            "touchActorOnly": true
-        ]
-        guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return }
-        Task {
-            do {
-                _ = try await store.request("/api/together", body: body)
-                WidgetCenter.shared.reloadAllTimelines()
-            } catch {}
-        }
     }
 
     /// Downscale selected widget background to a WidgetKit & edge-sync safe size (<= 640px, <= 120 KB JPEG).
@@ -149,13 +142,25 @@ import WidgetKit
             ctx.fill(CGRect(origin: .zero, size: img.size))
             img.draw(in: CGRect(origin: .zero, size: img.size))
         }
-        for q in [0.76, 0.64, 0.52, 0.42] {
+        for q in [0.76, 0.64, 0.52, 0.42, 0.32, 0.22] {
             if let jpeg = rendered.jpegData(compressionQuality: q), jpeg.count <= 120_000 {
                 return jpeg
             }
         }
-        if let jpeg = rendered.jpegData(compressionQuality: 0.35) { return jpeg }
+        if let jpeg = rendered.jpegData(compressionQuality: 0.18) { return jpeg }
         throw ServerError(message: "This picture couldn’t be prepared. Try another photo.", status: 400)
+    }
+
+    private static func normalizedUploadImage(_ raw: Data?, for target: Int?) -> Data? {
+        guard let raw, !raw.isEmpty else { return nil }
+        if raw.count <= 120_000 && raw.count >= 20 && raw[raw.startIndex] == 0xFF && raw[raw.index(after: raw.startIndex)] == 0xD8 {
+            return raw
+        }
+        if let prepared = try? prepareBackgroundPhoto(raw) {
+            _ = WidgetSnapshot.saveBackgroundImage(prepared, for: target)
+            return prepared
+        }
+        return raw
     }
 
     /// Syncs widget background photo, framing, and tint to the private edge store so Home Screen widgets
@@ -165,54 +170,111 @@ import WidgetKit
         target: Int?,
         includeTarget: Bool,
         clear: Bool = false,
+        touchActorOnly: Bool = false,
         imageData: Data? = nil,
         frame: WidgetPhotoFrame? = nil,
         dim: Double? = nil
-    ) {
-        guard store.unlocked else { return }
+    ) async -> String? {
+        guard store.unlocked else { return "Unlock Asechka first to sync widgets." }
+        let activeActor = store.actor.isEmpty ? "asnat" : store.actor
         var payload: [String: Any] = [
             "action": "setWidgetStyle",
-            "actor": store.actor.isEmpty ? "asnat" : store.actor
+            "actor": activeActor
         ]
-        if let dim { payload["dim"] = dim }
-        if includeTarget {
-            payload["target"] = WidgetSnapshot.frameKey(for: target)
-            if clear {
-                payload["clear"] = true
-            } else {
-                if let imageData, !imageData.isEmpty {
-                    payload["imageBase64"] = imageData.base64EncodedString()
-                }
-                if let frame {
-                    let c = frame.clamped
-                    payload["frame"] = ["scale": c.scale, "offsetX": c.offsetX, "offsetY": c.offsetY]
+        if touchActorOnly {
+            payload["touchActorOnly"] = true
+        } else {
+            if let dim { payload["dim"] = dim }
+            if includeTarget {
+                payload["target"] = WidgetSnapshot.frameKey(for: target)
+                if clear {
+                    payload["clear"] = true
+                } else {
+                    if let normalized = normalizedUploadImage(imageData, for: target) {
+                        payload["imageBase64"] = normalized.base64EncodedString()
+                    }
+                    if let frame {
+                        let c = frame.clamped
+                        payload["frame"] = ["scale": c.scale, "offsetX": c.offsetX, "offsetY": c.offsetY]
+                    }
                 }
             }
         }
-        guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return }
-        Task {
-            do {
-                let resp = try await store.request("/api/together", body: body)
-                if let json = (try? JSONSerialization.jsonObject(with: resp)) as? [String: Any],
-                   let ws = json["widgetStyle"] as? [String: Any],
-                   let rev = ws["revision"] as? Int {
-                    var local = WidgetSnapshot.loadStyleConfig()
-                    local.remoteRevision = max(local.remoteRevision, rev)
-                    WidgetSnapshot.saveStyleConfig(local)
-                }
-                WidgetCenter.shared.reloadAllTimelines()
-            } catch {
-                // Local & App Group copies remain active; next change or refresh retries.
+        guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return "Could not encode widget style." }
+        do {
+            let resp = try await store.request("/api/together", body: body)
+            if let json = (try? JSONSerialization.jsonObject(with: resp)) as? [String: Any],
+               let ws = json["widgetStyle"] as? [String: Any],
+               let rev = ws["revision"] as? Int {
+                var local = WidgetSnapshot.loadStyleConfig()
+                local.remoteRevision = max(local.remoteRevision, rev)
+                local.remoteActor = activeActor
+                WidgetSnapshot.saveStyleConfig(local)
             }
+            lastSyncedActor = activeActor
+            if !touchActorOnly { syncedLocalStyleForActor = activeActor }
+            WidgetCenter.shared.reloadAllTimelines()
+            return nil
+        } catch {
+            return error.localizedDescription
         }
     }
 
-    static func setBackgroundImage(_ rawData: Data?, for kind: Int?, store: UniverseStore) {
+    /// Uploads any existing local background photos (including photos picked in earlier app versions)
+    /// so Home Screen widgets always receive them on sideloaded installs.
+    @discardableResult
+    static func syncAllLocalStylesToServer(store: UniverseStore, force: Bool = false) async -> String? {
+        guard store.unlocked else { return nil }
+        if syncInFlight && !force { return nil }
+        syncInFlight = true
+        defer { syncInFlight = false }
+        let activeActor = store.actor.isEmpty ? "asnat" : store.actor
+        let style = WidgetSnapshot.loadStyleConfig()
+        var targets: [Int?] = []
+        if WidgetSnapshot.hasCustomBackground(for: nil) { targets.append(nil) }
+        for k in 0..<10 where WidgetSnapshot.hasCustomBackground(for: k) { targets.append(k) }
+        if targets.isEmpty {
+            if force || activeActor != lastSyncedActor {
+                return await syncStyleToServer(store: store, target: nil, includeTarget: false, touchActorOnly: true)
+            }
+            return nil
+        }
+        if !force && style.remoteRevision > 0 && style.remoteActor == activeActor && syncedLocalStyleForActor == activeActor {
+            if activeActor != lastSyncedActor {
+                return await syncStyleToServer(store: store, target: nil, includeTarget: false, touchActorOnly: true)
+            }
+            return nil
+        }
+        var firstError: String? = nil
+        for target in targets {
+            let data = WidgetSnapshot.loadExactBackgroundData(for: target)
+            let frame = WidgetSnapshot.exactPhotoFrame(for: target)
+            if let err = await syncStyleToServer(
+                store: store,
+                target: target,
+                includeTarget: true,
+                clear: false,
+                imageData: data,
+                frame: frame,
+                dim: style.dim
+            ), firstError == nil {
+                firstError = err
+            }
+        }
+        if firstError == nil {
+            syncedLocalStyleForActor = activeActor
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+        return firstError
+    }
+
+    @discardableResult
+    static func setBackgroundImage(_ rawData: Data?, for kind: Int?, store: UniverseStore) async -> String? {
         _ = WidgetSnapshot.saveBackgroundImage(rawData, for: kind)
         let style = WidgetSnapshot.loadStyleConfig()
         previous = nil
         refresh(store)
-        syncStyleToServer(
+        return await syncStyleToServer(
             store: store,
             target: kind,
             includeTarget: true,
@@ -223,33 +285,36 @@ import WidgetKit
         )
     }
 
-    static func setBackgroundFrame(_ frame: WidgetPhotoFrame, dim: Double? = nil, for kind: Int?, store: UniverseStore) {
+    @discardableResult
+    static func setBackgroundFrame(_ frame: WidgetPhotoFrame, dim: Double? = nil, for kind: Int?, store: UniverseStore) async -> String? {
         var style = WidgetSnapshot.loadStyleConfig()
         style.frames[WidgetSnapshot.frameKey(for: kind)] = frame.clamped
         if let dim { style.dim = dim }
         style.revision += 1
         let savedStyle = WidgetSnapshot.saveStyleConfig(style)
+        let existingImage = WidgetSnapshot.loadExactBackgroundData(for: kind)
         previous = nil
         refresh(store)
-        syncStyleToServer(
+        return await syncStyleToServer(
             store: store,
             target: kind,
             includeTarget: true,
             clear: false,
-            imageData: nil,
+            imageData: existingImage,
             frame: frame,
             dim: savedStyle.dim
         )
     }
 
-    static func setBackgroundDim(_ dim: Double, store: UniverseStore) {
+    @discardableResult
+    static func setBackgroundDim(_ dim: Double, store: UniverseStore) async -> String? {
         var style = WidgetSnapshot.loadStyleConfig()
         style.dim = dim
         style.revision += 1
         WidgetSnapshot.saveStyleConfig(style)
         previous = nil
         refresh(store)
-        syncStyleToServer(
+        return await syncStyleToServer(
             store: store,
             target: nil,
             includeTarget: false,

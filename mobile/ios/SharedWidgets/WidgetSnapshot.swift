@@ -128,10 +128,18 @@ struct WidgetSnapshot: Codable {
         return dir
     }
 
+    private static var cachesFallbackDirectory: URL? {
+        guard let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        let dir = base.appendingPathComponent("AsechkaWidgets", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
     private static var assetDirectories: [URL] {
         var dirs: [URL] = []
         if let shared = sharedContainer { dirs.append(shared) }
         if let local = localFallbackDirectory, !dirs.contains(local) { dirs.append(local) }
+        if let caches = cachesFallbackDirectory, !dirs.contains(caches) { dirs.append(caches) }
         return dirs
     }
 
@@ -145,6 +153,10 @@ struct WidgetSnapshot: Codable {
     static func backgroundFilename(for kind: Int?) -> String {
         if let kind { return "widget-bg-\(kind).jpg" }
         return "widget-bg-all.jpg"
+    }
+
+    private static func bgDefaultsKey(for targetKey: String) -> String {
+        "asechka.widget.bg.\(targetKey)"
     }
 
     static func loadStyleConfig() -> WidgetStyleConfig {
@@ -174,6 +186,13 @@ struct WidgetSnapshot: Codable {
         downloadedImages: [String: Data]
     ) -> WidgetStyleConfig {
         let kindSet = Set(kinds)
+        if !hasAll { UserDefaults.standard.removeObject(forKey: bgDefaultsKey(for: "all")) }
+        for k in 0..<10 where !kindSet.contains(k) {
+            UserDefaults.standard.removeObject(forKey: bgDefaultsKey(for: String(k)))
+        }
+        for (targetKey, data) in downloadedImages where !data.isEmpty {
+            UserDefaults.standard.set(data, forKey: bgDefaultsKey(for: targetKey))
+        }
         for dir in assetDirectories {
             if !hasAll {
                 try? FileManager.default.removeItem(at: dir.appendingPathComponent(backgroundFilename(for: nil)))
@@ -215,6 +234,12 @@ struct WidgetSnapshot: Codable {
     @discardableResult
     static func saveBackgroundImage(_ data: Data?, for kind: Int?) -> Int {
         let name = backgroundFilename(for: kind)
+        let defaultsKey = bgDefaultsKey(for: frameKey(for: kind))
+        if let data, !data.isEmpty {
+            UserDefaults.standard.set(data, forKey: defaultsKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: defaultsKey)
+        }
         for dir in assetDirectories {
             let url = dir.appendingPathComponent(name)
             if let data, !data.isEmpty {
@@ -266,6 +291,9 @@ struct WidgetSnapshot: Codable {
             let url = dir.appendingPathComponent(name)
             if FileManager.default.fileExists(atPath: url.path) { return true }
         }
+        if let data = UserDefaults.standard.data(forKey: bgDefaultsKey(for: frameKey(for: kind))), !data.isEmpty {
+            return true
+        }
         return false
     }
 
@@ -275,11 +303,13 @@ struct WidgetSnapshot: Codable {
             let url = dir.appendingPathComponent(specific)
             if let data = try? Data(contentsOf: url), !data.isEmpty { return data }
         }
+        if let data = UserDefaults.standard.data(forKey: bgDefaultsKey(for: String(kind))), !data.isEmpty { return data }
         let sharedAll = backgroundFilename(for: nil)
         for dir in assetDirectories {
             let url = dir.appendingPathComponent(sharedAll)
             if let data = try? Data(contentsOf: url), !data.isEmpty { return data }
         }
+        if let data = UserDefaults.standard.data(forKey: bgDefaultsKey(for: "all")), !data.isEmpty { return data }
         return nil
     }
 
@@ -289,6 +319,7 @@ struct WidgetSnapshot: Codable {
             let url = dir.appendingPathComponent(name)
             if let data = try? Data(contentsOf: url), !data.isEmpty { return data }
         }
+        if let data = UserDefaults.standard.data(forKey: bgDefaultsKey(for: frameKey(for: kind))), !data.isEmpty { return data }
         return nil
     }
 
