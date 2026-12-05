@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-05T05:47:04.345Z",
+  "updatedAt": "2026-12-05T05:47:06.645Z",
   "quotes": [
     {
       "id": "3745774f-430b-4e5b-aaf5-6c51d122c325",
@@ -1254,7 +1254,8 @@
       "text": "On the days when your mind gets too loud and every little thought feels heavier than it should, please remember that you don't have to figure everything out alone. You don't have to hide your worries, pretend you're okay, or apologize for feeling too much. Even on the hardest days, when you struggle to see the good in yourself, nothing about the way I see you changes. You deserve patience on your difficult days just as much as you deserve love on your happiest ones. And through every doubt, every storm, and every sleepless night, you'll never have to wonder whether someone is standing beside you. My love isn't only here for the easy days, sweetheart. It's here for all of them.",
       "social": {
         "likes": {
-          "asnat": true
+          "asnat": true,
+          "youssef": true
         },
         "reactions": {},
         "comments": [],
@@ -1262,6 +1263,10 @@
           {
             "id": "79a212e6-bd67-4f27-a57f-9f06053c4987",
             "hash": "b429de4910dc80beeceb0c124e9cf2bddc8d8370f2d158579cdb49495a63fd87"
+          },
+          {
+            "id": "49844a71-2e17-47ad-a38d-a1c535a5c8a2",
+            "hash": "bcc7a7d464073aede24da7fdd94551ce2e3c6a32789b184c48b25905a865f11a"
           }
         ]
       }
