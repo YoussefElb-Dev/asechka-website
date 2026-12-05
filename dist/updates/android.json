@@ -1,10 +1,10 @@
 {
   "packageName": "app.asechka.android",
-  "versionCode": 57,
-  "versionName": "3.1.7",
+  "versionCode": 58,
+  "versionName": "3.1.8",
   "minSdk": 23,
   "url": "https://asechka-website.youssef-elboraei-2010.workers.dev/updates/Asechka-Android.apk",
-  "bytes": 12294139,
-  "sha256": "d07d39bf0a0918f25af9fa8f687d1f3f00ffaeb56fc4af8703576d0991146d83",
-  "notes": "Asechka 3.1.7: auto-uploads existing local iOS widget background photos to the edge store on launch/refresh, carries downloaded photos directly inside WidgetKit timeline entries + UserDefaults cache, and surfaces real upload status."
+  "bytes": 12294141,
+  "sha256": "be651a0639c75a452985800f3ef38fcb5e2fdd99ac46b1574155cd5e4cdddc47",
+  "notes": "Asechka 3.1.8: fixed in-app Home and Widget Studio preview borders getting blown out/cut off by background photo layout sizing, plus full widget background auto-sync."
 }
