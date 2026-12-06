@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-06T01:48:02.259Z",
+  "updatedAt": "2026-12-06T01:48:14.026Z",
   "quotes": [
     {
       "id": "3745774f-430b-4e5b-aaf5-6c51d122c325",
@@ -2154,7 +2154,20 @@
       "caption": "",
       "alt": "A picture of us",
       "contentHash": "ebc48e75f90a5d457d43d1c5cd4cf4d4b113b8c9dea7605d059bf9f2dbf89bb3",
-      "collection": "memories"
+      "collection": "memories",
+      "social": {
+        "likes": {
+          "youssef": true
+        },
+        "reactions": {},
+        "comments": [],
+        "receipts": [
+          {
+            "id": "3ec18477-4fbb-4c69-899c-1f607f91368e",
+            "hash": "e32916186f0b79558572a419c18a98dd119dd945295186f3a9ed85afa785e2d6"
+          }
+        ]
+      }
     }
   ]
 }
