@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-07T19:39:30.088Z",
+  "updatedAt": "2026-12-07T19:39:32.793Z",
   "quotes": [
     {
       "id": "3745774f-430b-4e5b-aaf5-6c51d122c325",
@@ -2158,7 +2158,8 @@
       "collection": "memories",
       "social": {
         "likes": {
-          "youssef": true
+          "youssef": true,
+          "asnat": true
         },
         "reactions": {},
         "comments": [],
@@ -2166,6 +2167,10 @@
           {
             "id": "c2a75d62-240c-4ed5-9c15-a7c364e34c1c",
             "hash": "e888dd63b6d7c7e8df7362cf281482802a059e7b2dd9e2e7c7231a4fe7c97d2a"
+          },
+          {
+            "id": "06852a44-96f4-490d-bfea-627b6e0d37c7",
+            "hash": "fca6e16d5072122a174cf0f06bb12b4f0d3198323fcd3cd25a8649a1d9d84464"
           }
         ]
       }
