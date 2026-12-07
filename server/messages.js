@@ -1,6 +1,27 @@
 import { heartDay } from './heart-counts.js';
 
 const people = ['asnat', 'youssef'];
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const validTimestamp = value => typeof value === 'string' && Number.isFinite(Date.parse(value));
+
+export function checkedMessages(messages) {
+  if (messages === undefined) return true;
+  if (!Array.isArray(messages) || messages.length > 1000) return false;
+  const ids = new Set();
+  for (const m of messages) {
+    if (!m || typeof m !== 'object') return false;
+    if (typeof m.id !== 'string' || !m.id || m.id.length > 64 || ids.has(m.id)) return false;
+    if (!people.includes(m.from) || !people.includes(m.to) || m.from === m.to) return false;
+    if (m.text !== undefined && (typeof m.text !== 'string' || m.text.length > 1000)) return false;
+    if (typeof m.preview !== 'string' || m.preview.length > 200) return false;
+    if (typeof m.day !== 'string' || !DAY.test(m.day)) return false;
+    if (!validTimestamp(m.createdAt) || !(m.closedAt === null || validTimestamp(m.closedAt))) return false;
+    if (m.mode !== undefined && m.mode !== 'once' && m.mode !== 'jar') return false;
+    if (m.pinned !== undefined && typeof m.pinned !== 'boolean') return false;
+    ids.add(m.id);
+  }
+  return true;
+}
 
 export function messageChange(data, change, now) {
   const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
@@ -37,6 +58,18 @@ export function messageChange(data, change, now) {
       closedAt: null,
       ...(mode === 'jar' ? { mode: 'jar', pinned } : {}),
     });
+    if (messages.length > 500) {
+      let excess = messages.length - 500;
+      for (let i = 0; i < messages.length && excess > 0; ) {
+        const item = messages[i];
+        if (item.mode !== 'jar' && item.closedAt && item.day !== day) {
+          messages.splice(i, 1);
+          excess--;
+        } else {
+          i++;
+        }
+      }
+    }
     return true;
   }
   if (change.action === 'pinMessage') {

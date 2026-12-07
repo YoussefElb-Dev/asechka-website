@@ -2,6 +2,13 @@
 
 All notable releases for Asechka (Web, Cloudflare Worker, iPhone, and Android).
 
+## [3.2.1] - 2026-12-06
+
+### Performance & Reliability
+- Stabilized `ETag` / `If-None-Match` (`304 Not Modified`) polling on `/api/together` across Android, iOS, and backend so unchanged refreshes skip redundant JSON transfers and encrypted snapshot writes.
+- Added fast cache existence checks and bounded 3-way parallel media prefetching on both Android (`ApiClient.prefetchMedia`) and iOS (`UniverseStore.prefetch`).
+- Added strict `checkedMessages()` schema validation and automatic 500-entry closed-message history capping (preserving Love Jar notes), plus removed the `inputmode="numeric"` login format hint.
+
 ## [3.2.0] - 2026-12-05
 
 ### Security & Infrastructure

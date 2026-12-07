@@ -170,8 +170,9 @@ public class MainActivity extends Activity implements SocialFeed.Host {
           boolean changed = false;
           boolean fetched = false;
           try {
+            int pendingBefore = api.store.pending();
             api.syncPending();
-            JSONObject latestTogether = api.get("/api/together");
+            JSONObject latestTogether = api.getTogetherIfChanged();
             if (latestTogether != null) {
               fetched = true;
               String sig = latestTogether.toString();
@@ -181,6 +182,16 @@ public class MainActivity extends Activity implements SocialFeed.Host {
               }
               together = latestTogether;
               SyncJob.notifyPartnerUpdates(MainActivity.this, latestTogether);
+            } else if (api.signedIn() && api.connected()) {
+              fetched = true;
+              if (api.store.pending() != pendingBefore) {
+                JSONObject cachedTogether = api.cached("/api/together", false);
+                if (cachedTogether != null) {
+                  together = cachedTogether;
+                  lastTogetherSig = cachedTogether.toString();
+                  changed = true;
+                }
+              }
             }
           } catch (Exception ignored) {
           }

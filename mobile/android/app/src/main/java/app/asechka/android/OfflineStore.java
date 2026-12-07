@@ -65,6 +65,12 @@ final class OfflineStore {
     return savedKey = generator.generateKey();
   }
 
+  boolean has(String name) {
+    if (HOT.get(namespace + "\n" + name) != null) return true;
+    String hashed = hash(name);
+    return new File(directory, hashed).exists() || new File(directory, hashed + ".bak").exists();
+  }
+
   byte[] bytes(String name) {
     String hotKey = namespace + "\n" + name;
     byte[] hit = HOT.get(hotKey);

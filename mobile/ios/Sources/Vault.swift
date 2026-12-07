@@ -55,6 +55,7 @@ final class Vault: @unchecked Sendable {
             catch { completion(error) }
         }
     }
+    func exists(_ name:String)->Bool {guard unavailableError==nil else{return false};return io.sync{FileManager.default.fileExists(atPath:url(name).path)}}
     func drain()async {await withCheckedContinuation{continuation in io.async{continuation.resume()}}}
     func remove(_ name:String){guard unavailableError==nil else{return};io.sync{_ = try? FileManager.default.removeItem(at:url(name))}}
 }

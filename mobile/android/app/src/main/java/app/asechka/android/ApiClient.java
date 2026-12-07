@@ -12,6 +12,7 @@ import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.util.*;
+import java.util.concurrent.*;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
@@ -40,6 +41,8 @@ public final class ApiClient {
   private String cookie = "";
   private long expires;
   private String cachedUserAgent;
+  private final Map<String, String> etags = new ConcurrentHashMap<>();
+  private final Set<String> verifiedMedia = Collections.newSetFromMap(new ConcurrentHashMap<>());
 
   synchronized String sessionCookie() {
     return cookie == null ? "" : cookie;
@@ -51,7 +54,7 @@ public final class ApiClient {
 
   String userAgent() {
     if (cachedUserAgent != null) return cachedUserAgent;
-    String version = "3.2.0";
+    String version = "3.2.1";
     try {
       String name = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName;
       if (name != null && !name.isEmpty()) version = name;
@@ -124,6 +127,7 @@ public final class ApiClient {
   public synchronized void clearSession() {
     cookie = "";
     expires = 0;
+    etags.clear();
     prefs.edit().clear().apply();
   }
 
@@ -215,6 +219,24 @@ public final class ApiClient {
     if (saved != null) return saved;
     if (failure != null) throw failure;
     throw new ApiError("Connect once to save this content on your phone.", 0);
+  }
+
+  public JSONObject getTogetherIfChanged() throws Exception {
+    if (!connected() || !signedIn()) return null;
+    String who = context.getSharedPreferences("preferences", Context.MODE_PRIVATE).getString("person", "");
+    String reqPath = who.isEmpty() ? "/api/together" : "/api/together?actor=" + who;
+    String tag = store.has("data:/api/together") ? etags.get(reqPath) : null;
+    byte[] bytes = exchange(reqPath, "GET", null, null, 4 * 1024 * 1024, tag);
+    if (bytes == null) return null;
+    if (!signedIn()) throw new ApiError("Open our little door again to sync.", 401);
+    JSONObject result;
+    try {
+      result = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
+    } catch (Exception error) {
+      throw new ApiError("The server returned an unexpected response. Please try again.", 502);
+    }
+    store.snapshot("/api/together", result);
+    return cached("/api/together", false);
   }
 
   public JSONObject location(JSONObject body) throws Exception {return json("/api/location",body==null?"GET":"POST",body==null?null:body.toString(),body==null?null:"application/json");}
@@ -401,16 +423,82 @@ public final class ApiClient {
         String id = recipe == null ? "" : recipe.optString("photoId", "");
         if (!id.isEmpty() && !id.equals("null")) urls.add("/api/journal?photo=" + id);
       }
-    int missing = 0;
+    List<String> pendingUrls = new ArrayList<>();
     for (String url : urls) {
-      if (Thread.currentThread().isInterrupted()) break;
+      if (!hasImageCached(url, album)) pendingUrls.add(url);
+    }
+    if (pendingUrls.isEmpty()) return 0;
+    int poolSize = Math.min(3, pendingUrls.size());
+    ExecutorService pool = Executors.newFixedThreadPool(poolSize);
+    List<Future<Boolean>> futures = new ArrayList<>(pendingUrls.size());
+    for (String url : pendingUrls) {
+      futures.add(pool.submit(() -> {
+        if (Thread.currentThread().isInterrupted()) return false;
+        try {
+          image(url);
+          return true;
+        } catch (Exception error) {
+          return false;
+        }
+      }));
+    }
+    pool.shutdown();
+    int missing = 0;
+    for (Future<Boolean> future : futures) {
       try {
-        image(url);
+        if (!Boolean.TRUE.equals(future.get())) missing++;
+      } catch (InterruptedException error) {
+        pool.shutdownNow();
+        Thread.currentThread().interrupt();
+        break;
       } catch (Exception error) {
         missing++;
       }
     }
     return missing;
+  }
+
+  private boolean hasImageCached(String url, JSONObject savedMemories) {
+    if (url == null || url.isEmpty()) return true;
+    if (verifiedMedia.contains(url)) return true;
+    String name = url.startsWith(base + "/") ? url.substring(base.length()) : url;
+    if (name.startsWith("assets/")) name = "/" + name;
+    String bundled = name;
+    String cacheName = name;
+    boolean original = true;
+    if (name.startsWith("/api/together-photo?kind=memory&id=")) {
+      String id = android.net.Uri.parse(name).getQueryParameter("id");
+      JSONArray photos = savedMemories == null ? null : savedMemories.optJSONArray("photos");
+      if (photos != null)
+        for (int i = 0; i < photos.length(); i++) {
+          JSONObject photo = photos.optJSONObject(i);
+          if (photo != null && photo.optString("id").equals(id)) {
+            bundled = "/" + photo.optString("src");
+            cacheName = bundled;
+            original = !photo.has("revision");
+            break;
+          }
+        }
+    }
+    if (bundled.startsWith("/assets/") && !bundled.contains("..")) {
+      try (InputStream stream = context.getAssets().open("default/" + bundled.substring(8))) {
+        verifiedMedia.add(url);
+        return true;
+      } catch (IOException ignored) {
+      }
+    }
+    if (store.has("image:" + cacheName)) {
+      verifiedMedia.add(url);
+      return true;
+    }
+    if (original && !cacheName.equals(name)) {
+      String id = android.net.Uri.parse(name).getQueryParameter("id");
+      if (store.has("image:/api/together-photo?kind=memory&id=" + id)) {
+        verifiedMedia.add(url);
+        return true;
+      }
+    }
+    return false;
   }
 
   private void collectImages(Object data, Set<String> urls) {
@@ -466,7 +554,9 @@ public final class ApiClient {
     }
     if (bundled.startsWith("/assets/") && !bundled.contains("..")) {
       try {
-        return read(context.getAssets().open("default/" + bundled.substring(8)), 12 * 1024 * 1024);
+        byte[] assetBytes = read(context.getAssets().open("default/" + bundled.substring(8)), 12 * 1024 * 1024);
+        verifiedMedia.add(url);
+        return assetBytes;
       } catch (FileNotFoundException ignored) {
       }
     }
@@ -475,11 +565,15 @@ public final class ApiClient {
       String id = android.net.Uri.parse(name).getQueryParameter("id");
       saved = store.bytes("image:/api/together-photo?kind=memory&id=" + id);
     }
-    if (saved != null) return saved;
+    if (saved != null) {
+      verifiedMedia.add(url);
+      return saved;
+    }
     if (!connected())
       throw new IOException("This image hasn't finished saving for offline use yet.");
     byte[] result = fetchImage(name);
     store.bytes("image:" + cacheName, result);
+    verifiedMedia.add(url);
     return result;
   }
 
@@ -518,6 +612,12 @@ public final class ApiClient {
 
   private byte[] exchange(String path, String method, String body, String type, int limit)
       throws Exception {
+    return exchange(path, method, body, type, limit, null);
+  }
+
+  private byte[] exchange(
+      String path, String method, String body, String type, int limit, String ifNoneMatch)
+      throws Exception {
     if (!path.startsWith("/") || path.startsWith("//") || path.contains("\\"))
       throw new IOException("Invalid request.");
     URL target = new URL(base + path);
@@ -531,6 +631,9 @@ public final class ApiClient {
     connection.setRequestProperty("Cache-Control", "no-store");
     connection.setRequestProperty("User-Agent", userAgent());
     connection.setRequestProperty("Origin", base);
+    if (ifNoneMatch != null && !ifNoneMatch.isEmpty() && "GET".equals(method)) {
+      connection.setRequestProperty("If-None-Match", ifNoneMatch);
+    }
     final String sentCookie;
     final String sentSession = prefs.getString("session", "");
     synchronized (this) {
@@ -538,6 +641,11 @@ public final class ApiClient {
       if (!sentCookie.isEmpty()) connection.setRequestProperty("Cookie", sentCookie);
     }
     String cleanPath = path.contains("?") ? path.substring(0, path.indexOf('?')) : path;
+    if ("POST".equals(method)) {
+      for (String k : new ArrayList<>(etags.keySet())) {
+        if (k.equals(cleanPath) || k.startsWith(cleanPath + "?")) etags.remove(k);
+      }
+    }
     if (cleanPath.equals("/api/location")) connection.setRequestProperty("X-Asechka-Location", "1");
     if (cleanPath.equals("/api/camera")) connection.setRequestProperty("X-Asechka-Camera", "1");
     if (cleanPath.equals("/api/journal")) connection.setRequestProperty("X-Asechka-Journal", "1");
@@ -560,6 +668,11 @@ public final class ApiClient {
       }
       int code = connection.getResponseCode();
       captureCookies(connection);
+      if (code == 304) {
+        String freshTag = connection.getHeaderField("ETag");
+        if (freshTag != null && !freshTag.isEmpty()) etags.put(path, freshTag);
+        return null;
+      }
       if (path.equals("/api/logout") && code == 303) return new byte[0];
       if (code == 401 || code == 303 && "/login".equals(connection.getHeaderField("Location"))) {
         synchronized (this) {
@@ -590,6 +703,10 @@ public final class ApiClient {
         } catch (Exception ignored) {
         }
         throw new ApiError(message, code);
+      }
+      if ("GET".equals(method)) {
+        String freshTag = connection.getHeaderField("ETag");
+        if (freshTag != null && !freshTag.isEmpty()) etags.put(path, freshTag);
       }
       return read(connection.getInputStream(), limit);
     } catch (SocketTimeoutException error) {

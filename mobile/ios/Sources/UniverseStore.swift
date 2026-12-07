@@ -69,6 +69,8 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     @Published var throwbackLabel=""
     private var serverHeartAsOf:Date?
     private var refreshingHearts=false
+    private var togetherEtag=""
+    private var verifiedMedia:Set<String>=[]
     private var streakCacheKey=""
     private var streakCache:SharedHeartStreak?
     @Published var lastSyncedAt:Date? = {
@@ -204,10 +206,13 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         await sync()
         let path=actor.isEmpty ? "/api/together":"/api/together?actor="+actor
         do {
-            let data=try await request(path);guard !locked else{return}
+            let tag=vault.exists("snapshot:/api/together") ? togetherEtag : ""
+            let (data,nextTag)=try await requestConditional(path,etag:tag);guard !locked else{return}
+            if let nextTag,!nextTag.isEmpty{togetherEtag=nextTag}
             let now=Date()
             UserDefaults.standard.set(now.timeIntervalSince1970,forKey:"last-synced-at")
-            let changed=try saveTogether(data)
+            let changed:Bool
+            if let data { changed=try saveTogether(data) } else { changed=false }
             if lastSyncedAt==nil || changed || now.timeIntervalSince(lastSyncedAt ?? .distantPast)>=10 {
                 lastSyncedAt=now
             }
@@ -378,7 +383,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
             }
         };monitor.start(queue:DispatchQueue(label:"app.asechka.connection"))
     }
-    func choose(_ value:String){actor=value;UserDefaults.standard.set(value,forKey:"person");lastTogetherBytes=nil;loadNotificationMarkers();loadBookmarks();restore()}
+    func choose(_ value:String){actor=value;UserDefaults.standard.set(value,forKey:"person");lastTogetherBytes=nil;togetherEtag="";loadNotificationMarkers();loadBookmarks();restore()}
     func loadBookmarks(){bookmarks=Set(vault.value("bookmarks:"+actor,as:[String].self) ?? [])}
     func bookmark(_ post:Post){if !bookmarks.insert(post.key).inserted{bookmarks.remove(post.key)};do{try vault.save("bookmarks:"+actor,Array(bookmarks))}catch{self.error=error.localizedDescription}}
     func isTransientHeartChange(_ change:PendingChange)->Bool {
@@ -409,7 +414,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         guard path.hasPrefix("/"),!path.hasPrefix("//"),!path.contains("\\"),let url=URL(string:Self.site+path)else{throw URLError(.badURL)}
         var request=URLRequest(url:url);request.httpMethod=body==nil ? "GET":"POST";request.httpBody=body
         request.setValue("application/json",forHTTPHeaderField:"Accept");request.setValue(Self.site,forHTTPHeaderField:"Origin")
-        request.setValue("no-store",forHTTPHeaderField:"Cache-Control");request.setValue("Asechka-iOS/"+(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.0.0"),forHTTPHeaderField:"User-Agent")
+        request.setValue("no-store",forHTTPHeaderField:"Cache-Control");request.setValue("Asechka-iOS/"+(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.2.1"),forHTTPHeaderField:"User-Agent")
         if !cookie.isEmpty {request.setValue(cookie,forHTTPHeaderField:"Cookie")}
         if body != nil {request.setValue(form ? "application/x-www-form-urlencoded":"application/json",forHTTPHeaderField:"Content-Type")}
         for (endpoint,header) in [("/api/location","X-Asechka-Location"),("/api/camera","X-Asechka-Camera"),("/api/journal","X-Asechka-Journal"),("/api/keepsakes","X-Asechka-Keepsakes"),("/api/memories","X-Asechka-Memories"),("/api/music","X-Asechka-Music"),("/api/together","X-Asechka-Together"),("/api/translation","X-Asechka-Translation"),("/api/games-session","X-Asechka-Games")] {
@@ -418,9 +423,13 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         let (data,response)=try await session.data(for:request)
         guard let http=response as? HTTPURLResponse else{throw URLError(.badServerResponse)}
         guard (200..<300).contains(http.statusCode) else {
-            if http.statusCode==401 {cookie="";vault.remove("session");status()}
+            if http.statusCode==401 {cookie="";togetherEtag="";vault.remove("session");status()}
             let json=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any]
             throw ServerError(message:json?["error"] as? String ?? "Our connection needs a little moment. Your saved content is here.",status:http.statusCode)
+        }
+        if path=="/api/together" || path.hasPrefix("/api/together?") {
+            if body != nil {togetherEtag=""}
+            else if let tag=http.value(forHTTPHeaderField:"ETag"),!tag.isEmpty{togetherEtag=tag}
         }
         if path=="/api/session" {
             let headers=http.allHeaderFields.reduce(into:[String:String]()){ if let key=$1.key as? String,let value=$1.value as? String {$0[key]=value} }
@@ -429,6 +438,24 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
             }
         }
         return data
+    }
+    private func requestConditional(_ path:String,etag:String)async throws->(Data?,String?) {
+        guard path.hasPrefix("/"),!path.hasPrefix("//"),!path.contains("\\"),let url=URL(string:Self.site+path)else{throw URLError(.badURL)}
+        var req=URLRequest(url:url);req.httpMethod="GET"
+        req.setValue("application/json",forHTTPHeaderField:"Accept");req.setValue(Self.site,forHTTPHeaderField:"Origin")
+        req.setValue("no-store",forHTTPHeaderField:"Cache-Control");req.setValue("Asechka-iOS/"+(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.2.1"),forHTTPHeaderField:"User-Agent")
+        if !etag.isEmpty {req.setValue(etag,forHTTPHeaderField:"If-None-Match")}
+        if !cookie.isEmpty {req.setValue(cookie,forHTTPHeaderField:"Cookie")}
+        if path=="/api/together" || path.hasPrefix("/api/together?") {req.setValue("1",forHTTPHeaderField:"X-Asechka-Together")}
+        let (data,response)=try await session.data(for:req)
+        guard let http=response as? HTTPURLResponse else{throw URLError(.badServerResponse)}
+        if http.statusCode==304 {return (nil,http.value(forHTTPHeaderField:"ETag") ?? etag)}
+        guard (200..<300).contains(http.statusCode) else {
+            if http.statusCode==401 {cookie="";togetherEtag="";vault.remove("session");status()}
+            let json=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any]
+            throw ServerError(message:json?["error"] as? String ?? "Our connection needs a little moment. Your saved content is here.",status:http.statusCode)
+        }
+        return (data,http.value(forHTTPHeaderField:"ETag"))
     }
     func browserCookie()->HTTPCookie?{guard !cookie.isEmpty,let value=cookie.split(separator:"=",maxSplits:1).last else{return nil};return HTTPCookie(properties:[.domain:"asechka-website.youssef-elboraei-2010.workers.dev",.path:"/",.name:"asechka_session",.value:String(value),.secure:"TRUE",.expires:Date().addingTimeInterval(3600)])}
     func requireCode(background:Bool=false){
@@ -491,7 +518,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     static func verifier(_ code:String,_ salt:String)->String {
         SHA256.hash(data:Data((salt+":"+code).utf8)).map{String(format:"%02x",$0)}.joined()
     }
-    func lock(){WidgetBridge.clear();requireCode();locked=true;unlocked=false;try? vault.save("locked",true);cookie="";vault.remove("session")}
+    func lock(){WidgetBridge.clear();requireCode();locked=true;unlocked=false;togetherEtag="";try? vault.save("locked",true);cookie="";vault.remove("session")}
     private func scheduleWidgetSave(immediate:Bool=false) {
         widgetSaveTask?.cancel(); widgetSaveTask=nil
         if immediate {
@@ -906,21 +933,41 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         var cache=source,bundled=source.trimmingCharacters(in:CharacterSet(charactersIn:"/"))
         if source.hasPrefix("/api/together-photo?kind=memory"),let parts=URLComponents(string:source),let id=parts.queryItems?.first(where:{$0.name=="id"})?.value,
            let photo=memories.photos.first(where:{$0.id==id}),let src=photo.src {cache="/"+src;bundled=src}
-        if bundled.hasPrefix("assets/"),!bundled.contains(".."),let url=Bundle.main.url(forResource:String(bundled.dropFirst(7)),withExtension:nil,subdirectory:"default"),let data=try? Data(contentsOf:url){return data}
-        if let data=vault.read("image:"+cache){return data}
+        if bundled.hasPrefix("assets/"),!bundled.contains(".."),let url=Bundle.main.url(forResource:String(bundled.dropFirst(7)),withExtension:nil,subdirectory:"default"),let data=try? Data(contentsOf:url){verifiedMedia.insert(source);return data}
+        if let data=vault.read("image:"+cache){verifiedMedia.insert(source);return data}
         guard online else{return nil}
         do {
             let data:Data
             if source.hasPrefix("https://"),let url=URL(string:source),url.host?.hasSuffix(".mzstatic.com")==true {
                 let (bytes,response)=try await session.data(from:url);guard (response as? HTTPURLResponse)?.statusCode==200,bytes.count<12_000_000 else{return nil};data=bytes
             }else{data=try await request(source.hasPrefix("/") ? source : "/"+source)}
-            guard data.count<12_000_000 else{return nil};try vault.write("image:"+cache,data);return data
+            guard data.count<12_000_000 else{return nil};try vault.write("image:"+cache,data);verifiedMedia.insert(source);return data
         }catch{return nil}
+    }
+    private func isImageCached(_ source:String)->Bool {
+        guard !source.isEmpty else{return true}
+        if verifiedMedia.contains(source){return true}
+        var cache=source,bundled=source.trimmingCharacters(in:CharacterSet(charactersIn:"/"))
+        if source.hasPrefix("/api/together-photo?kind=memory"),let parts=URLComponents(string:source),let id=parts.queryItems?.first(where:{$0.name=="id"})?.value,
+           let photo=memories.photos.first(where:{$0.id==id}),let src=photo.src {cache="/"+src;bundled=src}
+        if bundled.hasPrefix("assets/"),!bundled.contains(".."),Bundle.main.url(forResource:String(bundled.dropFirst(7)),withExtension:nil,subdirectory:"default") != nil {verifiedMedia.insert(source);return true}
+        if vault.exists("image:"+cache){verifiedMedia.insert(source);return true}
+        return false
     }
     func prefetch()async {
         guard !prefetching else{return};prefetching=true;defer{prefetching=false}
         let sources=memories.photos.map(\.imageURL)+songs.compactMap(\.artworkUrl)+(momentSong?.artworkUrl.map{[$0]} ?? [])+wishes.compactMap{$0.photoId.map{"/api/together-photo?kind=bucket&id="+$0}}
-        for source in sources {guard online,!locked else{return};_=await image(source)}
+        var seen=Set<String>()
+        let missing=sources.filter{ !$0.isEmpty && seen.insert($0).inserted && !isImageCached($0) }
+        var index=0
+        while index < missing.count {
+            guard online,!locked else{return}
+            let batch=Array(missing[index..<min(index+3,missing.count)])
+            index += batch.count
+            await withTaskGroup(of:Void.self){ group in
+                for source in batch {group.addTask{ [weak self] in _ = await self?.image(source) }}
+            }
+        }
     }
     func search(_ query:String)async throws->[Song]{
         var parts=URLComponents();parts.queryItems=[URLQueryItem(name:"q",value:query)]

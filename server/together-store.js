@@ -1,4 +1,4 @@
-import { messageChange } from './messages.js';
+import { messageChange, checkedMessages } from './messages.js';
 import { createHash, createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createClient } from 'redis';
@@ -39,6 +39,9 @@ export function checkedTogether(data) {
     if (heart !== null && (!heart || !UUID.test(heart.id) || !timestamp(heart.sentAt))) {
       throw new TogetherError('Our little hearts couldn’t be read. Nothing has been changed.');
     }
+  }
+  if (!checkedMessages(data.messages)) {
+    throw new TogetherError('Our little messages couldn’t be read. Nothing has been changed.');
   }
   return data;
 }

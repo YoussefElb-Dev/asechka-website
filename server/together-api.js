@@ -10,12 +10,31 @@ const json = (body, status = 200, extra = {}) => new Response(JSON.stringify(bod
   status,
   headers: { ...privateHeaders, 'Content-Type': 'application/json; charset=utf-8', ...(status === 429 ? { 'Retry-After': '5' } : {}), ...extra },
 });
+function stableEtagPayload(body) {
+  if (!body || typeof body !== 'object') return body;
+  const copy = { ...body };
+  if ('saved' in copy) copy.saved = 0;
+  if ('widgetToken' in copy) copy.widgetToken = '';
+  if (copy.streakStatus && typeof copy.streakStatus === 'object') {
+    copy.streakStatus = { ...copy.streakStatus, asOf: '' };
+  }
+  return copy;
+}
+function matchesIfNoneMatch(header, etag) {
+  if (!header) return false;
+  const target = etag.replace(/^W\//, '');
+  return header.split(',').some(part => {
+    const token = part.trim();
+    return token === '*' || token === etag || token.replace(/^W\//, '') === target;
+  });
+}
 function jsonWithEtag(request, body) {
-  const text = JSON.stringify(body);
-  const etag = 'W/"' + createHash('sha256').update(text).digest('base64url').slice(0, 22) + '"';
-  if (request.headers.get('if-none-match') === etag) {
+  const stableText = JSON.stringify(stableEtagPayload(body));
+  const etag = 'W/"' + createHash('sha256').update(stableText).digest('base64url').slice(0, 22) + '"';
+  if (matchesIfNoneMatch(request.headers.get('if-none-match'), etag)) {
     return new Response(null, { status: 304, headers: { ...privateHeaders, ETag: etag } });
   }
+  const text = JSON.stringify(body);
   return new Response(text, { status: 200, headers: { ...privateHeaders, 'Content-Type': 'application/json; charset=utf-8', ETag: etag } });
 }
 
