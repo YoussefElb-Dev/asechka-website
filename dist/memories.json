@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-07T19:39:14.230Z",
+  "updatedAt": "2026-12-07T19:39:17.239Z",
   "quotes": [
     {
       "id": "3745774f-430b-4e5b-aaf5-6c51d122c325",
@@ -1299,7 +1299,8 @@
       "text": "On the days when your mind convinces you that everything is falling apart, I hope you remember that you don't have to carry the weight of the world by yourself. Even when you can't find the words to explain what's wrong, even when all you need is silence and a little reassurance, there will always be a place beside me where you can breathe, feel safe, and be completely yourself. You deserve to be loved just as much on your hardest days as you do on your happiest ones.",
       "social": {
         "likes": {
-          "youssef": true
+          "youssef": true,
+          "asnat": true
         },
         "reactions": {},
         "comments": [],
@@ -1307,6 +1308,10 @@
           {
             "id": "59bc42b4-85f3-444d-b2d1-759f7eafea31",
             "hash": "e3dd81c2d61e0a50d468bba801de62c6de6a9bed46c18026d28ba57b411f2477"
+          },
+          {
+            "id": "984a2d08-68cf-467b-af85-93a6753ff2da",
+            "hash": "b9f8f5c4bd7ee78934bfbbd7cf8c8bca448ea3d8ef4d591dc404b6e40ad0adcf"
           }
         ]
       }
