@@ -28,9 +28,9 @@ android {
     }
     buildTypes {
         release {
-            minifyEnabled true
-            shrinkResources true
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            // Keep R8 shrinking disabled: AGP 8.13 optimized resource shrinking strips type id=1 into '?1' in resources.arsc, which triggers 'problem parsing package' on Android installers.
+            minifyEnabled false
+            shrinkResources false
             if (System.getenv('ASECHKA_KEYSTORE_PATH')) signingConfig signingConfigs.release
         }
     }
