@@ -414,7 +414,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         guard path.hasPrefix("/"),!path.hasPrefix("//"),!path.contains("\\"),let url=URL(string:Self.site+path)else{throw URLError(.badURL)}
         var request=URLRequest(url:url);request.httpMethod=body==nil ? "GET":"POST";request.httpBody=body
         request.setValue("application/json",forHTTPHeaderField:"Accept");request.setValue(Self.site,forHTTPHeaderField:"Origin")
-        request.setValue("no-store",forHTTPHeaderField:"Cache-Control");request.setValue("Asechka-iOS/"+(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.2.1"),forHTTPHeaderField:"User-Agent")
+        request.setValue("no-store",forHTTPHeaderField:"Cache-Control");request.setValue("Asechka-iOS/"+(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.2.2"),forHTTPHeaderField:"User-Agent")
         if !cookie.isEmpty {request.setValue(cookie,forHTTPHeaderField:"Cookie")}
         if body != nil {request.setValue(form ? "application/x-www-form-urlencoded":"application/json",forHTTPHeaderField:"Content-Type")}
         for (endpoint,header) in [("/api/location","X-Asechka-Location"),("/api/camera","X-Asechka-Camera"),("/api/journal","X-Asechka-Journal"),("/api/keepsakes","X-Asechka-Keepsakes"),("/api/memories","X-Asechka-Memories"),("/api/music","X-Asechka-Music"),("/api/together","X-Asechka-Together"),("/api/translation","X-Asechka-Translation"),("/api/games-session","X-Asechka-Games")] {
@@ -443,7 +443,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         guard path.hasPrefix("/"),!path.hasPrefix("//"),!path.contains("\\"),let url=URL(string:Self.site+path)else{throw URLError(.badURL)}
         var req=URLRequest(url:url);req.httpMethod="GET"
         req.setValue("application/json",forHTTPHeaderField:"Accept");req.setValue(Self.site,forHTTPHeaderField:"Origin")
-        req.setValue("no-store",forHTTPHeaderField:"Cache-Control");req.setValue("Asechka-iOS/"+(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.2.1"),forHTTPHeaderField:"User-Agent")
+        req.setValue("no-store",forHTTPHeaderField:"Cache-Control");req.setValue("Asechka-iOS/"+(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.2.2"),forHTTPHeaderField:"User-Agent")
         if !etag.isEmpty {req.setValue(etag,forHTTPHeaderField:"If-None-Match")}
         if !cookie.isEmpty {req.setValue(cookie,forHTTPHeaderField:"Cookie")}
         if path=="/api/together" || path.hasPrefix("/api/together?") {req.setValue("1",forHTTPHeaderField:"X-Asechka-Together")}

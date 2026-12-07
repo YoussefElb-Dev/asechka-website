@@ -13,8 +13,8 @@ struct SettingsView:View {
     @State private var checkingUpdate=false
     @State private var diagnosticsCopied=false
     private func copyDiagnostics() {
-        let ver=Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.2.1"
-        let build=Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "61"
+        let ver=Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.2.2"
+        let build=Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "62"
         let lines=[
             "Asechka iOS \(ver) (\(build))",
             "Online: \(universe.online ? "yes" : "no") · Live WS: \(universe.liveConnected ? "connected" : "idle")",
@@ -67,7 +67,7 @@ struct SettingsView:View {
                 Button(diagnosticsCopied ? "Diagnostics copied" : "Copy diagnostics"){copyDiagnostics()}
                 Button("Refresh our universe"){Task{await universe.forceRefresh()}};Button("Reconnect with our code"){reconnect=true};Button("Switch profile"){universe.choose("");dismiss()};Button("Lock our little door",role:.destructive){universe.lock();dismiss()}
             }
-            Section{Text("Photos and content save for offline use. New content checks every minute while the app is open and when the connection returns. New translations and music searches need internet.").font(.caption).foregroundColor(Palette.muted);Text("Asechka \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.2.1") · made for us ♡").font(.caption)}
+            Section{Text("Photos and content save for offline use. New content checks every minute while the app is open and when the connection returns. New translations and music searches need internet.").font(.caption).foregroundColor(Palette.muted);Text("Asechka \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.2.2") · made for us ♡").font(.caption)}
         }.navigationTitle("Our little settings").toolbar{ToolbarItem(placement:.confirmationAction){Button("Done"){dismiss()}}}
             .alert("Reconnect",isPresented:$reconnect){SecureField("Our code",text:$code);Button("Open"){Task{await universe.login(code);code=""}};Button("Cancel",role:.cancel){code=""}}
         }

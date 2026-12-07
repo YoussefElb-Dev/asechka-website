@@ -2,6 +2,11 @@
 
 All notable releases for Asechka (Web, Cloudflare Worker, iPhone, and Android).
 
+## [3.2.2] - 2026-12-06
+
+### Android Installer Compatibility
+- Disabled R8 code/resource shrinking on Android release builds so AGP 8.13 does not strip `type id=1` (`color`) into `?1` in `resources.arsc`, fixing "There was a problem parsing the package" on Android installers.
+
 ## [3.2.1] - 2026-12-06
 
 ### Performance & Reliability
