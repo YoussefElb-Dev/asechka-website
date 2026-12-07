@@ -1,10 +1,10 @@
 {
   "packageName": "app.asechka.android",
-  "versionCode": 60,
-  "versionName": "3.2.0",
+  "versionCode": 61,
+  "versionName": "3.2.1",
   "minSdk": 23,
   "url": "https://asechka-website.youssef-elboraei-2010.workers.dev/updates/Asechka-Android.apk",
-  "bytes": 12224378,
-  "sha256": "785e0942555df3c8b56c51af867d4da9d07d295c9dac883456837db0d0ee2f2d",
-  "notes": "Asechka 3.2.0: Replaced the static iOS widget header with signed, revocable 90-day X-Asechka-Widget-Token credentials issued on authenticated sync. Fixed real-time WebSocket live sync broadcasts in StateStoreDO.kvCas for :hot and asechka:snapshot: writes. Added atomic Durable Object fixed-window rate limiting (incrWindow) for login and translation endpoints. Separated DATA_ENCRYPTION_KEY (with zero-downtime DATA_E..."
+  "bytes": 12225588,
+  "sha256": "db8a168c544ac2e7311b3c00560b195c22b6a571a3886314321f75e8513dbad4",
+  "notes": "Asechka 3.2.1: Stabilized ETag / If-None-Match (304 Not Modified) polling on /api/together across Android, iOS, and backend so unchanged refreshes skip redundant JSON transfers and encrypted snapshot writes. Added fast cache existence checks and bounded 3-way parallel media prefetching on both Android (ApiClient.prefetchMedia) and iOS (UniverseStore.prefetch). Added strict checkedMessages() schema validation and a..."
 }
