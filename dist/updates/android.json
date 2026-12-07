@@ -1,10 +1,10 @@
 {
   "packageName": "app.asechka.android",
-  "versionCode": 61,
-  "versionName": "3.2.1",
+  "versionCode": 62,
+  "versionName": "3.2.2",
   "minSdk": 23,
   "url": "https://asechka-website.youssef-elboraei-2010.workers.dev/updates/Asechka-Android.apk",
-  "bytes": 12225588,
-  "sha256": "db8a168c544ac2e7311b3c00560b195c22b6a571a3886314321f75e8513dbad4",
-  "notes": "Asechka 3.2.1: Stabilized ETag / If-None-Match (304 Not Modified) polling on /api/together across Android, iOS, and backend so unchanged refreshes skip redundant JSON transfers and encrypted snapshot writes. Added fast cache existence checks and bounded 3-way parallel media prefetching on both Android (ApiClient.prefetchMedia) and iOS (UniverseStore.prefetch). Added strict checkedMessages() schema validation and a..."
+  "bytes": 12295711,
+  "sha256": "996c9d6f7a926d323db256526fa695ace19d845e5ad8b519eac879df8f5a407c",
+  "notes": "Asechka 3.2.2: Disabled R8 code/resource shrinking on Android release builds so AGP 8.13 does not strip type id=1 (color) into ?1 in resources.arsc, fixing \"There was a problem parsing the package\" on Android installers."
 }
