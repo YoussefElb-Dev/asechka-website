@@ -8,7 +8,7 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), {
   headers: { ...privateHeaders, 'Content-Type': 'application/json; charset=utf-8', ...(status === 429 ? { 'Retry-After': '60' } : {}) },
 });
 
-export function createMusicAPI({ catalog: songs = catalog, store: favorites = store } = {}) {
+export function createMusicAPI({ catalog: songs = catalog, store: favorites = store, onNotify = null } = {}) {
   return async request => {
     const denied = await authorize(request);
     if (denied) return denied;
@@ -30,6 +30,9 @@ export function createMusicAPI({ catalog: songs = catalog, store: favorites = st
       if (!favorites.writable) throw new MusicError('Saving our songs is still being connected. Search is ready—try saving again shortly.');
       const track = (change.action === 'save' || change.action === 'setMoment') ? await songs.track(change.trackId) : null;
       const data = await favorites.change(change, track);
+      if (typeof onNotify === 'function' && change.action === 'setMoment') {
+        try { onNotify({ action: 'setMoment', actor: input.actor || 'youssef', input }); } catch {}
+      }
       const message = change.action === 'setMoment' ? 'Set as our song of the moment ♡'
         : change.action === 'clearMoment' ? 'Song of the moment cleared.'
         : change.action === 'save' ? 'Saved to our soundtrack ♡'

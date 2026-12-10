@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="dark-lavender.css">
   <script type="module" src="pwa-shell.js"></script>
   <script type="module" src="games.js"></script>
+  <script type="module" src="cozy-games.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to our games</a>
@@ -60,6 +61,8 @@
       <div class="games-presence" id="games-presence"></div>
     </section>
 
+    <section class="games-status-bar" id="games-h2h-banner" hidden aria-label="Head to head win stats"></section>
+
     <section id="games-stage-panel" class="games-panel" hidden>
       <div id="games-stage" class="games-stage"></div>
     </section>
@@ -69,6 +72,15 @@
         <h2>Start a new match</h2>
       </div>
       <div id="games-catalog" class="games-catalog"></div>
+    </section>
+
+    <section class="games-panel" id="cozy-games-panel">
+      <div class="games-panel-head">
+        <h2>Cozy mini-games (just for us)</h2>
+        <span class="games-hero-sub">Play with our own photos, quotes, and couple words</span>
+      </div>
+      <div class="games-catalog" id="cozy-games-catalog"></div>
+      <div id="cozy-game-stage" hidden></div>
     </section>
 
     <section class="games-panel">

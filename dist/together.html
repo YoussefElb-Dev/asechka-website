@@ -28,6 +28,25 @@
       <div class="wish-ticket" aria-hidden="true"><span class="ticket-stamp">✦</span><span class="ticket-heading">A LITTLE ADVENTURE</span><div class="ticket-destinations"><span>you</span><svg viewBox="0 0 170 45" fill="none"><path d="M3 30C31 2 55 48 91 19s44-10 71 5" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 5"/><path d="m156 17 9 8-12 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span>me</span></div><span class="ticket-big handwritten">anywhere, together.</span><span class="ticket-bottom">TWO PEOPLE · SO MANY LITTLE POSSIBILITIES</span></div>
     </section>
     <div class="shared-notice" role="status" aria-live="polite"><span data-shared-status>Gathering our little plans…</span><button type="button" class="quiet-link" data-retry-shared hidden>Try again</button><a href="/login" data-shared-login hidden>Reopen our little door ↗</a></div>
+    <section class="date-night-section" id="date-night" aria-labelledby="date-night-title">
+      <div class="bucket-heading">
+        <div><p class="eyebrow">DATE NIGHT &amp; WATCHLIST</p><h2 id="date-night-title">What should we do <span class="handwritten">tonight?</span></h2></div>
+        <div class="date-night-actions">
+          <button type="button" class="button button-primary" data-date-spin-btn>Spin for tonight ✦</button>
+          <button type="button" class="button button-outline" data-add-date-idea>+ Add idea</button>
+        </div>
+      </div>
+      <div class="date-spin-banner" data-date-spin-result hidden role="status" aria-live="polite"></div>
+      <div class="bucket-filters" role="group" aria-label="Filter date ideas">
+        <button type="button" data-date-filter="all" aria-pressed="true">All</button>
+        <button type="button" data-date-filter="movie" aria-pressed="false">🎬 Movie</button>
+        <button type="button" data-date-filter="show" aria-pressed="false">📺 Show</button>
+        <button type="button" data-date-filter="date" aria-pressed="false">🌙 Date</button>
+        <button type="button" data-date-filter="food" aria-pressed="false">🍜 Food</button>
+        <button type="button" data-date-filter="cozy" aria-pressed="false">🕯 Cozy</button>
+      </div>
+      <div class="date-idea-grid" id="date-ideas-list" aria-live="polite"></div>
+    </section>
     <section class="bucket-section" aria-labelledby="bucket-title">
       <div class="bucket-heading"><div><p class="eyebrow">FROM LITTLE WISHES TO REAL MEMORIES</p><h2 id="bucket-title">Our shared <span class="handwritten">bucket list.</span></h2></div><span class="bucket-count" data-bucket-count>0 little wishes</span></div>
       <div class="bucket-tools"><div class="bucket-filters" role="group" aria-label="Show plans"><button type="button" data-filter="all" aria-pressed="true">All our plans</button><button type="button" data-filter="todo" aria-pressed="false">Still dreaming</button><button type="button" data-filter="done" aria-pressed="false">We did it ♡</button></div><p>Finish a wish. Keep a picture. Make it ours.</p></div>

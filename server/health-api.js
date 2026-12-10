@@ -1,6 +1,6 @@
 import { authorize, privateHeaders } from './auth.js';
 
-export const APP_VERSION = '3.2.2';
+export const APP_VERSION = '3.3.0';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status,

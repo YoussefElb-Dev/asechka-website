@@ -1,1 +1,0 @@
-Release APK signed with the configured original identity. Transfer the complete APK and open it in Android Files. Keep the same signing identity when updating to retain local data.

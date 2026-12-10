@@ -65,6 +65,10 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     @Published var serverHeartDay=""
     @Published var dailyPrompt:DailyPromptState?
     @Published var pinnedNote:LittleMessage?
+    @Published var dateIdeas:[DateIdea]=[]
+    @Published var dateSpin:DateSpin?
+    @Published var voiceNotes:[VoiceNote]=[]
+    @Published var monthlyRecap:MonthlyRecap?
     @Published var throwbackText=""
     @Published var throwbackLabel=""
     private var serverHeartAsOf:Date?
@@ -85,6 +89,8 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     private var lastNoteSeen=""
     private var lastPromptSeen=""
     private var lastNudgeSeen=""
+    private var lastVoiceSeen=""
+    private var lastSpinSeen=""
     private var liveSocketTask:URLSessionWebSocketTask?
     private var liveLoopTask:Task<Void,Never>?
     func showToast(_ text:String) {
@@ -108,6 +114,8 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         lastNoteSeen=UserDefaults.standard.string(forKey:"notif-last-note-"+actor) ?? ""
         lastPromptSeen=UserDefaults.standard.string(forKey:"notif-last-prompt-"+actor) ?? ""
         lastNudgeSeen=UserDefaults.standard.string(forKey:"notif-last-nudge-"+actor) ?? ""
+        lastVoiceSeen=UserDefaults.standard.string(forKey:"notif-last-voice-"+actor) ?? ""
+        lastSpinSeen=UserDefaults.standard.string(forKey:"notif-last-spin-"+actor) ?? ""
     }
     func sharedHeartStreak(at date:Date=Date())->SharedHeartStreak {
         let today=online && !serverHeartDay.isEmpty && abs(date.timeIntervalSince(serverHeartAsOf ?? .distantPast))<90 ? serverHeartDay:HeartLedger.day(date)
@@ -122,8 +130,20 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         do {
             let granted=try await UNUserNotificationCenter.current().requestAuthorization(options:[.alert,.sound,.badge])
             alertsEnabled=granted; UserDefaults.standard.set(granted,forKey:"alerts-enabled")
+            if granted { await registerNativePushDevice() }
             if !granted { self.error="Notifications are off in Settings. Turn them on to get partner heart & Love Jar alerts." }
         } catch { alertsEnabled=false; UserDefaults.standard.set(false,forKey:"alerts-enabled") }
+    }
+    func registerNativePushDevice(token:String?=nil)async {
+        guard unlocked,!locked,online,!cookie.isEmpty,!actor.isEmpty else{return}
+        let deviceId:String
+        if let token,!token.isEmpty { deviceId=token }
+        else if let existing=UserDefaults.standard.string(forKey:"native-push-device-id"),!existing.isEmpty { deviceId=existing }
+        else { deviceId="ios-"+UUID().uuidString.lowercased(); UserDefaults.standard.set(deviceId,forKey:"native-push-device-id") }
+        let payload:[String:Any]=["action":"registerDevice","actor":actor,"platform":"ios","token":deviceId]
+        if let body=try? JSONSerialization.data(withJSONObject:payload) {
+            _ = try? await request("/api/push",body:body)
+        }
     }
     private func notifyLocal(id:String,title:String,body:String) {
         guard alertsEnabled,!actor.isEmpty else{return}
@@ -175,6 +195,24 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
             if nudge.id != lastNudgeSeen {
                 lastNudgeSeen=nudge.id
                 UserDefaults.standard.set(nudge.id,forKey:"notif-last-nudge-"+actor)
+            }
+        }
+        if let newestVoice=voiceNotes.last(where:{$0.from==otherActor}) {
+            if !lastVoiceSeen.isEmpty && newestVoice.id != lastVoiceSeen {
+                notifyLocal(id:"voice-"+newestVoice.id,title:"🎙️ New voice note",body:"\(partner) left you a \(newestVoice.durationSec)s voice note ♡")
+            }
+            if newestVoice.id != lastVoiceSeen {
+                lastVoiceSeen=newestVoice.id
+                UserDefaults.standard.set(newestVoice.id,forKey:"notif-last-voice-"+actor)
+            }
+        }
+        if let spin=dateSpin, let sid=spin.id, !sid.isEmpty, spin.pickedBy==otherActor {
+            if !lastSpinSeen.isEmpty && sid != lastSpinSeen {
+                notifyLocal(id:"spin-"+sid,title:"🎲 Tonight’s Date Spin",body:"\(partner) spun: \(spin.title) ♡")
+            }
+            if sid != lastSpinSeen {
+                lastSpinSeen=sid
+                UserDefaults.standard.set(sid,forKey:"notif-last-spin-"+actor)
             }
         }
     }
@@ -252,6 +290,51 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         let value=text.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !value.isEmpty,value.count<=400 else{throw ServerError(message:"Write a short answer, up to 400 characters.",status:400)}
         try enqueue("/api/together",["action":"answerPrompt","actor":actor,"text":value,"day":dailyPrompt?.day ?? HeartLedger.day()])
+    }
+    func addCustomPrompt(_ text:String,forToday:Bool=false)throws {
+        let value=text.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !value.isEmpty,value.count<=240 else{throw ServerError(message:"Write a question up to 240 characters.",status:400)}
+        try enqueue("/api/together",["action":"addCustomPrompt","actor":actor,"text":value,"forToday":forToday])
+    }
+    func removeCustomPrompt(_ id:String)throws {
+        try enqueue("/api/together",["action":"removeCustomPrompt","actor":actor,"id":id])
+    }
+    func saveDateIdea(id:String?=nil,title:String,category:String,note:String,done:Bool,ratings:[String:Int]?=nil)throws {
+        let cleanTitle=title.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !cleanTitle.isEmpty,cleanTitle.count<=120 else{throw ServerError(message:"Give your date idea a title (up to 120 characters).",status:400)}
+        var payload:[String:Any]=["action":"saveDateIdea","actor":actor,"title":cleanTitle,"category":category,"note":String(note.trimmingCharacters(in:.whitespacesAndNewlines).prefix(400)),"done":done]
+        if let id,!id.isEmpty { payload["id"]=id }
+        if let ratings { payload["ratings"]=ratings }
+        try enqueue("/api/together",payload)
+    }
+    func removeDateIdea(_ id:String)throws {
+        try enqueue("/api/together",["action":"removeDateIdea","actor":actor,"id":id])
+    }
+    func pickDateIdea(category:String="all")throws {
+        try enqueue("/api/together",["action":"pickDateIdea","actor":actor,"category":category])
+    }
+    func sendVoiceNote(audioData:Data,durationSec:Int,caption:String="",mime:String="audio/mp4")throws {
+        guard audioData.count>=64,audioData.count<=300_000 else{throw ServerError(message:"Keep your voice note between 1 and 60 seconds (under 300 KB).",status:400)}
+        let dataUrl="data:\(mime);base64,"+audioData.base64EncodedString()
+        let cleanCaption=String(caption.trimmingCharacters(in:.whitespacesAndNewlines).prefix(120))
+        try enqueue("/api/together",["action":"sendVoiceNote","actor":actor,"caption":cleanCaption,"durationSec":max(1,min(60,durationSec)),"audio":dataUrl])
+    }
+    func markVoiceNoteListened(_ id:String)throws {
+        try enqueue("/api/together",["action":"markVoiceNoteListened","actor":actor,"id":id])
+    }
+    func removeVoiceNote(_ id:String)throws {
+        try enqueue("/api/together",["action":"removeVoiceNote","actor":actor,"id":id])
+    }
+    func voiceAudio(id:String)async->Data? {
+        let key="voice:"+id
+        if let cached=vault.read(key) { return cached }
+        guard online,!cookie.isEmpty else{return nil}
+        do {
+            let data=try await request("/api/together?voiceNote="+id)
+            guard data.count>=64,data.count<=350_000 else{return nil}
+            try? vault.write(key,data)
+            return data
+        } catch { return nil }
     }
     func setStatusNote(_ text:String)throws {
         let from=actor=="asnat" ? "asechka":"me"
@@ -533,6 +616,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     }
     func restoreTogether(scheduleWidgets:Bool=true) {
         var nextMessages:[LittleMessage]=[]; var nextPinned:LittleMessage?=nil; var nextPrompt:DailyPromptState?=nil
+        var nextDateIdeas:[DateIdea]=[]; var nextDateSpin:DateSpin?=nil; var nextVoiceNotes:[VoiceNote]=[]; var nextRecap:MonthlyRecap?=nil
         var nextVibes:[String:HeartVibeInfo]=[:]; var nextStatus:[String:StatusNoteInfo]=[:]; var nextNudges:[String:NudgeInfo]=[:]
         var nextHeartDays:[String:[String:Int]]=[:]; var nextReceipts:Set<String>=[]; var nextPolicy:[String:Any]=[:]
         var nextServerDay=""; var nextServerAsOf:Date?=nil; var nextHearts:[String:String]=[:]
@@ -541,6 +625,10 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
             if let raw=json["messages"],let encoded=try? JSONSerialization.data(withJSONObject:raw){nextMessages=(try? JSONDecoder().decode([LittleMessage].self,from:encoded)) ?? []}
             if let rawPinned=json["pinnedNote"],!(rawPinned is NSNull),let encoded=try? JSONSerialization.data(withJSONObject:rawPinned){nextPinned=try? JSONDecoder().decode(LittleMessage.self,from:encoded)}
             if let rawPrompt=json["dailyPrompt"],!(rawPrompt is NSNull),let encoded=try? JSONSerialization.data(withJSONObject:rawPrompt){nextPrompt=try? JSONDecoder().decode(DailyPromptState.self,from:encoded)}
+            if let rawDates=json["dateIdeas"],!(rawDates is NSNull),let encoded=try? JSONSerialization.data(withJSONObject:rawDates){nextDateIdeas=(try? JSONDecoder().decode([DateIdea].self,from:encoded)) ?? []}
+            if let rawSpin=json["dateSpin"],!(rawSpin is NSNull),let encoded=try? JSONSerialization.data(withJSONObject:rawSpin){nextDateSpin=try? JSONDecoder().decode(DateSpin.self,from:encoded)}
+            if let rawVoices=json["voiceNotes"],!(rawVoices is NSNull),let encoded=try? JSONSerialization.data(withJSONObject:rawVoices){nextVoiceNotes=(try? JSONDecoder().decode([VoiceNote].self,from:encoded)) ?? []}
+            if let rawRecap=json["monthlyRecap"],!(rawRecap is NSNull),let encoded=try? JSONSerialization.data(withJSONObject:rawRecap){nextRecap=try? JSONDecoder().decode(MonthlyRecap.self,from:encoded)}
             if let rawVibes=json["heartVibes"] as? [String:Any] {
                 for (k,v) in rawVibes {
                     if !(v is NSNull),let encoded=try? JSONSerialization.data(withJSONObject:v),let info=try? JSONDecoder().decode(HeartVibeInfo.self,from:encoded){nextVibes[k]=info}
@@ -567,6 +655,10 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         if littleMessages != nextMessages { littleMessages=nextMessages }
         if pinnedNote != nextPinned { pinnedNote=nextPinned }
         if dailyPrompt != nextPrompt { dailyPrompt=nextPrompt }
+        if dateIdeas != nextDateIdeas { dateIdeas=nextDateIdeas }
+        if dateSpin != nextDateSpin { dateSpin=nextDateSpin }
+        if voiceNotes != nextVoiceNotes { voiceNotes=nextVoiceNotes }
+        if monthlyRecap != nextRecap { monthlyRecap=nextRecap }
         if heartVibes != nextVibes { heartVibes=nextVibes }
         if statusNotes != nextStatus { statusNotes=nextStatus }
         if nudges != nextNudges { nudges=nextNudges }
@@ -679,6 +771,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         restore();checkForPartnerNotifications()
         Task { await self.prefetch() }
         Task { _ = await self.checkForUpdate(manual: false) }
+        if alertsEnabled { Task { await self.registerNativePushDevice() } }
     }
     func checkForUpdate(manual:Bool=false)async -> String? {
         guard unlocked,!locked,online,!cookie.isEmpty else { return manual ? "Connect to check for updates." : nil }
@@ -793,7 +886,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
             if !heartTaps.isEmpty { flushHeartTaps() }
             guard let first=pending.first?.error==nil ? pending.first:pending.first(where:{change in
                 guard change.error==nil,change.path=="/api/together",let body=(try? JSONSerialization.jsonObject(with:change.body)) as? [String:Any] else{return false}
-                return ["sendHeart","sendMessage","closeMessage","pinMessage","answerPrompt","setStatusNote","sendNudge"].contains(body["action"] as? String ?? "")
+                return ["sendHeart","sendMessage","closeMessage","pinMessage","answerPrompt","addCustomPrompt","removeCustomPrompt","setStatusNote","sendNudge","saveDateIdea","removeDateIdea","pickDateIdea","sendVoiceNote","markVoiceNoteListened","removeVoiceNote"].contains(body["action"] as? String ?? "")
             }) else{break}
             let isHeart=((try? JSONSerialization.jsonObject(with:first.body)) as? [String:Any])?["action"] as? String=="sendHeart"
             if isHeart{batches += 1;if batches>12{break}}
@@ -891,6 +984,41 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
                 let from=b["from"] as? String ?? (actor=="asnat" ? "asechka":"me")
                 let text=(b["text"] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
                 nudges[from]=NudgeInfo(id:b["operationId"] as? String ?? change.id,from:from,to:from=="me" ? "asechka":"me",text:text.isEmpty ? "Thinking of you right now 💫":text,sentAt:change.createdAt)
+                return
+            }
+            if action=="saveDateIdea" {
+                let id=b["id"] as? String ?? (b["operationId"] as? String ?? change.id)
+                let done=b["done"] as? Bool ?? false
+                let rawR=b["ratings"] as? [String:Int]
+                if let idx=dateIdeas.firstIndex(where:{$0.id==id}) {
+                    dateIdeas[idx].title=b["title"] as? String ?? dateIdeas[idx].title
+                    dateIdeas[idx].category=b["category"] as? String ?? dateIdeas[idx].category
+                    dateIdeas[idx].note=b["note"] as? String ?? dateIdeas[idx].note
+                    dateIdeas[idx].done=done
+                    if let rawR {
+                        var cur=dateIdeas[idx].ratings ?? DateIdeaRatings()
+                        if let a=rawR["asnat"] { cur.asnat=a }
+                        if let y=rawR["youssef"] { cur.youssef=y }
+                        dateIdeas[idx].ratings=done ? cur : DateIdeaRatings()
+                    } else if !done { dateIdeas[idx].ratings=DateIdeaRatings() }
+                } else {
+                    dateIdeas.append(DateIdea(id:id,title:b["title"] as? String ?? "",category:b["category"] as? String ?? "date",note:b["note"] as? String,addedBy:b["actor"] as? String ?? actor,done:done,doneAt:done ? change.createdAt : nil,ratings:DateIdeaRatings(),createdAt:change.createdAt,updatedAt:change.createdAt,revision:b["operationId"] as? String))
+                }
+                return
+            }
+            if action=="removeDateIdea" {
+                let id=b["id"] as? String ?? ""
+                dateIdeas.removeAll{$0.id==id}
+                if dateSpin?.ideaId==id { dateSpin=nil }
+                return
+            }
+            if action=="pickDateIdea" || action=="addCustomPrompt" || action=="removeCustomPrompt" || action=="sendVoiceNote" || action=="markVoiceNoteListened" || action=="removeVoiceNote" {
+                if action=="removeVoiceNote", let id=b["id"] as? String { voiceNotes.removeAll{$0.id==id} }
+                if action=="markVoiceNoteListened", let id=b["id"] as? String, let idx=voiceNotes.firstIndex(where:{$0.id==id}) {
+                    var map=voiceNotes[idx].listenedBy ?? [:]
+                    map[b["actor"] as? String ?? actor]=change.createdAt
+                    voiceNotes[idx].listenedBy=map
+                }
                 return
             }
             if action=="sendHeart" {

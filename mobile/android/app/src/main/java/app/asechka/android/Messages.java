@@ -258,6 +258,14 @@ final class Messages {
         "≡",
         false,
         this::history);
+    sheet.item(
+        "Voice notes (up to 60s)",
+        "Record & play private encrypted voice notes",
+        "🎙",
+        false,
+        () -> VoiceNotesDialog.show(activity, api, actor.get(), () -> {
+          if (activity instanceof MainActivity) ((MainActivity) activity).refreshHomeExtras();
+        }));
     sheet.item("Our home-screen widgets", "Six little windows into us", "✦", false, this::widgets);
     sheet.show();
   }

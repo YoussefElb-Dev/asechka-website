@@ -54,6 +54,7 @@ if ('serviceWorker' in navigator) {
 
 let searchDialog = null;
 let searchIndex = null;
+let searchLoadedAt = 0;
 let searchLoading = false;
 
 async function safeJson(url) {
@@ -64,16 +65,18 @@ async function safeJson(url) {
   } catch { return null; }
 }
 
-async function loadSearchIndex() {
-  if (searchIndex || searchLoading) return searchIndex || [];
+async function loadSearchIndex(force = false) {
+  if (!force && searchIndex && (Date.now() - searchLoadedAt) < 30_000) return searchIndex;
+  if (searchLoading) return searchIndex || [];
   searchLoading = true;
   try {
-    const [memories, together, music, keepsakes, journal] = await Promise.all([
+    const [memories, together, music, keepsakes, journal, camera] = await Promise.all([
       safeJson('/api/memories'),
       safeJson('/api/together'),
       safeJson('/api/music'),
       safeJson('/api/keepsakes'),
       safeJson('/api/journal'),
+      safeJson('/api/camera'),
     ]);
     const items = [];
     for (const q of memories?.quotes || []) {
@@ -86,10 +89,20 @@ async function loadSearchIndex() {
     for (const w of together?.bucketList || []) {
       items.push({ kind: w.completed ? 'Done Wish' : 'Bucket List', title: w.title || '', sub: [w.place, w.note].filter(Boolean).join(' · '), href: '/together.html' });
     }
+    for (const d of together?.dateIdeas || []) {
+      items.push({ kind: d.done ? 'Date Done' : 'Date Night', title: d.title || '', sub: [d.category, d.note].filter(Boolean).join(' · '), href: '/together.html#date-night' });
+    }
     for (const m of together?.messages || []) {
       if (m.text || m.preview) {
         items.push({ kind: 'Love Jar', title: m.text || m.preview, sub: `From ${m.from === 'asnat' ? 'Asnat' : 'Youssef'} · ${m.day || ''}`, href: '/together.html' });
       }
+    }
+    for (const v of together?.voiceNotes || []) {
+      items.push({ kind: 'Voice Note', title: v.caption || `${v.durationSec}s voice note`, sub: `From ${v.from === 'asnat' ? 'Asnat' : 'Youssef'}`, href: '/together.html' });
+    }
+    for (const h of together?.dailyPrompt?.history || []) {
+      const ans = [h.asnat ? `Asnat: ${h.asnat}` : '', h.youssef ? `Youssef: ${h.youssef}` : ''].filter(Boolean).join(' · ');
+      items.push({ kind: 'Daily Prompt', title: h.prompt || '', sub: `${h.day || ''}${ans ? ' · ' + ans : ''}`, href: '/index.html#daily-prompt' });
     }
     for (const t of music?.tracks || []) {
       items.push({ kind: 'Music', title: `${t.title} — ${t.artist}`, sub: t.note || t.album || '', href: '/music.html' });
@@ -102,9 +115,19 @@ async function loadSearchIndex() {
       items.push({ kind: 'Little Thing', title: txt, sub: '', href: '/us.html#little-things' });
     }
     for (const j of journal?.jokes || []) {
-      items.push({ kind: 'Secret Vocab', title: j.phrase || '', sub: [j.meaning, j.origin].filter(Boolean).join(' · '), href: '/journal.html#jokes' });
+      items.push({ kind: 'Secret Vocab', title: j.title || j.phrase || '', sub: [j.meaning, j.story || j.origin].filter(Boolean).join(' · '), href: '/journal.html#jokes' });
+    }
+    for (const v of journal?.victories || []) {
+      items.push({ kind: 'Tiny Victory', title: v.title || '', sub: [v.date, v.note].filter(Boolean).join(' · '), href: '/journal.html#victories' });
+    }
+    for (const r of journal?.recipes || []) {
+      items.push({ kind: r.tried ? 'Tried Recipe' : 'Recipe', title: r.title || '', sub: [r.ingredients, r.note].filter(Boolean).join(' · '), href: '/journal.html#recipes' });
+    }
+    for (const roll of (camera?.rolls || []).filter(r => r && r.developedAt)) {
+      items.push({ kind: 'Film Roll', title: roll.name || roll.title || 'Developed roll', sub: `${roll.shots?.length || 0} shots`, href: '/camera.html' });
     }
     searchIndex = items;
+    searchLoadedAt = Date.now();
     return items;
   } finally {
     searchLoading = false;
@@ -123,12 +146,23 @@ function ensureSearchDialog() {
   input.className = 'asechka-search-input';
   input.placeholder = 'Search quotes, photos, wishes, Love Jar, songs, vocab…';
   input.setAttribute('aria-label', 'Search across all collections');
+  const refreshBtn = document.createElement('button');
+  refreshBtn.type = 'button';
+  refreshBtn.className = 'shell-chip';
+  refreshBtn.textContent = '↻';
+  refreshBtn.title = 'Refresh search index';
+  refreshBtn.addEventListener('click', async () => {
+    refreshBtn.disabled = true;
+    await loadSearchIndex(true);
+    refreshBtn.disabled = false;
+    dialog.renderResults();
+  });
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
   closeBtn.className = 'shell-chip';
   closeBtn.textContent = 'Close';
   closeBtn.addEventListener('click', () => dialog.close());
-  head.append(input, closeBtn);
+  head.append(input, refreshBtn, closeBtn);
 
   const body = document.createElement('div');
   body.className = 'asechka-search-body';
@@ -158,7 +192,10 @@ function ensureSearchDialog() {
     for (const item of matches) {
       const link = document.createElement('a');
       link.className = 'asechka-search-item';
-      link.href = item.href;
+      const [baseHref, hashPart] = item.href.split('#');
+      const needle = encodeURIComponent((item.title || '').slice(0, 60));
+      link.href = `${baseHref}?highlight=${needle}${hashPart ? '#' + hashPart : ''}`;
+      link.addEventListener('click', () => { if (dialog.open) dialog.close(); });
       const badge = document.createElement('span');
       badge.className = 'asechka-search-badge';
       badge.textContent = item.kind;
@@ -192,7 +229,7 @@ async function openGlobalSearch() {
   if (!dialog.open) dialog.showModal();
   dialog.searchInput.focus();
   dialog.renderResults();
-  if (!searchIndex) {
+  if (!searchIndex || (Date.now() - searchLoadedAt) >= 30_000) {
     await loadSearchIndex();
     dialog.renderResults();
   }
@@ -237,13 +274,20 @@ function mountShellControls() {
 
   const footerControls = document.querySelector('.footer-controls');
   if (footerControls && !footerControls.querySelector('[data-backup-export]')) {
+    const scrapbookLink = document.createElement('a');
+    scrapbookLink.className = 'shell-chip';
+    scrapbookLink.href = '/api/backup?format=scrapbook';
+    scrapbookLink.target = '_blank';
+    scrapbookLink.rel = 'noopener';
+    scrapbookLink.dataset.scrapbookExport = '1';
+    scrapbookLink.textContent = '📖 Printable scrapbook';
     const backupLink = document.createElement('a');
     backupLink.className = 'shell-chip';
     backupLink.href = '/api/backup';
     backupLink.download = '';
     backupLink.dataset.backupExport = '1';
     backupLink.textContent = '↓ Keepsake backup';
-    footerControls.prepend(backupLink);
+    footerControls.prepend(scrapbookLink, backupLink);
   }
 }
 
@@ -252,3 +296,26 @@ if (document.readyState === 'loading') {
 } else {
   mountShellControls();
 }
+
+// Deep-link scroll & soft highlight for Global Search results (?highlight=...)
+(() => {
+  const params = new URLSearchParams(window.location.search);
+  const highlight = (params.get('highlight') || '').trim().toLowerCase();
+  if (!highlight || highlight.length < 2) return;
+  let attempts = 0;
+  const tryFind = () => {
+    attempts++;
+    const candidates = document.querySelectorAll('article, .quote-card, .photo-card, .bucket-item, .date-idea-card, .journal-card, .letter-card, .song-card, .hub-card, li');
+    for (const el of candidates) {
+      if ((el.textContent || '').toLowerCase().includes(highlight)) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.style.outline = '2px solid var(--accent, #6b5cb5)';
+        el.style.outlineOffset = '4px';
+        setTimeout(() => { el.style.outline = ''; el.style.outlineOffset = ''; }, 3600);
+        return;
+      }
+    }
+    if (attempts < 12) setTimeout(tryFind, 300);
+  };
+  setTimeout(tryFind, 250);
+})();

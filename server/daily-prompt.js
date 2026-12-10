@@ -3,6 +3,8 @@ import { heartDay, validHeartDay } from './heart-counts.js';
 import { UUID } from './daily-memory.js';
 
 const PEOPLE = ['asnat', 'youssef'];
+const HISTORY_LIMIT = 60;
+const CUSTOM_QUEUE_LIMIT = 30;
 
 export const DAILY_PROMPTS = [
   'What little moment with me made you smile recently?',
@@ -65,12 +67,91 @@ export const DAILY_PROMPTS = [
   'What does home feel like when you picture us?',
   'What is one promise or wish you want to tuck into today?',
   'What is your favorite thing about who we are becoming together?',
+  'What is a tiny detail about my voice or laugh that you love?',
+  'If we opened a tiny neighborhood cafe together, what would we name it?',
+  'What is one thing we used to be shy about that feels completely natural now?',
+  'If you could replay one afternoon of ours in slow motion, which one?',
+  'What is a skill or hobby you would love to cheer me on while I learn?',
+  'What kind of weather makes you want to curl up and talk for hours?',
+  'What is one inside joke of ours that will never stop being funny?',
+  'If we had a secret handshake, what move would definitely be in it?',
+  'What is something small in your room or bag that reminds you of me?',
+  'What is a meal you would love for us to cook from scratch together?',
+  'When do you feel the bravest or happiest around me?',
+  'If we built a blanket fort tonight, what three things are coming inside?',
+  'What is one song lyric that secretly describes us?',
+  'What is a compliment you love hearing from me?',
+  'If we had a free afternoon with zero chores, how would we spend it?',
+  'What is one thing you want to thank me for from this past week?',
+  'What book, show, or movie world would we survive best as a duo?',
+  'What little habit of ours feels like pure comfort?',
+  'What is a color or scent that immediately makes you think of me?',
+  'If we planned a surprise day for each other, what clue would you leave?',
+  'What is one boundary or promise we keep that makes us stronger?',
+  'What is the funniest misunderstanding or blooper we have ever had?',
+  'If we planted a garden together, what is the very first thing we grow?',
+  'What is something you noticed yourself smiling about today?',
+  'What is one dream for five years from now that feels warm to imagine?',
+  'If we could watch the sunset anywhere in the world tonight, where?',
+  'What is a tiny kindness you saw or felt lately that you want to share?',
+  'What makes our quiet moments together just as good as our loud ones?',
+  'If you could leave a sticky note on my mirror right now, what would it say?',
+  'What is one wish you are making for the two of us this week?',
 ];
 
+const cycleCache = new Map();
+
+function cycleOrder(cycle) {
+  if (cycleCache.has(cycle)) return cycleCache.get(cycle);
+  const n = DAILY_PROMPTS.length;
+  const order = Array.from({ length: n }, (_, i) => i);
+  let digest = createHash('sha256').update(`asechka:prompt-cycle:${cycle}:0`).digest();
+  let round = 0;
+  let offset = 0;
+  for (let i = n - 1; i > 0; i--) {
+    if (offset + 4 > digest.length) {
+      round += 1;
+      digest = createHash('sha256').update(`asechka:prompt-cycle:${cycle}:${round}`).digest();
+      offset = 0;
+    }
+    const r = digest.readUInt32BE(offset);
+    offset += 4;
+    const j = r % (i + 1);
+    const tmp = order[i];
+    order[i] = order[j];
+    order[j] = tmp;
+  }
+  if (cycleCache.size > 16) cycleCache.delete(cycleCache.keys().next().value);
+  cycleCache.set(cycle, order);
+  return order;
+}
+
 export function promptForDay(day) {
-  const digest = createHash('sha256').update(`asechka:prompt:${day}`).digest();
-  const index = digest.readUInt32BE(0) % DAILY_PROMPTS.length;
-  return DAILY_PROMPTS[index];
+  const parsed = Date.parse(`${day}T12:00:00Z`);
+  if (!Number.isFinite(parsed)) {
+    const digest = createHash('sha256').update(`asechka:prompt:${day}`).digest();
+    return DAILY_PROMPTS[digest.readUInt32BE(0) % DAILY_PROMPTS.length];
+  }
+  const dayNumber = Math.floor(parsed / 86400000);
+  const n = DAILY_PROMPTS.length;
+  const cycle = Math.floor(dayNumber / n);
+  const pos = ((dayNumber % n) + n) % n;
+  const order = cycleOrder(cycle);
+  return DAILY_PROMPTS[order[pos]];
+}
+
+export function checkedCustomPrompts(list) {
+  if (list === undefined) return true;
+  if (!Array.isArray(list) || list.length > 60) return false;
+  const seen = new Set();
+  for (const item of list) {
+    if (!item || !UUID.test(item.id || '') || seen.has(item.id)) return false;
+    if (!PEOPLE.includes(item.by) || typeof item.text !== 'string' || !item.text.trim() || item.text.length > 240) return false;
+    if (typeof item.createdAt !== 'string' || !Number.isFinite(Date.parse(item.createdAt))) return false;
+    if (item.usedDay !== null && item.usedDay !== undefined && !validHeartDay(item.usedDay)) return false;
+    seen.add(item.id);
+  }
+  return true;
 }
 
 export function checkedPromptChange(input) {
@@ -93,6 +174,87 @@ export function checkedPromptChange(input) {
   };
 }
 
+export function checkedCustomPromptChange(input) {
+  const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
+  if (!input || !['addCustomPrompt', 'removeCustomPrompt'].includes(input.action) || !UUID.test(input.operationId || '') || !PEOPLE.includes(input.actor)) {
+    fail('Choose your profile before editing custom questions.');
+  }
+  if (input.action === 'removeCustomPrompt') {
+    if (!UUID.test(input.id || '')) fail('Choose a custom question to remove.');
+    return { action: 'removeCustomPrompt', operationId: input.operationId, actor: input.actor, id: input.id };
+  }
+  const text = typeof input.text === 'string' ? input.text.trim() : '';
+  if (text.length < 3 || text.length > 240) {
+    fail('Write a custom question between 3 and 240 characters.');
+  }
+  return {
+    action: 'addCustomPrompt',
+    operationId: input.operationId,
+    actor: input.actor,
+    text,
+    forToday: Boolean(input.forToday),
+  };
+}
+
+function pickQueuedCustomPrompt(data, today) {
+  const queue = Array.isArray(data?.customPrompts) ? data.customPrompts : [];
+  const forToday = queue.find(item => item && item.usedDay === today);
+  if (forToday) return forToday;
+  return queue.find(item => item && !item.usedDay) || null;
+}
+
+export function applyCustomPrompt(data, change, now = new Date()) {
+  const today = heartDay(now);
+  data.customPrompts = Array.isArray(data.customPrompts) ? data.customPrompts : [];
+  data.dailyPrompts ||= {};
+  if (change.action === 'removeCustomPrompt') {
+    const idx = data.customPrompts.findIndex(item => item.id === change.id);
+    if (idx === -1) return false;
+    const [removed] = data.customPrompts.splice(idx, 1);
+    const todayEntry = data.dailyPrompts[today];
+    const hasAnswers = Boolean(todayEntry?.answers?.asnat || todayEntry?.answers?.youssef);
+    if (removed?.usedDay === today && todayEntry && !hasAnswers) {
+      delete data.dailyPrompts[today];
+    }
+    return true;
+  }
+  if (data.customPrompts.some(item => item.id === change.operationId)) return false;
+  const pending = data.customPrompts.filter(item => !item.usedDay);
+  if (pending.length >= CUSTOM_QUEUE_LIMIT) {
+    throw Object.assign(new Error('Your custom question queue already has 30 questions waiting.'), { status: 400 });
+  }
+  const item = {
+    id: change.operationId,
+    text: change.text,
+    by: change.actor,
+    createdAt: now.toISOString(),
+    usedDay: null,
+  };
+  const todayEntry = data.dailyPrompts[today];
+  const hasAnswers = Boolean(todayEntry?.answers?.asnat || todayEntry?.answers?.youssef);
+  if (change.forToday && !hasAnswers) {
+    for (const prev of data.customPrompts) {
+      if (prev.usedDay === today) prev.usedDay = null;
+    }
+    item.usedDay = today;
+    data.dailyPrompts[today] = {
+      prompt: item.text,
+      customBy: item.by,
+      customId: item.id,
+      answers: {},
+    };
+  }
+  data.customPrompts.push(item);
+  if (data.customPrompts.length > 60) {
+    const used = data.customPrompts.filter(p => p.usedDay && p.usedDay < today);
+    if (used.length) {
+      const dropId = used[0].id;
+      data.customPrompts = data.customPrompts.filter(p => p.id !== dropId);
+    }
+  }
+  return true;
+}
+
 export function applyPromptAnswer(data, change, now = new Date()) {
   const today = heartDay(now);
   const day = change.day || today;
@@ -100,7 +262,17 @@ export function applyPromptAnswer(data, change, now = new Date()) {
     throw Object.assign(new Error('Today’s question has already rolled over. Refresh to see the new one.'), { status: 409 });
   }
   data.dailyPrompts ||= {};
-  const entry = data.dailyPrompts[day] ||= { prompt: promptForDay(day), answers: {} };
+  let entry = data.dailyPrompts[day];
+  if (!entry) {
+    const queued = pickQueuedCustomPrompt(data, day);
+    if (queued) {
+      queued.usedDay = day;
+      entry = { prompt: queued.text, customBy: queued.by, customId: queued.id, answers: {} };
+    } else {
+      entry = { prompt: promptForDay(day), answers: {} };
+    }
+    data.dailyPrompts[day] = entry;
+  }
   entry.prompt ||= promptForDay(day);
   entry.answers ||= {};
   const existing = entry.answers[change.actor];
@@ -115,10 +287,10 @@ export function applyPromptAnswer(data, change, now = new Date()) {
     text: change.text,
     answeredAt: now.toISOString(),
   };
-  // Keep the most recent 45 days bounded in storage.
+  // Keep the most recent 60 days bounded in storage.
   const days = Object.keys(data.dailyPrompts).sort();
-  if (days.length > 45) {
-    for (const oldDay of days.slice(0, days.length - 45)) delete data.dailyPrompts[oldDay];
+  if (days.length > HISTORY_LIMIT) {
+    for (const oldDay of days.slice(0, days.length - HISTORY_LIMIT)) delete data.dailyPrompts[oldDay];
   }
   return true;
 }
@@ -127,6 +299,9 @@ export function publicDailyPrompt(data, now = new Date(), viewer = '') {
   const today = heartDay(now);
   const viewerActor = PEOPLE.includes(viewer) ? viewer : '';
   const entry = data?.dailyPrompts?.[today];
+  const queued = !entry ? pickQueuedCustomPrompt(data, today) : null;
+  const activePrompt = entry?.prompt || queued?.text || promptForDay(today);
+  const customBy = entry?.customBy || queued?.by || null;
   const rawAsnat = entry?.answers?.asnat || null;
   const rawYoussef = entry?.answers?.youssef || null;
   const revealed = Boolean(rawAsnat && rawYoussef);
@@ -144,10 +319,11 @@ export function publicDailyPrompt(data, now = new Date(), viewer = '') {
   const history = Object.entries(data?.dailyPrompts || {})
     .filter(([day, item]) => day < today && (item?.answers?.asnat?.text || item?.answers?.youssef?.text))
     .sort(([a], [b]) => b.localeCompare(a))
-    .slice(0, 45)
+    .slice(0, HISTORY_LIMIT)
     .map(([day, item]) => ({
       day,
       prompt: item.prompt || promptForDay(day),
+      customBy: item.customBy || null,
       asnat: item.answers?.asnat?.text || null,
       youssef: item.answers?.youssef?.text || null,
       answers: {
@@ -156,14 +332,26 @@ export function publicDailyPrompt(data, now = new Date(), viewer = '') {
       },
     }));
 
+  const customQueue = (Array.isArray(data?.customPrompts) ? data.customPrompts : [])
+    .filter(item => item && (!item.usedDay || item.usedDay === today))
+    .map(item => ({
+      id: item.id,
+      text: item.text,
+      by: item.by,
+      createdAt: item.createdAt,
+      activeToday: item.usedDay === today || (queued && queued.id === item.id),
+    }));
+
   return {
     day: today,
-    prompt: entry?.prompt || promptForDay(today),
+    prompt: activePrompt,
+    customBy,
     revealed,
     answers: {
       asnat: formatAnswer('asnat', rawAsnat),
       youssef: formatAnswer('youssef', rawYoussef),
     },
     history,
+    customQueue,
   };
 }

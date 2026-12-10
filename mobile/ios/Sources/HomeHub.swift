@@ -26,6 +26,8 @@ struct HomeHub:View {
     @State private var widgetGallerySheet=false
     @State private var promptDraft=""
     @State private var promptSavedNote=""
+    @State private var digestDismissed=false
+    @AppStorage("last-visit-ts") private var lastVisitTs:Double=0
     @AppStorage("chosen-home-widgets") private var chosenWidgets="4"
     @State private var widgetStyleRevision=WidgetSnapshot.loadStyleConfig().revision
     @EnvironmentObject private var universe:UniverseStore
@@ -114,6 +116,7 @@ struct HomeHub:View {
                     .foregroundColor(Palette.muted)
             }
             .padding(.horizontal,4)
+            digestBanner
             heartCard
             vibeRow
             sinceCard
@@ -186,6 +189,7 @@ struct HomeHub:View {
             .fixedSize(horizontal:false,vertical:true)
             pinnedJarCard
             dailyPromptCard
+            monthlyRecapCard
             momentSongCard
             if !universe.throwbackText.isEmpty { throwbackCard }
             chosenWidgetsSection
@@ -330,12 +334,14 @@ struct HomeHub:View {
         let otherActor=universe.actor=="asnat" ? "youssef":"asnat"
         let otherAns=prompt?.answers[otherActor]
         let historyCount=prompt?.history?.count ?? 0
+        let customCount=prompt?.customQueue?.count ?? 0
+        let customTag=prompt?.customBy.map { " · BY \(Post.name($0).uppercased())" } ?? ""
         return VStack(alignment:.leading,spacing:8){
             HStack{
-                Text("TODAY’S QUESTION").font(.system(size:10,weight:.bold)).tracking(1.6).foregroundColor(Palette.purple)
+                Text("TODAY’S QUESTION" + customTag).font(.system(size:10,weight:.bold)).tracking(1.6).foregroundColor(Palette.purple)
                 Spacer()
                 Button{Touch.tap();promptHistorySheet=true}label:{
-                    Text(historyCount > 0 ? "Past answers (\(historyCount)) ↗" : "Past answers ↗")
+                    Text(historyCount > 0 ? "Archive (\(historyCount)) & Ask\(customCount > 0 ? " (\(customCount))" : "") ↗" : "Ask custom & Archive ↗")
                         .font(.system(size:11,weight:.semibold))
                         .foregroundColor(Palette.purple)
                 }
@@ -388,6 +394,94 @@ struct HomeHub:View {
             Spacer()
             Button(universe.momentSong == nil ? "Pick" : "Swap"){musicSearch=true;Touch.tap()}.font(.system(size:12,weight:.semibold)).padding(.horizontal,12).padding(.vertical,7).background(Palette.lavender,in:Capsule()).foregroundColor(Palette.purple)
         }.padding(12).background(.white,in:RoundedRectangle(cornerRadius:18)).overlay(RoundedRectangle(cornerRadius:18).stroke(Palette.lavender,lineWidth:1))
+    }
+    @ViewBuilder private var digestBanner:some View {
+        if !digestDismissed {
+            let otherActor = universe.actor == "asnat" ? "youssef" : "asnat"
+            let unreadNotes = universe.littleMessages.filter { $0.closedAt == nil && $0.to == universe.actor }.count
+            let newVoices = universe.voiceNotes.filter { $0.to == universe.actor && $0.listenedBy?[universe.actor] == nil }.count
+            let partnerAnswered = universe.dailyPrompt?.answers[otherActor]?.answered == true && universe.dailyPrompt?.answers[universe.actor]?.answered != true
+            let recentSpin:DateSpin? = {
+                guard let sp = universe.dateSpin, let at = sp.pickedAt, let d = BookDates.instant(at), Date().timeIntervalSince(d) < 36 * 3600 else { return nil }
+                return sp
+            }()
+            if unreadNotes > 0 || newVoices > 0 || partnerAnswered || recentSpin != nil {
+                VStack(alignment:.leading,spacing:8){
+                    HStack{
+                        Text("SINCE YOU WERE LAST HERE").font(.system(size:10,weight:.bold)).tracking(1.5).foregroundColor(Palette.purple)
+                        Spacer()
+                        Button("Caught up ✓"){
+                            Touch.tap()
+                            digestDismissed = true
+                            lastVisitTs = Date().timeIntervalSince1970
+                        }.font(.system(size:11,weight:.semibold)).foregroundColor(Palette.purple)
+                    }
+                    ScrollView(.horizontal,showsIndicators:false){
+                        HStack(spacing:6){
+                            if unreadNotes > 0 {
+                                Button{Touch.tap();openJar()}label:{
+                                    Text("💌 \(unreadNotes) Love Jar \(unreadNotes == 1 ? "note" : "notes")")
+                                        .font(.system(size:11,weight:.semibold)).padding(.horizontal,10).padding(.vertical,5)
+                                        .background(Color.white,in:Capsule()).foregroundColor(Palette.ink)
+                                }
+                            }
+                            if newVoices > 0 {
+                                Button{Touch.tap();openJar()}label:{
+                                    Text("🎙️ \(newVoices) new voice \(newVoices == 1 ? "note" : "notes")")
+                                        .font(.system(size:11,weight:.semibold)).padding(.horizontal,10).padding(.vertical,5)
+                                        .background(Color.white,in:Capsule()).foregroundColor(Palette.purple)
+                                }
+                            }
+                            if partnerAnswered {
+                                Text("💭 \(universe.partner) answered today’s question")
+                                    .font(.system(size:11,weight:.semibold)).padding(.horizontal,10).padding(.vertical,5)
+                                    .background(Color.white,in:Capsule()).foregroundColor(Palette.purple)
+                            }
+                            if let sp = recentSpin {
+                                Text("🎲 Tonight’s pick: \(sp.title)")
+                                    .font(.system(size:11,weight:.semibold)).padding(.horizontal,10).padding(.vertical,5)
+                                    .background(Color.white,in:Capsule()).foregroundColor(Palette.ink)
+                            }
+                        }
+                    }
+                }
+                .padding(12)
+                .frame(maxWidth:.infinity,alignment:.leading)
+                .background(Palette.lavender,in:RoundedRectangle(cornerRadius:18))
+                .overlay(RoundedRectangle(cornerRadius:18).stroke(Palette.purple.opacity(0.18),lineWidth:1))
+            }
+        }
+    }
+    @ViewBuilder private var monthlyRecapCard:some View {
+        if let recap = universe.monthlyRecap {
+            VStack(alignment:.leading,spacing:8){
+                HStack{
+                    Text("OUR MONTH · \(recap.label.uppercased())").font(.system(size:10,weight:.bold)).tracking(1.5).foregroundColor(Palette.purple)
+                    Spacer()
+                    Text("\(recap.activeDays) active days").font(.system(size:11,weight:.semibold)).foregroundColor(Palette.muted)
+                }
+                HStack(spacing:8){
+                    recapTile(value: recap.hearts.total.formatted(), label: "Hearts ♡")
+                    recapTile(value: "\(recap.promptDays)", label: "Q&A days")
+                    recapTile(value: "\(recap.loveNotes + recap.voiceNotes)", label: "Notes & voice")
+                    recapTile(value: "\(recap.completedPlans + recap.completedDates)", label: "Dates done")
+                }
+                if let best = recap.bestDay {
+                    Text("Biggest day: \(best.day) · \(best.total.formatted()) ♡").font(.system(size:11)).foregroundColor(Palette.muted)
+                }
+            }
+            .frame(maxWidth:.infinity,alignment:.leading).padding(14)
+            .background(.white,in:RoundedRectangle(cornerRadius:18))
+            .overlay(RoundedRectangle(cornerRadius:18).stroke(Palette.lavender,lineWidth:1))
+        }
+    }
+    private func recapTile(value:String,label:String)->some View {
+        VStack(spacing:2){
+            Text(value).font(.system(size:14,weight:.bold)).foregroundColor(Palette.purple)
+            Text(label).font(.system(size:9.5,weight:.medium)).foregroundColor(Palette.muted).lineLimit(1)
+        }
+        .frame(maxWidth:.infinity).padding(.vertical,7)
+        .background(Palette.background,in:RoundedRectangle(cornerRadius:12))
     }
     private var throwbackCard:some View {
         VStack(alignment:.leading,spacing:4){
@@ -662,11 +756,44 @@ struct StatusNoteSheet:View {
 struct PromptHistorySheet:View {
     @EnvironmentObject private var universe:UniverseStore
     @Environment(\.dismiss) private var dismiss
+    @State private var customText = ""
+    @State private var useToday = false
     var body:some View {
         let items = universe.dailyPrompt?.history ?? []
+        let queue = universe.dailyPrompt?.customQueue ?? []
         return NavigationStack{
             ScrollView{
                 LazyVStack(alignment:.leading,spacing:12){
+                    VStack(alignment:.leading,spacing:10){
+                        Text("ASK A CUSTOM QUESTION").font(.system(size:10,weight:.bold)).tracking(1.5).foregroundColor(Palette.purple)
+                        TextField("Write a question for both of us to answer…",text:$customText,axis:.vertical).lineLimit(2...4).textFieldStyle(.roundedBorder)
+                            .onChange(of:customText){if $0.count>240{customText=String($0.prefix(240))}}
+                        Toggle("Use for today right now (if unanswered)",isOn:$useToday).font(.caption)
+                        Button("Add custom question ♡"){
+                            do{
+                                try universe.addCustomPrompt(customText,forToday:useToday)
+                                customText=""; useToday=false; Touch.tap(true); universe.showToast("Custom question added ♡")
+                            }catch{universe.error=error.localizedDescription}
+                        }.font(.subheadline.weight(.semibold)).frame(maxWidth:.infinity).padding(.vertical,10).background(Palette.purple,in:Capsule()).foregroundColor(.white).disabled(customText.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                    }
+                    .padding(14).frame(maxWidth:.infinity,alignment:.leading).background(.white,in:RoundedRectangle(cornerRadius:18)).overlay(RoundedRectangle(cornerRadius:18).stroke(Palette.lavender,lineWidth:1))
+                    if !queue.isEmpty {
+                        Text("UPCOMING CUSTOM QUESTIONS (\(queue.count))").font(.system(size:10,weight:.bold)).tracking(1.5).foregroundColor(Palette.purple).padding(.top,4)
+                        ForEach(queue){q in
+                            HStack(alignment:.top,spacing:8){
+                                VStack(alignment:.leading,spacing:4){
+                                    Text("Asked by \(Post.name(q.by))").font(.caption2.weight(.bold)).foregroundColor(Palette.purple)
+                                    Text(q.text).font(.subheadline).foregroundColor(Palette.ink)
+                                }
+                                Spacer()
+                                Button("Remove",role:.destructive){
+                                    do{try universe.removeCustomPrompt(q.id);Touch.tap()}catch{universe.error=error.localizedDescription}
+                                }.font(.caption)
+                            }
+                            .padding(12).frame(maxWidth:.infinity,alignment:.leading).background(.white,in:RoundedRectangle(cornerRadius:16)).overlay(RoundedRectangle(cornerRadius:16).stroke(Palette.lavender,lineWidth:1))
+                        }
+                    }
+                    Text("PAST ANSWERS ARCHIVE").font(.system(size:10,weight:.bold)).tracking(1.5).foregroundColor(Palette.purple).padding(.top,4)
                     if items.isEmpty {
                         Text("As we answer daily questions together, our past answers will collect here. ♡").font(.subheadline).foregroundColor(Palette.muted).padding(.vertical,24)
                     } else {

@@ -289,20 +289,51 @@ export class PushService {
   }
 }
 
-export function notificationForTogetherEvent({ action, actor }) {
+export function notificationForUniverseEvent({ action, actor, input = null }) {
   const sender = actor === 'asnat' ? 'Asnat' : 'Youssef';
   switch (action) {
     case 'sendHeart':
       return { title: `${sender} sent you a heart ♡`, body: 'Open Our Little Universe to feel the warmth.', url: '/#our-moment', tag: 'asechka-heart' };
     case 'sendNudge':
-      return { title: `${sender} nudged you ✨`, body: 'Thinking of you right now.', url: '/#our-moment', tag: 'asechka-nudge' };
+      return { title: `${sender} nudged you ✨`, body: input?.text || 'Thinking of you right now.', url: '/#our-moment', tag: 'asechka-nudge' };
     case 'sendMessage':
-      return { title: `New note in the Love Jar from ${sender}`, body: 'A little note is waiting for you.', url: '/together.html', tag: 'asechka-note' };
+      return { title: `New note in the Love Jar from ${sender}`, body: 'A little note is waiting for you.', url: '/#love-jar-card', tag: 'asechka-note' };
+    case 'sendVoiceNote':
+      return { title: `${sender} sent you a voice note 🎙️`, body: input?.caption || 'Tap to listen inside our Love Jar.', url: '/#love-jar-card', tag: 'asechka-voice' };
     case 'answerPrompt':
-      return { title: `${sender} answered today’s question`, body: 'Come read what they wrote.', url: '/together.html', tag: 'asechka-prompt' };
+      return { title: `${sender} answered today’s question`, body: 'Come read what they wrote.', url: '/#daily-prompt-card', tag: 'asechka-prompt' };
+    case 'addCustomPrompt':
+      return { title: `${sender} wrote a question for us ✨`, body: 'A custom daily question is queued up.', url: '/#daily-prompt-card', tag: 'asechka-prompt' };
     case 'setStatusNote':
-      return { title: `${sender} updated their status`, body: 'Check in on our little universe.', url: '/#our-moment', tag: 'asechka-status' };
+      return { title: `${sender} updated their status`, body: input?.text || 'Check in on our little universe.', url: '/#our-moment', tag: 'asechka-status' };
+    case 'saveDateIdea':
+      return { title: `${sender} added a date night idea ✦`, body: input?.title || 'See what is on our watchlist.', url: '/together.html#date-night', tag: 'asechka-date' };
+    case 'pickDateIdea':
+      return { title: `${sender} spun tonight’s date wheel ✦`, body: 'Open Our Days to see what won for tonight!', url: '/together.html#date-night', tag: 'asechka-date' };
+    case 'addPhoto':
+      return { title: `${sender} added a new photo ♡`, body: input?.caption || 'A fresh memory just landed in Pictures.', url: '/pictures.html', tag: 'asechka-photo' };
+    case 'addQuote':
+      return { title: `${sender} saved a new quote ♡`, body: 'Open Quotes to read what they kept.', url: '/quotes.html', tag: 'asechka-quote' };
+    case 'addComment':
+      return { title: `${sender} commented on a memory`, body: 'Come see what they wrote.', url: '/pictures.html', tag: 'asechka-social' };
+    case 'setReaction':
+      return { title: `${sender} reacted ${input?.reaction || '♡'} to a memory`, body: 'Open Our Little Universe to see.', url: '/pictures.html', tag: 'asechka-social' };
+    case 'shoot':
+    case 'addShot':
+      return { title: `${sender} snapped a film frame ◉`, body: 'One more secret shot on this week’s roll.', url: '/camera.html', tag: 'asechka-camera' };
+    case 'develop':
+      return { title: `${sender} developed our film roll ✨`, body: 'Come reveal this week’s photos together!', url: '/camera.html', tag: 'asechka-camera' };
+    case 'vaultCreate':
+      return { title: `${sender} sealed a Time Vault ◇`, body: 'A future capsule is waiting for both of you.', url: '/vault.html', tag: 'asechka-vault' };
+    case 'vaultNote':
+      return { title: `${sender} tucked a note in our Time Vault ◇`, body: 'Sealed until opening day.', url: '/vault.html', tag: 'asechka-vault' };
+    case 'vaultChallenge':
+      return { title: `${sender} is ready to open a Time Vault ◇`, body: 'Scan the QR together to unlock it.', url: '/vault.html', tag: 'asechka-vault' };
+    case 'setMoment':
+      return { title: `${sender} picked our Song of the Moment ♫`, body: input?.note || 'Come listen on Music.', url: '/music.html#song-moment', tag: 'asechka-music' };
     default:
       return null;
   }
 }
+
+export const notificationForTogetherEvent = notificationForUniverseEvent;

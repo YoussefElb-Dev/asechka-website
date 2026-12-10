@@ -142,6 +142,8 @@ public class MainActivity extends Activity implements SocialFeed.Host {
         }
       };
   private Messages messages;
+  private final DateNightSection dateNight = new DateNightSection();
+  private volatile boolean pushDeviceRegistered;
   private int widgetBgTarget = -1;
   private Runnable widgetBgCallback;
 
@@ -364,6 +366,7 @@ public class MainActivity extends Activity implements SocialFeed.Host {
     if (updater != null) updater.close();
     if (games != null) games.close();
     if (messages != null) messages.close();
+    dateNight.close();
     accessEpoch++;
     if (entryGate != null) {
       entryGate.dismiss();
@@ -2322,6 +2325,10 @@ public class MainActivity extends Activity implements SocialFeed.Host {
     request(
         () -> {
           api.syncPending();
+          if (!pushDeviceRegistered) {
+            pushDeviceRegistered = true;
+            api.registerPushDevice(actor());
+          }
           final JSONObject result = new JSONObject();
           String[] paths = {
             "/memories.json",
@@ -3703,6 +3710,7 @@ public class MainActivity extends Activity implements SocialFeed.Host {
     }
     u.add(content, shortcuts, 16);
     heartCard();
+    dateNight.render(this, u, content, api, together, actor(), writable(together), () -> refresh(false));
     LinearLayout top = u.row();
     TextView title = u.title("Our wish list", 20);
     top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
@@ -5127,92 +5135,29 @@ public class MainActivity extends Activity implements SocialFeed.Host {
   }
 
   private void translationHistory() {
-    JSONObject saved = api.store.read("translation-history");
-    JSONArray history = saved == null ? new JSONArray() : array(saved, "items");
-    if (history.length() == 0) {
-      toast("Your translations will be saved here after you translate.");
-      return;
-    }
-    String[] names = new String[history.length()];
-    for (int i = 0; i < names.length; i++)
-      names[i] = history.optJSONObject(i).optJSONObject("input").optString("text");
-    new AlertDialog.Builder(this)
-        .setTitle("Saved translations")
-        .setItems(
-            names,
-            (d, index) -> {
-              JSONObject entry = history.optJSONObject(index);
-              translations = api.store.read("translation:" + entry.optString("id"));
-              if (translationOutput != null) showTranslations(translationOutput);
-            })
-        .setNegativeButton("Close", null)
-        .show();
+    TranslatorTab.openHistory(
+        this,
+        api.store,
+        selected -> {
+          translations = selected;
+          if (translationOutput != null) showTranslations(translationOutput);
+        },
+        this::toast);
   }
 
   private void showTranslations(LinearLayout output) {
-    output.removeAllViews();
-    JSONArray results = array(translations, "translations");
-    if (results.length() == 0) {
-      empty(
-          output,
-          "A thought worth understanding.",
-          "Write your words above. We’ll find a natural way to say them.");
-      return;
-    }
-    for (int i = 0; i < results.length(); i++) {
-      JSONObject item = at(results, i);
-      LinearLayout c = u.card(output, Ui.PALE);
-      String lang = item.optString("language"), name = lang;
-      for (int j = 0; j < 5; j++) if (languageIds[j].equals(lang)) name = languageNames[j];
-      u.add(c, u.label(name), 0);
-      TextView text = u.text(item.optString("text"), 22, Ui.INK);
-      text.setTextIsSelectable(true);
-      text.setTextLocale(Locale.forLanguageTag(lang));
-      text.setTextDirection(
-          lang.equals("ar-EG") || lang.equals("he")
-              ? View.TEXT_DIRECTION_RTL
-              : View.TEXT_DIRECTION_LTR);
-      u.add(c, text, 16);
-      u.add(
-          c,
-          u.button(
-              "Copy translation  ↗",
-              false,
-              () -> {
-                ((android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
-                    .setPrimaryClip(ClipData.newPlainText("Our words", item.optString("text")));
-                toast("Copied. Ready for a little message ♡");
-              }),
-          14);
-      LinearLayout details = u.column();
-      for (String[] field :
-          new String[][] {
-            {"pronunciation", "How it sounds"},
-            {"backTranslation", "The meaning in English"},
-            {"note", "A little language note"}
-          }) {
-        String value = item.optString(field[0]);
-        if (!value.isEmpty()) {
-          u.add(details, u.label(field[1]), 16);
-          TextView detail = u.text(value, 14, Ui.INK);
-          detail.setTextIsSelectable(true);
-          u.add(details, detail, 6);
-        }
-      }
-      details.setVisibility(View.GONE);
-      u.add(
-          c,
-          u.button(
-              "Pronunciation & meaning  ⌄",
-              false,
-              () -> {
-                Motion.layout((ViewGroup) details.getParent());
-                details.setVisibility(
-                    details.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
-              }),
-          10);
-      u.add(c, details, 0);
-    }
+    TranslatorTab.renderResults(
+        this,
+        u,
+        output,
+        translations,
+        languageIds,
+        languageNames,
+        () -> empty(
+            output,
+            "A thought worth understanding.",
+            "Write your words above. We’ll find a natural way to say them."),
+        this::toast);
   }
 
   private void track(Dialog dialog) {

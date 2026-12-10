@@ -54,6 +54,31 @@
 :root[data-theme="dark"] .camera-card,
 :root[data-theme="dark"] .vault-card,
 :root[data-theme="dark"] .games-card,
+:root[data-theme="dark"] .games-panel,
+:root[data-theme="dark"] .date-night-section {
+  background: #191a1e !important;
+  border-color: #303137 !important;
+  color: #f4f2f7;
+  box-shadow: 0 8px 24px #00000045;
+}
+:root[data-theme="dark"] .digest-banner,
+:root[data-theme="dark"] .date-spin-banner,
+:root[data-theme="dark"] .voice-recorder-box,
+:root[data-theme="dark"] .custom-prompt-box {
+  background: #222329 !important;
+  border-color: #383948 !important;
+  color: #f4f2f7 !important;
+}
+:root[data-theme="dark"] .monthly-stat,
+:root[data-theme="dark"] .voice-note-card,
+:root[data-theme="dark"] .date-idea-card,
+:root[data-theme="dark"] .digest-chip {
+  background: #222329 !important;
+  border-color: #303137 !important;
+  color: #f4f2f7 !important;
+}
+:root[data-theme="dark"] .date-idea-card h3 { color: #f4f2f7 !important; }
+:root[data-theme="dark"] .games-card,
 :root[data-theme="dark"] .games-panel {
   background: #191a1e !important;
   border-color: #303137 !important;

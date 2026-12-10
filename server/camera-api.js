@@ -4,7 +4,7 @@ import { TogetherError } from './together-store.js';
 
 const store = new GitHubCameraStore();
 
-export function createCameraAPI({ collection = store, now = () => new Date() } = {}) {
+export function createCameraAPI({ collection = store, now = () => new Date(), onNotify = null } = {}) {
   return async request => {
     // Rewrites share the journal function, but keep camera authorization separate.
     const url = new URL(request.url); url.pathname = '/api/camera'; url.searchParams.delete('__camera');
@@ -21,7 +21,11 @@ export function createCameraAPI({ collection = store, now = () => new Date() } =
       if (Number(request.headers.get('content-length') || 0) > 450000) return json({ error: 'Choose a smaller frame.' }, 413);
       const raw = await request.text(); if (Buffer.byteLength(raw) > 450000) return json({ error: 'Choose a smaller frame.' }, 413);
       let input; try { input = JSON.parse(raw); } catch { return json({ error: 'Try that shot again.' }, 400); }
-      return json({ ...cameraView(await collection.change(input), now()), writable: true });
+      const updated = await collection.change(input);
+      if (typeof onNotify === 'function' && ['shoot', 'addShot', 'develop'].includes(input?.action)) {
+        try { onNotify({ action: input.action, actor: input.actor || 'youssef', input }); } catch {}
+      }
+      return json({ ...cameraView(updated, now()), writable: true });
     } catch (error) { return json({ error: error instanceof TogetherError ? error.message : 'Our camera needs a moment. Try again with the same shot.' }, error instanceof TogetherError ? error.status : 503); }
   };
 }

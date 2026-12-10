@@ -752,6 +752,78 @@ final class OfflineStore {
             String who = b.optString("from", "me");
             String txt = b.optString("text", "").trim();
             nudges.put(who, json("id", b.optString("operationId"), "from", who, "to", who.equals("me") ? "asechka" : "me", "text", txt.isEmpty() ? "Thinking of you right now 💫" : txt, "sentAt", Dates.timestamp(entry.getLong("createdAt"))));
+          } else if (action.equals("saveDateIdea")) {
+            JSONArray ideas = data.optJSONArray("dateIdeas");
+            if (ideas == null) { ideas = new JSONArray(); data.put("dateIdeas", ideas); }
+            String ideaId = b.optString("id", b.optString("operationId"));
+            boolean done = b.optBoolean("done", false);
+            JSONObject existing = null;
+            int idx = -1;
+            for (int j = 0; j < ideas.length(); j++) {
+              JSONObject row = ideas.optJSONObject(j);
+              if (row != null && ideaId.equals(row.optString("id"))) { existing = copy(row); idx = j; break; }
+            }
+            if (existing == null) {
+              existing = json("id", ideaId, "addedBy", b.optString("actor", "youssef"), "createdAt", Dates.timestamp(entry.getLong("createdAt")), "ratings", new JSONObject());
+            }
+            existing.put("title", b.optString("title", existing.optString("title")));
+            existing.put("category", b.optString("category", existing.optString("category", "date")));
+            existing.put("note", b.optString("note", existing.optString("note")));
+            existing.put("done", done);
+            existing.put("doneAt", done ? Dates.timestamp(entry.getLong("createdAt")) : JSONObject.NULL);
+            existing.put("updatedAt", Dates.timestamp(entry.getLong("createdAt")));
+            existing.put("revision", b.optString("operationId"));
+            JSONObject newRatings = b.optJSONObject("ratings");
+            JSONObject curRatings = existing.optJSONObject("ratings");
+            if (curRatings == null) curRatings = new JSONObject();
+            if (!done) {
+              curRatings = new JSONObject();
+            } else if (newRatings != null) {
+              if (newRatings.has("asnat")) curRatings.put("asnat", newRatings.opt("asnat"));
+              if (newRatings.has("youssef")) curRatings.put("youssef", newRatings.opt("youssef"));
+            }
+            existing.put("ratings", curRatings);
+            if (idx >= 0) ideas.put(idx, existing); else ideas.put(existing);
+          } else if (action.equals("removeDateIdea")) {
+            JSONArray ideas = data.optJSONArray("dateIdeas");
+            if (ideas != null) {
+              JSONArray nextIdeas = new JSONArray();
+              String targetId = b.optString("id");
+              for (int j = 0; j < ideas.length(); j++) {
+                JSONObject row = ideas.optJSONObject(j);
+                if (row != null && !targetId.equals(row.optString("id"))) nextIdeas.put(row);
+              }
+              data.put("dateIdeas", nextIdeas);
+              JSONObject sp = data.optJSONObject("dateSpin");
+              if (sp != null && targetId.equals(sp.optString("ideaId"))) data.put("dateSpin", JSONObject.NULL);
+            }
+          } else if (action.equals("removeVoiceNote")) {
+            JSONArray voices = data.optJSONArray("voiceNotes");
+            if (voices != null) {
+              JSONArray nextVoices = new JSONArray();
+              String targetId = b.optString("id");
+              for (int j = 0; j < voices.length(); j++) {
+                JSONObject row = voices.optJSONObject(j);
+                if (row != null && !targetId.equals(row.optString("id"))) nextVoices.put(row);
+              }
+              data.put("voiceNotes", nextVoices);
+            }
+          } else if (action.equals("markVoiceNoteListened")) {
+            JSONArray voices = data.optJSONArray("voiceNotes");
+            if (voices != null) {
+              String targetId = b.optString("id");
+              String who = b.optString("actor");
+              for (int j = 0; j < voices.length(); j++) {
+                JSONObject row = voices.optJSONObject(j);
+                if (row != null && targetId.equals(row.optString("id"))) {
+                  JSONObject listened = row.optJSONObject("listenedBy");
+                  if (listened == null) { listened = new JSONObject(); row.put("listenedBy", listened); }
+                  listened.put(who, Dates.timestamp(entry.getLong("createdAt")));
+                }
+              }
+            }
+          } else if (action.equals("pickDateIdea") || action.equals("addCustomPrompt") || action.equals("removeCustomPrompt") || action.equals("sendVoiceNote")) {
+            // Server authoritative state returns on sync acknowledgement.
           } else {
             JSONArray list = data.optJSONArray("bucketList"), next = new JSONArray();
             JSONObject item = null;

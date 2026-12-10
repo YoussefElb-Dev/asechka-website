@@ -53,7 +53,7 @@ final class HomeExtras {
   String selectedVibeId = "", pendingVibeId = "";
   MilestoneRingView milestoneRing;
   ObjectAnimator heartPulse;
-  LinearLayout promptSlot, loveJarSlot, momentSlot, throwbackSlot;
+  LinearLayout digestSlot, promptSlot, recapSlot, loveJarSlot, momentSlot, throwbackSlot;
 
   private static final class MilestoneRingView extends View {
     private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -111,7 +111,8 @@ final class HomeExtras {
   int pendingWrites, shownStreak;
   private long tapSerial;
   private boolean updating;
-  private String lastPromptSignature, lastJarSignature, lastMomentSignature, lastThrowbackSignature;
+  private String lastDigestSignature, lastRecapSignature, lastPromptSignature, lastJarSignature, lastMomentSignature, lastThrowbackSignature;
+  private boolean digestDismissed;
   private boolean promptSubmitting;
   private final java.util.concurrent.ConcurrentLinkedQueue<String[]> taps =
       new java.util.concurrent.ConcurrentLinkedQueue<>();
@@ -219,6 +220,9 @@ final class HomeExtras {
     Compat.font(dateStamp, R.font.dm_sans, 500);
     greetRow.addView(dateStamp);
     root.addView(greetRow);
+    digestSlot = u.column();
+    digestSlot.setVisibility(View.GONE);
+    u.add(root, digestSlot, 4);
     // 1. Centered Heart Card + Hero Send Button + Vibes + Partner Vibe + Milestone
     LinearLayout heart = u.card(root, Ui.PALE);
     ((LinearLayout.LayoutParams) heart.getLayoutParams()).topMargin = 0;
@@ -529,6 +533,9 @@ final class HomeExtras {
     promptSlot = u.column();
     promptSlot.setVisibility(View.GONE);
     u.add(root, promptSlot, 8);
+    recapSlot = u.column();
+    recapSlot.setVisibility(View.GONE);
+    u.add(root, recapSlot, 8);
     momentSlot = u.column();
     momentSlot.setVisibility(View.GONE);
     u.add(root, momentSlot, 8);
@@ -1031,8 +1038,10 @@ final class HomeExtras {
                   setIfChanged(milestoneNextText, "in " + rem + (rem == 1 ? " day" : " days"));
                 }
 
-                // Dynamic 2.8.0 cards (rebuilt only when their content signature changes)
+                // Dynamic cards (rebuilt only when their content signature changes)
+                renderDigest(d);
                 renderDailyPrompt(d);
+                renderMonthlyRecap(d);
                 renderLoveJar(d);
                 renderMomentSong(savedMusic);
                 renderThrowbacks(savedDaily);
@@ -1067,12 +1076,17 @@ final class HomeExtras {
     ((LinearLayout.LayoutParams) card.getLayoutParams()).topMargin = 0;
     LinearLayout promptHead = u.row(8);
     promptHead.setGravity(Gravity.CENTER_VERTICAL);
-    promptHead.addView(u.label("TODAY’S 1-TAP QUESTION"), new LinearLayout.LayoutParams(0, -2, 1));
+    String customBy = prompt.isNull("customBy") ? "" : prompt.optString("customBy", "");
+    String qHeading = "TODAY’S 1-TAP QUESTION" + (customBy.isEmpty() ? "" : " · BY " + SocialFeed.nameOf(customBy).toUpperCase(Locale.US));
+    promptHead.addView(u.label(qHeading), new LinearLayout.LayoutParams(0, -2, 1));
     final JSONArray history = prompt.optJSONArray("history");
+    final JSONArray customQueue = prompt.optJSONArray("customQueue");
     int histCount = history == null ? 0 : history.length();
-    TextView pastLink = u.text(histCount > 0 ? "Past answers (" + histCount + ") ↗" : "Past answers ↗", 11, Ui.PURPLE);
+    int customCount = customQueue == null ? 0 : customQueue.length();
+    String linkLabel = histCount > 0 ? "Archive (" + histCount + ") & Ask" + (customCount > 0 ? " (" + customCount + ")" : "") + " ↗" : "Ask custom & Archive ↗";
+    TextView pastLink = u.text(linkLabel, 11, Ui.PURPLE);
     Compat.font(pastLink, R.font.dm_sans, 600);
-    pastLink.setOnClickListener(v -> openPromptHistoryDialog(history));
+    pastLink.setOnClickListener(v -> openPromptHistoryDialog(history, customQueue));
     promptHead.addView(pastLink);
     card.addView(promptHead);
     u.add(card, u.title(question, 18), 6);
@@ -1232,10 +1246,239 @@ final class HomeExtras {
     });
   }
 
-  private void openPromptHistoryDialog(JSONArray history) {
-    Ui.Sheet sheet = u.sheet("Our Question Archive ♡", "Past daily questions we’ve answered together.");
+  private void renderDigest(JSONObject d) {
+    if (digestSlot == null) return;
+    if (digestDismissed || d == null) {
+      digestSlot.setVisibility(View.GONE);
+      return;
+    }
+    String myActor = actorId(), otherActor = myActor.equals("asnat") ? "youssef" : "asnat";
+    int unreadNotes = 0;
+    JSONArray msgs = d.optJSONArray("messages");
+    if (msgs != null) {
+      for (int i = 0; i < msgs.length(); i++) {
+        JSONObject m = msgs.optJSONObject(i);
+        if (m != null && myActor.equals(m.optString("to")) && m.isNull("closedAt")) unreadNotes++;
+      }
+    }
+    int newVoices = 0;
+    JSONArray voices = d.optJSONArray("voiceNotes");
+    if (voices != null) {
+      for (int i = 0; i < voices.length(); i++) {
+        JSONObject v = voices.optJSONObject(i);
+        if (v == null || !myActor.equals(v.optString("to"))) continue;
+        JSONObject lb = v.optJSONObject("listenedBy");
+        if (lb == null || lb.optString(myActor, "").isEmpty()) newVoices++;
+      }
+    }
+    JSONObject prompt = d.optJSONObject("dailyPrompt");
+    JSONObject ans = prompt == null ? null : prompt.optJSONObject("answers");
+    boolean partnerAnswered = ans != null
+        && ans.optJSONObject(otherActor) != null && ans.optJSONObject(otherActor).optBoolean("answered")
+        && (ans.optJSONObject(myActor) == null || !ans.optJSONObject(myActor).optBoolean("answered"));
+    JSONObject spin = d.optJSONObject("dateSpin");
+    String spinTitle = "";
+    if (spin != null && !spin.optString("title").isEmpty()) {
+      try {
+        long spinMs = Dates.instant(spin.optString("pickedAt", ""));
+        if (spinMs > 0 && System.currentTimeMillis() - spinMs < 36L * 3600L * 1000L) spinTitle = spin.optString("title");
+      } catch (Exception ignored) {}
+    }
+    String sig = unreadNotes + "|" + newVoices + "|" + partnerAnswered + "|" + spinTitle + "|" + myActor;
+    if (sig.equals(lastDigestSignature)) return;
+    lastDigestSignature = sig;
+    digestSlot.removeAllViews();
+    if (unreadNotes == 0 && newVoices == 0 && !partnerAnswered && spinTitle.isEmpty()) {
+      digestSlot.setVisibility(View.GONE);
+      return;
+    }
+    digestSlot.setVisibility(View.VISIBLE);
+    LinearLayout card = u.card(digestSlot, Ui.PALE);
+    ((LinearLayout.LayoutParams) card.getLayoutParams()).topMargin = 0;
+    ((LinearLayout.LayoutParams) card.getLayoutParams()).bottomMargin = u.dp(6);
+    card.setBackground(u.shape(Ui.PALE, 18, 0x266b5cb5));
+    card.setPadding(u.dp(12), u.dp(10), u.dp(12), u.dp(10));
+    LinearLayout head = u.row(8);
+    head.addView(u.label("SINCE YOU WERE LAST HERE"), new LinearLayout.LayoutParams(0, -2, 1));
+    TextView dismissBtn = u.text("Caught up ✓", 11, Ui.PURPLE);
+    Compat.font(dismissBtn, R.font.dm_sans, 600);
+    dismissBtn.setOnClickListener(v -> {
+      digestDismissed = true;
+      digestSlot.setVisibility(View.GONE);
+    });
+    head.addView(dismissBtn);
+    card.addView(head);
+    HorizontalScrollView chipScroll = new HorizontalScrollView(activity);
+    chipScroll.setHorizontalScrollBarEnabled(false);
+    LinearLayout chips = u.row(6);
+    if (unreadNotes > 0) {
+      TextView chip = u.text("💌 " + unreadNotes + " Love Jar " + (unreadNotes == 1 ? "note" : "notes"), 11, Ui.INK);
+      Compat.font(chip, R.font.dm_sans, 600);
+      chip.setPadding(u.dp(10), u.dp(5), u.dp(10), u.dp(5));
+      chip.setBackground(u.shape(Color.WHITE, 100));
+      chip.setOnClickListener(v -> { if (activity instanceof MainActivity) ((MainActivity) activity).openLoveJar(); });
+      chips.addView(chip);
+    }
+    if (newVoices > 0) {
+      TextView chip = u.text("🎙️ " + newVoices + " new voice " + (newVoices == 1 ? "note" : "notes"), 11, Ui.PURPLE);
+      Compat.font(chip, R.font.dm_sans, 600);
+      chip.setPadding(u.dp(10), u.dp(5), u.dp(10), u.dp(5));
+      chip.setBackground(u.shape(Color.WHITE, 100));
+      chip.setOnClickListener(v -> VoiceNotesDialog.show(activity, api, actorId(), this::update));
+      chips.addView(chip);
+    }
+    if (partnerAnswered) {
+      TextView chip = u.text("💭 " + partner() + " answered today’s question", 11, Ui.PURPLE);
+      Compat.font(chip, R.font.dm_sans, 600);
+      chip.setPadding(u.dp(10), u.dp(5), u.dp(10), u.dp(5));
+      chip.setBackground(u.shape(Color.WHITE, 100));
+      chips.addView(chip);
+    }
+    if (!spinTitle.isEmpty()) {
+      TextView chip = u.text("🎲 Tonight’s pick: " + spinTitle, 11, Ui.INK);
+      Compat.font(chip, R.font.dm_sans, 600);
+      chip.setPadding(u.dp(10), u.dp(5), u.dp(10), u.dp(5));
+      chip.setBackground(u.shape(Color.WHITE, 100));
+      chips.addView(chip);
+    }
+    chipScroll.addView(chips);
+    u.add(card, chipScroll, 8);
+  }
+
+  private void renderMonthlyRecap(JSONObject d) {
+    if (recapSlot == null) return;
+    JSONObject recap = d == null ? null : d.optJSONObject("monthlyRecap");
+    String sig = recap == null ? "none" : recap.toString();
+    if (sig.equals(lastRecapSignature)) return;
+    lastRecapSignature = sig;
+    recapSlot.removeAllViews();
+    if (recap == null) {
+      recapSlot.setVisibility(View.GONE);
+      return;
+    }
+    recapSlot.setVisibility(View.VISIBLE);
+    LinearLayout card = u.card(recapSlot, Color.WHITE);
+    ((LinearLayout.LayoutParams) card.getLayoutParams()).topMargin = 0;
+    card.setBackground(u.shape(Color.WHITE, 18, 0xffe6e2f5));
+    card.setPadding(u.dp(14), u.dp(12), u.dp(14), u.dp(12));
+    LinearLayout head = u.row(8);
+    head.addView(u.label("OUR MONTH · " + recap.optString("label", "").toUpperCase(Locale.US)), new LinearLayout.LayoutParams(0, -2, 1));
+    head.addView(u.text(recap.optInt("activeDays", 0) + " active days", 11, Ui.MUTED));
+    card.addView(head);
+    JSONObject h = recap.optJSONObject("hearts");
+    long heartsTotal = h == null ? 0 : h.optLong("total", 0);
+    int qDays = recap.optInt("promptDays", 0);
+    int notesTotal = recap.optInt("loveNotes", 0) + recap.optInt("voiceNotes", 0);
+    int datesDone = recap.optInt("completedPlans", 0) + recap.optInt("completedDates", 0);
+    LinearLayout grid = u.row(6);
+    String[][] tiles = {
+      {String.format(Locale.US, "%,d", heartsTotal), "Hearts ♡"},
+      {String.valueOf(qDays), "Q&A days"},
+      {String.valueOf(notesTotal), "Notes & voice"},
+      {String.valueOf(datesDone), "Dates done"}
+    };
+    for (String[] t : tiles) {
+      LinearLayout tile = u.column();
+      tile.setGravity(Gravity.CENTER);
+      tile.setPadding(u.dp(6), u.dp(7), u.dp(6), u.dp(7));
+      tile.setBackground(u.shape(Ui.BG, 12));
+      TextView val = u.text(t[0], 13, Ui.PURPLE);
+      Compat.font(val, R.font.dm_sans, 700);
+      val.setGravity(Gravity.CENTER);
+      TextView lbl = u.text(t[1], 9, Ui.MUTED);
+      lbl.setGravity(Gravity.CENTER);
+      tile.addView(val);
+      u.add(tile, lbl, 2);
+      grid.addView(tile, new LinearLayout.LayoutParams(0, -2, 1));
+    }
+    u.add(card, grid, 8);
+    JSONObject best = recap.optJSONObject("bestDay");
+    if (best != null && !best.optString("day").isEmpty()) {
+      u.add(card, u.text("Biggest day: " + best.optString("day") + " · " + String.format(Locale.US, "%,d", best.optLong("total", 0)) + " ♡", 11, Ui.MUTED), 7);
+    }
+  }
+
+  private void openPromptHistoryDialog(JSONArray history, JSONArray customQueue) {
+    Dialog dialog = u.fullScreenDialog();
+    LinearLayout outer = u.column();
+    outer.setBackgroundColor(Ui.BG);
+    u.applyWindowInsets(outer, 0, 8, 0, 0);
+    LinearLayout header = u.row(8);
+    header.setPadding(u.dp(20), u.dp(10), u.dp(20), u.dp(10));
+    LinearLayout titles = u.column();
+    titles.addView(u.label("DAILY QUESTION"));
+    u.add(titles, u.title("Custom Questions & Archive", 20), 2);
+    header.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
+    header.addView(u.pillButton("Done", false, dialog::dismiss));
+    outer.addView(header);
+
+    LinearLayout body = u.column();
+    body.setPadding(u.dp(20), u.dp(6), u.dp(20), u.dp(28));
+    LinearLayout form = u.card(body, Color.WHITE);
+    ((LinearLayout.LayoutParams) form.getLayoutParams()).topMargin = 0;
+    form.addView(u.label("ASK A CUSTOM QUESTION"));
+    EditText qInput = u.input("Write a question for both of us to answer…", "", 240, true);
+    CheckBox todayBox = new CheckBox(activity);
+    todayBox.setText("Use for today right now (if unanswered)");
+    todayBox.setTextColor(Ui.INK);
+    Button addBtn = u.button("Add custom question ♡", true, () -> {
+      String qText = qInput.getText().toString().trim();
+      if (qText.isEmpty()) return;
+      heartWriter.execute(() -> {
+        try {
+          api.post("/api/together", OfflineStore.json(
+              "action", "addCustomPrompt",
+              "actor", actorId(),
+              "text", qText,
+              "forToday", todayBox.isChecked(),
+              "operationId", UUID.randomUUID().toString()));
+        } catch (Exception ignored) {}
+        main.post(() -> {
+          Toast.makeText(activity, "Custom question added ♡", Toast.LENGTH_SHORT).show();
+          lastPromptSignature = "";
+          update();
+          flush.run();
+          dialog.dismiss();
+        });
+      });
+    });
+    u.add(form, qInput, 8);
+    u.add(form, todayBox, 6);
+    u.add(form, addBtn, 10);
+
+    if (customQueue != null && customQueue.length() > 0) {
+      u.add(body, u.label("UPCOMING CUSTOM QUESTIONS (" + customQueue.length() + ")"), 18);
+      for (int i = 0; i < customQueue.length(); i++) {
+        JSONObject q = customQueue.optJSONObject(i);
+        if (q == null) continue;
+        final String qId = q.optString("id");
+        LinearLayout qCard = u.card(body, Color.WHITE);
+        LinearLayout qRow = u.row(8);
+        LinearLayout qLeft = u.column();
+        qLeft.addView(u.text("Asked by " + SocialFeed.nameOf(q.optString("by")), 11, Ui.PURPLE));
+        u.add(qLeft, u.text(q.optString("text"), 14, Ui.INK), 4);
+        qRow.addView(qLeft, new LinearLayout.LayoutParams(0, -2, 1));
+        qRow.addView(u.textButton("Remove", () -> heartWriter.execute(() -> {
+          try {
+            api.post("/api/together", OfflineStore.json(
+                "action", "removeCustomPrompt",
+                "actor", actorId(),
+                "id", qId,
+                "operationId", UUID.randomUUID().toString()));
+          } catch (Exception ignored) {}
+          main.post(() -> {
+            lastPromptSignature = "";
+            update();
+            dialog.dismiss();
+          });
+        })));
+        qCard.addView(qRow);
+      }
+    }
+
+    u.add(body, u.label("PAST ANSWERS ARCHIVE"), 18);
     if (history == null || history.length() == 0) {
-      sheet.note("As we answer daily questions together, our past answers will collect here. ♡");
+      u.add(body, u.text("As we answer daily questions together, our past answers will collect here. ♡", 14, Ui.MUTED), 8);
     } else {
       for (int i = 0; i < history.length(); i++) {
         JSONObject item = history.optJSONObject(i);
@@ -1249,14 +1492,18 @@ final class HomeExtras {
         String y = !item.isNull("youssef") && !item.optString("youssef", "").trim().isEmpty()
             ? item.optString("youssef", "").trim()
             : (ans != null && !ans.isNull("youssef") ? ans.optString("youssef", "").trim() : "");
-        StringBuilder sb = new StringBuilder();
-        sb.append(day).append(" · ").append(q);
-        if (!a.isEmpty()) sb.append("\nAsnat: “").append(a).append("”");
-        if (!y.isEmpty()) sb.append("\nYoussef: “").append(y).append("”");
-        sheet.note(sb.toString());
+        LinearLayout hCard = u.card(body, Color.WHITE);
+        hCard.addView(u.text(day, 11, Ui.PURPLE));
+        u.add(hCard, u.title(q, 15), 4);
+        if (!a.isEmpty()) u.add(hCard, u.text("Asnat: “" + a + "”", 14, Ui.INK), 6);
+        if (!y.isEmpty()) u.add(hCard, u.text("Youssef: “" + y + "”", 14, Ui.PURPLE), 4);
       }
     }
-    sheet.show();
+    outer.addView(u.scroll(body), new LinearLayout.LayoutParams(-1, 0, 1));
+    dialog.setContentView(outer);
+    dialog.show();
+    outer.requestApplyInsets();
+    if (dialog.getWindow() != null) dialog.getWindow().setLayout(-1, -1);
   }
 
   private void savePromptToQuotes(String day, String question, String myText, String partnerText) {

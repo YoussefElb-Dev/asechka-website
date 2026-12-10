@@ -16,6 +16,7 @@ import org.json.*;
 final class GamesView extends ScrollView implements GamesClient.Listener, GamesBoard.Host {
   private static final int BG=Ui.BG,PANEL=0xffffffff,INK=Ui.INK,MUTED=Ui.MUTED,ACCENT=Ui.PURPLE;
   private final MainActivity activity;
+  private final ApiClient api;
   private final LinearLayout body;
   final GamesClient client;
   private final GamesAudio audio;
@@ -37,7 +38,7 @@ final class GamesView extends ScrollView implements GamesClient.Listener, GamesB
     this(activity, api, GamesSocket::new);
   }
   GamesView(MainActivity activity,ApiClient api,GamesClient.SocketFactory sockets) {
-    super(activity);this.activity=activity;setFillViewport(true);setBackgroundColor(BG);
+    super(activity);this.activity=activity;this.api=api;setFillViewport(true);setBackgroundColor(BG);
     setClipToPadding(false);setHorizontalScrollBarEnabled(false);
     body=column();body.setPadding(dp(18),dp(20),dp(18),dp(32));addView(body,new ScrollView.LayoutParams(-1,-2));
     audio=new GamesAudio(activity);client=new GamesClient(api,activity.actor(),this,sockets);refresh();
@@ -117,6 +118,7 @@ final class GamesView extends ScrollView implements GamesClient.Listener, GamesB
       }
       add(row,12);
     }
+    CozyGamesDialog.mountSection(activity, api, client, body);
     add(text("Made for two · moves and results stay in your shared room. Games needs a live connection.",12,MUTED,false),22);
   }
 

@@ -134,6 +134,18 @@ export function createTogetherAPI({
       }
       if (url.pathname !== '/api/together') return json({ error: 'Not found.' }, 404);
       if (request.method === 'GET') {
+        const voiceNoteId = url.searchParams.get('voiceNote') || '';
+        if (voiceNoteId) {
+          if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(voiceNoteId)) {
+            return json({ error: 'This voice note couldn’t be found.' }, 400);
+          }
+          const audio = typeof favorites.readVoiceAudio === 'function' ? await favorites.readVoiceAudio(voiceNoteId) : null;
+          if (!audio) return new Response('Not found', { status: 404, headers: privateHeaders });
+          return new Response(audio.bytes, {
+            status: 200,
+            headers: { ...privatePhotoHeaders, 'Content-Type': audio.mime || 'audio/mp4' },
+          });
+        }
         const operation = url.searchParams.get('heartOperation') || '';
         if (operation && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(operation)) {
           return json({ error: 'This heart receipt couldn’t be read.' }, 400);
@@ -148,9 +160,9 @@ export function createTogetherAPI({
         return jsonWithEtag(request, payload);
       }
       if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
-      if (Number(request.headers.get('content-length') || 0) > 440000) return json({ error: 'That picture is a little too big. Choose it again.' }, 413);
+      if (Number(request.headers.get('content-length') || 0) > 480000) return json({ error: 'That upload is a little too big. Choose a smaller one.' }, 413);
       const body = await request.text();
-      if (Buffer.byteLength(body, 'utf8') > 440000) return json({ error: 'That picture is a little too big. Choose it again.' }, 413);
+      if (Buffer.byteLength(body, 'utf8') > 480000) return json({ error: 'That upload is a little too big. Choose a smaller one.' }, 413);
       let input;
       try { input = JSON.parse(body); } catch { return json({ error: 'Please try that little change again.' }, 400); }
       if (isWidgetQuickHeart) {
@@ -170,7 +182,7 @@ export function createTogetherAPI({
       }
       const viewer = input?.actor || (input?.from === 'asechka' ? 'asnat' : input?.from === 'me' ? 'youssef' : '');
       const updated = await favorites.change(input);
-      if (typeof onNotify === 'function' && ['sendHeart', 'sendMessage', 'answerPrompt', 'sendNudge', 'setStatusNote'].includes(input?.action)) {
+      if (typeof onNotify === 'function' && ['sendHeart', 'sendMessage', 'sendVoiceNote', 'answerPrompt', 'addCustomPrompt', 'sendNudge', 'setStatusNote', 'saveDateIdea', 'pickDateIdea'].includes(input?.action)) {
         try {
           onNotify({ action: input.action, actor: viewer || 'youssef', input });
         } catch {}

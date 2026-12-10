@@ -4,13 +4,21 @@ import { readFile } from 'node:fs/promises';
 import { createClient } from 'redis';
 import { UUID, photoPath, dailyMemory } from './daily-memory.js';
 import { addHearts, validHeartDay, saveSharedStreak, HEART_VIBES, setStatusNote, recordNudge } from './heart-counts.js';
-import { checkedPromptChange, applyPromptAnswer } from './daily-prompt.js';
+import { checkedPromptChange, applyPromptAnswer, checkedCustomPrompts, checkedCustomPromptChange, applyCustomPrompt } from './daily-prompt.js';
+import { checkedDateIdeas, checkedDateIdeaChange, applyDateIdeaChange } from './date-ideas.js';
+import { checkedVoiceNotes, checkedVoiceNoteChange, applyVoiceNoteChange } from './voice-notes.js';
 import { primaryDataSecret, resolveDataSecrets } from './crypto-keys.js';
 
 const repo = 'https://api.github.com/repos/YoussefElb-Dev/asechka-website';
 const SHA = /^[a-f0-9]{40}$/;
 const PHOTO_LIMIT = 320000;
-const HOT_ACTIONS = new Set(['sendHeart', 'sendMessage', 'closeMessage', 'pinMessage', 'answerPrompt', 'setStatusNote', 'sendNudge']);
+const HOT_ACTIONS = new Set([
+  'sendHeart', 'sendMessage', 'closeMessage', 'pinMessage', 'answerPrompt',
+  'addCustomPrompt', 'removeCustomPrompt',
+  'setStatusNote', 'sendNudge',
+  'saveDateIdea', 'removeDateIdea', 'pickDateIdea',
+  'sendVoiceNote', 'markVoiceNoteListened', 'removeVoiceNote',
+]);
 const HOT_ENVELOPE = Buffer.from('ASECHKA-TOGETHER-HOT-1');
 const WIDGET_BG_TARGETS = new Set(['all', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
 const WIDGET_BG_LIMIT = 240000;
@@ -42,6 +50,15 @@ export function checkedTogether(data) {
   }
   if (!checkedMessages(data.messages)) {
     throw new TogetherError('Our little messages couldn’t be read. Nothing has been changed.');
+  }
+  if (!checkedCustomPrompts(data.customPrompts)) {
+    throw new TogetherError('Our custom questions couldn’t be read. Nothing has been changed.');
+  }
+  if (!checkedDateIdeas(data.dateIdeas)) {
+    throw new TogetherError('Our date night ideas couldn’t be read. Nothing has been changed.');
+  }
+  if (!checkedVoiceNotes(data.voiceNotes)) {
+    throw new TogetherError('Our voice notes couldn’t be read. Nothing has been changed.');
   }
   return data;
 }
@@ -79,7 +96,13 @@ export function checkedPhoto(value) {
 }
 
 export function checkedTogetherChange(input) {
-  const actions = ['saveItem', 'toggleItem', 'removeItem', 'sendHeart', 'sendMessage', 'closeMessage', 'pinMessage', 'answerPrompt', 'setStatusNote', 'sendNudge'];
+  const actions = [
+    'saveItem', 'toggleItem', 'removeItem', 'sendHeart', 'sendMessage', 'closeMessage', 'pinMessage',
+    'answerPrompt', 'addCustomPrompt', 'removeCustomPrompt',
+    'setStatusNote', 'sendNudge',
+    'saveDateIdea', 'removeDateIdea', 'pickDateIdea',
+    'sendVoiceNote', 'markVoiceNoteListened', 'removeVoiceNote',
+  ];
   if (!input || !actions.includes(input.action) || !UUID.test(input.operationId)) {
     throw new TogetherError('Please try that little change again.', 400);
   }
@@ -101,6 +124,18 @@ export function checkedTogetherChange(input) {
   }
   if (input.action === 'answerPrompt') {
     try { return checkedPromptChange(input); }
+    catch (error) { throw new TogetherError(error.message, error.status || 400); }
+  }
+  if (input.action === 'addCustomPrompt' || input.action === 'removeCustomPrompt') {
+    try { return checkedCustomPromptChange(input); }
+    catch (error) { throw new TogetherError(error.message, error.status || 400); }
+  }
+  if (['saveDateIdea', 'removeDateIdea', 'pickDateIdea'].includes(input.action)) {
+    try { return checkedDateIdeaChange(input); }
+    catch (error) { throw new TogetherError(error.message, error.status || 400); }
+  }
+  if (['sendVoiceNote', 'markVoiceNoteListened', 'removeVoiceNote'].includes(input.action)) {
+    try { return checkedVoiceNoteChange(input); }
     catch (error) { throw new TogetherError(error.message, error.status || 400); }
   }
   if (['sendMessage', 'closeMessage', 'pinMessage'].includes(input.action)) {
@@ -168,6 +203,15 @@ export function changeTogether(base, change, now = new Date()) {
   const data = structuredClone(base), time = now.toISOString();
   if (change.action === 'answerPrompt') {
     try { if (!applyPromptAnswer(data, change, now)) return { data: base, changed: false }; }
+    catch (error) { throw new TogetherError(error.message, error.status || 400); }
+  } else if (change.action === 'addCustomPrompt' || change.action === 'removeCustomPrompt') {
+    try { if (!applyCustomPrompt(data, change, now)) return { data: base, changed: false }; }
+    catch (error) { throw new TogetherError(error.message, error.status || 400); }
+  } else if (['saveDateIdea', 'removeDateIdea', 'pickDateIdea'].includes(change.action)) {
+    try { if (!applyDateIdeaChange(data, change, now)) return { data: base, changed: false }; }
+    catch (error) { throw new TogetherError(error.message, error.status || 400); }
+  } else if (['sendVoiceNote', 'markVoiceNoteListened', 'removeVoiceNote'].includes(change.action)) {
+    try { if (!applyVoiceNoteChange(data, change, now)) return { data: base, changed: false }; }
     catch (error) { throw new TogetherError(error.message, error.status || 400); }
   } else if (['sendMessage', 'closeMessage', 'pinMessage'].includes(change.action)) {
     try { if (!messageChange(data, change, now)) return { data: base, changed: false }; }
@@ -281,6 +325,24 @@ export function mergeHotState(base, hot) {
       }
     }
   }
+  // Custom daily prompt queue: prefer hot when present.
+  if (Array.isArray(hot.customPrompts)) {
+    merged.customPrompts = structuredClone(hot.customPrompts);
+  }
+  // Date Night & Watchlist ideas + latest spin.
+  if (Array.isArray(hot.dateIdeas)) {
+    merged.dateIdeas = structuredClone(hot.dateIdeas);
+  }
+  if (hot.dateSpin !== undefined) {
+    const bMs = Date.parse(merged.dateSpin?.pickedAt || 0) || 0;
+    const hMs = Date.parse(hot.dateSpin?.pickedAt || 0) || 0;
+    if (hot.dateSpin === null && Date.parse(hot.updatedAt || 0) >= Date.parse(base.updatedAt || 0)) merged.dateSpin = null;
+    else if (hot.dateSpin && hMs >= bMs) merged.dateSpin = structuredClone(hot.dateSpin);
+  }
+  // Voice notes metadata.
+  if (Array.isArray(hot.voiceNotes)) {
+    merged.voiceNotes = structuredClone(hot.voiceNotes);
+  }
   if (Array.isArray(hot.bucketList) && (hot.bucketList.length > 0 || (Date.parse(hot.updatedAt || 0) >= Date.parse(base.updatedAt || 0)))) {
     merged.bucketList = structuredClone(hot.bucketList);
   }
@@ -301,6 +363,10 @@ function extractHotState(data) {
     nudges: data.nudges || {},
     messages: data.messages || [],
     dailyPrompts: data.dailyPrompts || {},
+    customPrompts: data.customPrompts || [],
+    dateIdeas: data.dateIdeas || [],
+    dateSpin: data.dateSpin ?? null,
+    voiceNotes: data.voiceNotes || [],
     updatedAt: data.updatedAt || new Date().toISOString(),
   };
 }
@@ -345,6 +411,22 @@ export class GitHubTogetherStore {
   widgetStyleKey(actor) { return `${this.redisPrefix}:widget-style:${actor}`; }
   widgetLatestKey() { return `${this.redisPrefix}:widget-style:_latest`; }
   widgetBgKey(actor, target) { return `${this.redisPrefix}:widget-bg:${actor}:${target}`; }
+  voiceNoteKey(id) { return `${this.redisPrefix}:voice:${id}`; }
+  async saveVoiceAudio(id, mime, audioBase64) {
+    if (!UUID.test(id || '')) throw new TogetherError('Invalid voice note id.', 400);
+    await this._kvSet(this.voiceNoteKey(id), this.sealHot({ mime, b64: audioBase64 }));
+  }
+  async readVoiceAudio(id) {
+    if (!UUID.test(id || '')) return null;
+    const raw = await this._kvGet(this.voiceNoteKey(id));
+    const parsed = this.openHot(raw);
+    if (!parsed || typeof parsed.b64 !== 'string' || !parsed.b64) return null;
+    return { mime: parsed.mime || 'audio/mp4', bytes: Buffer.from(parsed.b64, 'base64') };
+  }
+  async deleteVoiceAudio(id) {
+    if (!UUID.test(id || '')) return;
+    await this._kvDel(this.voiceNoteKey(id));
+  }
   async _kvGet(key) {
     const client = await this.connectRedis().catch(() => null);
     if (client) return client.get(key);
@@ -690,12 +772,18 @@ export class GitHubTogetherStore {
   async change(input) {
     if (!this.writable) throw new TogetherError('Shared saving is still being connected. Try again shortly.');
     const change = checkedTogetherChange(input);
-    // High-frequency state (hearts, vibes, Love Jar notes, daily prompt) writes to Redis
+    if (change.action === 'sendVoiceNote') {
+      await this.saveVoiceAudio(change.operationId, change.mime, change.audioBase64);
+    }
+    // High-frequency state (hearts, vibes, Love Jar notes, voice notes, date ideas, daily prompt) writes to Redis/DO
     // without triggering Git commits or Vercel deployments.
     if (HOT_ACTIONS.has(change.action) && this.hasRedis()) {
       try {
         const updated = await this.changeHotInRedis(change);
-        if (updated) return updated;
+        if (updated) {
+          if (change.action === 'removeVoiceNote') await this.deleteVoiceAudio(change.id).catch(() => {});
+          return updated;
+        }
       } catch (error) {
         if (error instanceof TogetherError && error.status >= 400 && error.status < 500) throw error;
         if (!this.token()) throw error;

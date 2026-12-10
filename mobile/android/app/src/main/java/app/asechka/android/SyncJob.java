@@ -128,6 +128,52 @@ public final class SyncJob extends JobService {
         changed = true;
       }
     }
+
+    JSONArray voices = together.optJSONArray("voiceNotes");
+    if (voices != null) {
+      JSONObject latestVoice = null;
+      for (int i = voices.length() - 1; i >= 0; i--) {
+        JSONObject v = voices.optJSONObject(i);
+        if (v != null && otherActor.equals(v.optString("from"))) {
+          latestVoice = v;
+          break;
+        }
+      }
+      if (latestVoice != null) {
+        String voiceId = latestVoice.optString("id", "");
+        String prevVoice = prefs.getString("notif-last-voice", "");
+        if (!voiceId.isEmpty() && !prevVoice.isEmpty() && !voiceId.equals(prevVoice)) {
+          String cap = latestVoice.optString("caption", "");
+          int dur = latestVoice.optInt("durationSec", 1);
+          postNotification(
+              context,
+              4015,
+              "🎙️ New voice note from " + partnerName,
+              cap.isEmpty() ? dur + "s private voice note in our Love Jar ♡" : cap + " (" + dur + "s)");
+        }
+        if (!voiceId.isEmpty()) {
+          editor.putString("notif-last-voice", voiceId);
+          changed = true;
+        }
+      }
+    }
+
+    JSONObject spin = together.optJSONObject("dateSpin");
+    if (spin != null && otherActor.equals(spin.optString("pickedBy"))) {
+      String spinStamp = spin.optString("pickedAt", "");
+      String prevSpin = prefs.getString("notif-last-spin", "");
+      if (!spinStamp.isEmpty() && !prevSpin.isEmpty() && !spinStamp.equals(prevSpin)) {
+        postNotification(
+            context,
+            4016,
+            "🎲 Tonight’s date spin",
+            partnerName + " spun: " + spin.optString("title", "a surprise date!"));
+      }
+      if (!spinStamp.isEmpty()) {
+        editor.putString("notif-last-spin", spinStamp);
+        changed = true;
+      }
+    }
     if (changed) editor.apply();
   }
 

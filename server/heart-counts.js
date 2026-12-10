@@ -204,18 +204,67 @@ export function pinnedNoteFrom(data) {
   return null;
 }
 
+export function monthlyRecap(data, now = new Date()) {
+  const today = heartDay(now);
+  const monthPrefix = today.slice(0, 7); // YYYY-MM
+  const monthLabel = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${monthPrefix}-15T12:00:00Z`));
+  const daysMap = data?.heartDays || {};
+  let me = 0, asechka = 0, activeDays = 0, bothDays = 0, bestDay = null;
+  for (const [day, row] of Object.entries(daysMap)) {
+    if (!day.startsWith(monthPrefix)) continue;
+    const m = Number(row?.me) || 0;
+    const a = Number(row?.asechka) || 0;
+    const total = m + a;
+    if (total <= 0) continue;
+    me += m;
+    asechka += a;
+    activeDays += 1;
+    if (m > 0 && a > 0) bothDays += 1;
+    if (!bestDay || total > bestDay.total) bestDay = { day, me: m, asechka: a, total };
+  }
+  let promptDays = 0;
+  for (const [day, entry] of Object.entries(data?.dailyPrompts || {})) {
+    if (day.startsWith(monthPrefix) && (entry?.answers?.asnat || entry?.answers?.youssef)) promptDays += 1;
+  }
+  const loveNotes = (Array.isArray(data?.messages) ? data.messages : [])
+    .filter(m => String(m?.day || m?.createdAt || '').startsWith(monthPrefix)).length;
+  const voiceNotes = (Array.isArray(data?.voiceNotes) ? data.voiceNotes : [])
+    .filter(v => String(v?.createdAt || '').startsWith(monthPrefix)).length;
+  const completedPlans = (Array.isArray(data?.bucketList) ? data.bucketList : [])
+    .filter(w => w?.completed && String(w?.completedAt || '').startsWith(monthPrefix)).length;
+  const completedDates = (Array.isArray(data?.dateIdeas) ? data.dateIdeas : [])
+    .filter(d => d?.done && String(d?.doneAt || '').startsWith(monthPrefix)).length;
+  return {
+    month: monthPrefix,
+    label: monthLabel,
+    hearts: { me, asechka, total: me + asechka },
+    activeDays,
+    bothDays,
+    bestDay,
+    promptDays,
+    loveNotes,
+    voiceNotes,
+    completedPlans,
+    completedDates,
+  };
+}
+
 export function publicTogether(data, now = new Date(), operation = '', viewer = '') {
-  const { heartOperations, dailyPrompts, ...visible } = data;
+  const { heartOperations, dailyPrompts, customPrompts, ...visible } = data;
   const receipt = heartOperations?.[operation]?.split('|');
   const heartReceipt = receipt?.length === 3 ? { operationId: operation, from: receipt[0], count: Number(receipt[1]), day: receipt[2] } : null;
   return {
     ...visible,
+    dateIdeas: Array.isArray(data.dateIdeas) ? data.dateIdeas : [],
+    dateSpin: data.dateSpin || null,
+    voiceNotes: Array.isArray(data.voiceNotes) ? data.voiceNotes : [],
     heartStreak: streakPolicy(data.heartStreak),
     streakStatus: { ...sharedStreak(data, heartDay(now)), asOf: now.toISOString() },
     heartVibes: activeHeartVibes(data, now),
     statusNotes: activeStatusNotes(data, now),
     nudges: activeNudges(data, now),
     heartSummary: heartSummary(data, now),
+    monthlyRecap: monthlyRecap(data, now),
     pinnedNote: pinnedNoteFrom(data),
     dailyPrompt: publicDailyPrompt(data, now, viewer),
     heartReceipts: Object.keys(heartOperations || {}).slice(-512),

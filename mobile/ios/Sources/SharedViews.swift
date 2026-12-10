@@ -39,6 +39,7 @@ struct DaysView:View {
                 HeartSendButton()
                 ForEach(["asechka","me"],id:\.self){who in if let date=universe.hearts[who]{Text("\(who=="asechka" ? "Asnat":"Youssef") sent a heart · \(String(date.prefix(10))) ♡").font(.caption).foregroundColor(Palette.muted)}}
             }.card()
+            DateNightSection()
             HStack{Text("Our wish list").font(.title3.weight(.semibold));Spacer();Button{editing=WishSelection(wish:nil)}label:{Image(systemName:"plus").font(.title2).frame(width:44,height:44)}}
             Picker("Plans",selection:$filter){Text("All").tag(0);Text("Still dreaming").tag(1);Text("Made memories").tag(2)}.pickerStyle(.segmented)
             ForEach(universe.wishes.filter{filter==0 || (filter==1 ? $0.completed != true:$0.completed==true)}){wish in

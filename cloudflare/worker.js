@@ -23,7 +23,7 @@ import { createShakespeareAPI } from '../server/shakespeare-api.js';
 import { handleGamesSession } from '../server/games-session-api.js';
 import { createHealthAPI } from '../server/health-api.js';
 import { createBackupAPI } from '../server/backup-api.js';
-import { PushService, notificationForTogetherEvent } from '../server/push-service.js';
+import { PushService, notificationForUniverseEvent } from '../server/push-service.js';
 import { createPushAPI } from '../server/push-api.js';
 import { logError } from '../server/logger.js';
 import { DoKvClient } from './do-kv-client.js';
@@ -139,7 +139,7 @@ function buildHandlers(env, ctx) {
   });
 
   const onNotify = evt => {
-    const note = notificationForTogetherEvent(evt);
+    const note = notificationForUniverseEvent(evt);
     if (!note || !pushService.configured) return;
     const work = pushService.notifyPartner({ fromActor: evt.actor, ...note }).catch(() => {});
     if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(work);
@@ -151,13 +151,13 @@ function buildHandlers(env, ctx) {
     push,
     backup,
     together: createTogetherAPI({ favorites: togetherStore, onNotify, routes: { health, push, backup } }),
-    memories: createMemoriesAPI({ collection: memoriesStore }),
-    music: createMusicAPI({ catalog: sharedMusicCatalog, store: musicStore }),
+    memories: createMemoriesAPI({ collection: memoriesStore, onNotify }),
+    music: createMusicAPI({ catalog: sharedMusicCatalog, store: musicStore, onNotify }),
     journal: createJournalAPI({ collection: journalStore }),
     keepsakes: createKeepsakesAPI({ collection: keepsakesStore }),
-    camera: createCameraAPI({ collection: cameraStore }),
+    camera: createCameraAPI({ collection: cameraStore, onNotify }),
     location: createLocationAPI({ store: locationStore }),
-    vault: createVaultAPI({ collection: vaultStore, storage: locationStore, presence: vaultPresence }),
+    vault: createVaultAPI({ collection: vaultStore, storage: locationStore, presence: vaultPresence, onNotify }),
     translation: createTranslationAPI({ key: geminiKey, models: geminiModels, rateLimiter, fetcher: cfFetch }),
     shakespeare: createShakespeareAPI({ collection: memoriesStore }),
   };

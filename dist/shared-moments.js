@@ -21,8 +21,19 @@ const VIBES = [
 ];
 const VIBE_TTL_MS = 24 * 60 * 60 * 1000;
 
-let shared = null, fingerprint = '', side = '', pendingVibe = { side: '', vibe: '' }, busy = false, filter = 'all', editing = null, returnFocus = null, chosenPhoto = null, photoBusy = false;
+let shared = null, fingerprint = '', side = '', pendingVibe = { side: '', vibe: '' }, busy = false, filter = 'all', dateFilter = 'all', editing = null, returnFocus = null, chosenPhoto = null, photoBusy = false;
 let lastNotified = { heartAt: null, messageId: null, promptAnswered: false, nudgeId: null };
+let cameraDigestInfo = null;
+const LAST_VISIT_KEY = 'asechka-last-visit';
+let lastVisitMs = 0;
+try {
+  const rawVisit = Number(localStorage.getItem(LAST_VISIT_KEY) || 0);
+  lastVisitMs = Number.isFinite(rawVisit) && rawVisit > 0 ? rawVisit : 0;
+} catch {}
+let digestDismissed = false;
+window.addEventListener('pagehide', () => {
+  try { localStorage.setItem(LAST_VISIT_KEY, String(Date.now())); } catch {}
+});
 let notifyEnabled = false;
 let liveSocket = null, liveConnected = false, lastSyncedAt = 0, outboxSending = false;
 try { side = localStorage.getItem('asechka-heart-side') || ''; } catch {}
@@ -351,12 +362,13 @@ function installState(data) {
     localStorage.setItem('asechka-heart-ledger', JSON.stringify({
       version: 1, bucketList: [], hearts: data.hearts, heartDays: data.heartDays, heartVibes: data.heartVibes,
       statusNotes: data.statusNotes, nudges: data.nudges,
-      heartSummary: data.heartSummary, pinnedNote: data.pinnedNote, dailyPrompt: data.dailyPrompt,
+      heartSummary: data.heartSummary, monthlyRecap: data.monthlyRecap, pinnedNote: data.pinnedNote, dailyPrompt: data.dailyPrompt,
+      dateIdeas: data.dateIdeas, dateSpin: data.dateSpin, voiceNotes: data.voiceNotes,
       heartReceipts: data.heartReceipts, heartStreak: data.heartStreak, streakStatus: data.streakStatus, updatedAt: data.updatedAt,
     }));
   } catch {}
-  $$('[data-add-plan]').forEach(button => button.disabled = !isWritable());
-  renderSyncPill(); renderHearts(); renderSummary(); renderPinnedNote(); renderDailyPrompt();
+  $$('[data-add-plan], [data-add-date-idea], [data-date-spin-btn]').forEach(button => button.disabled = !isWritable());
+  renderSyncPill(); renderHearts(); renderSummary(); renderPinnedNote(); renderDailyPrompt(); renderDigestBanner(); renderMonthlyRecap(); renderDateIdeas();
   if (jarDialog?.open) fillJarDialog();
   if (promptHistoryDialog?.open) fillPromptHistoryDialog();
   const next = JSON.stringify(data.bucketList);
@@ -813,7 +825,7 @@ heartSide?.addEventListener('change', () => {
   side = heartSide.value;
   try { localStorage.setItem('asechka-heart-side', side); } catch {}
   const st = $('[data-heart-status]'); if (st) st.textContent = '';
-  renderHearts(); renderDailyPrompt(); loadShared({ quiet: true });
+  renderHearts(); renderDailyPrompt(); renderDigestBanner(); renderDateIdeas(); loadShared({ quiet: true });
 });
 
 $('[data-send-heart]')?.addEventListener('click', event => {
@@ -948,6 +960,123 @@ function fillJarDialog() {
     list.append(card);
   }
   jarDialog.append(list);
+
+  // --- Short Encrypted Voice Notes (15-60s) ---
+  const voiceBox = node('div', 'voice-recorder-box');
+  voiceBox.append(node('strong', '', '🎙️ Voice Notes (up to 60s)'));
+  const voiceCaption = node('input', '');
+  voiceCaption.type = 'text';
+  voiceCaption.maxLength = 120;
+  voiceCaption.placeholder = 'Optional little title (e.g. Goodnight message)…';
+  const voiceStatus = node('span', 'prompt-feedback', '');
+  const voiceTimer = node('span', 'voice-timer', '0:00 / 1:00');
+  const recBtn = node('button', 'hub-action-btn', '● Record voice note');
+  recBtn.type = 'button';
+  recBtn.disabled = !actor || !isWritable() || typeof MediaRecorder === 'undefined';
+  if (typeof MediaRecorder === 'undefined') voiceStatus.textContent = 'Voice recording is not supported in this browser.';
+  let activeRec = null, recStream = null, recTimerId = null, recStartMs = 0, recChunks = [];
+  const stopTracks = () => { try { recStream?.getTracks()?.forEach(t => t.stop()); } catch {} recStream = null; clearInterval(recTimerId); recTimerId = null; };
+  recBtn.onclick = async () => {
+    if (activeRec && activeRec.state === 'recording') {
+      activeRec.stop();
+      return;
+    }
+    try {
+      recStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeCandidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
+      const chosenMime = mimeCandidates.find(m => MediaRecorder.isTypeSupported?.(m)) || '';
+      activeRec = new MediaRecorder(recStream, { ...(chosenMime ? { mimeType: chosenMime } : {}), audioBitsPerSecond: 32000 });
+      recChunks = [];
+      recStartMs = Date.now();
+      recBtn.textContent = '■ Stop & send';
+      voiceStatus.textContent = 'Recording…';
+      recTimerId = setInterval(() => {
+        const sec = Math.min(60, Math.floor((Date.now() - recStartMs) / 1000));
+        voiceTimer.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')} / 1:00`;
+        if (sec >= 60 && activeRec?.state === 'recording') activeRec.stop();
+      }, 250);
+      activeRec.ondataavailable = e => { if (e.data && e.data.size > 0) recChunks.push(e.data); };
+      activeRec.onstop = async () => {
+        const durationSec = Math.max(1, Math.min(60, Math.round((Date.now() - recStartMs) / 1000)));
+        const rawType = (activeRec?.mimeType || chosenMime || 'audio/webm').split(';')[0];
+        stopTracks();
+        activeRec = null;
+        recBtn.textContent = '● Record voice note';
+        const blob = new Blob(recChunks, { type: rawType });
+        if (blob.size < 64) { voiceStatus.textContent = 'Recording was too short — try again.'; return; }
+        if (blob.size > 300000) { voiceStatus.textContent = 'Voice note was slightly over 300 KB — try a shorter clip.'; return; }
+        voiceStatus.textContent = 'Encrypting & saving voice note…';
+        recBtn.disabled = true;
+        try {
+          const dataUrl = await new Promise((resolve, reject) => {
+            const r = new FileReader();
+            r.onload = () => resolve(String(r.result || ''));
+            r.onerror = () => reject(new Error('Could not read audio recording.'));
+            r.readAsDataURL(blob);
+          });
+          const saved = await api('/api/together', {
+            action: 'sendVoiceNote',
+            actor,
+            caption: voiceCaption.value.trim(),
+            durationSec,
+            audio: dataUrl,
+            operationId: uuid(),
+          });
+          voiceCaption.value = '';
+          installState(saved);
+        } catch (err) {
+          voiceStatus.textContent = err.message || 'Could not save voice note.';
+          recBtn.disabled = !actor || !isWritable();
+        }
+      };
+      activeRec.start();
+    } catch {
+      stopTracks();
+      voiceStatus.textContent = 'Microphone permission was blocked.';
+    }
+  };
+  const recRow = node('div', 'voice-controls');
+  recRow.append(recBtn, voiceTimer);
+  voiceBox.append(voiceCaption, recRow, voiceStatus);
+  jarDialog.append(voiceBox);
+
+  const voiceList = node('div', 'jar-list');
+  const voices = [...(shared?.voiceNotes || [])].reverse();
+  for (const v of voices) {
+    const card = node('div', 'voice-note-card');
+    const listened = Boolean(v.listenedBy?.[v.to]);
+    const h = node('div', 'jar-item-head');
+    h.append(
+      node('span', '', `🎙️ ${personName(v.from)} → ${personName(v.to)} · ${v.durationSec}s`),
+      node('span', '', listened ? 'Listened ♡' : (v.to === actor ? 'New ✨' : 'Sent'))
+    );
+    card.append(h);
+    if (v.caption) card.append(node('p', '', v.caption));
+    const audio = document.createElement('audio');
+    audio.controls = true;
+    audio.preload = 'none';
+    audio.src = `/api/together?voiceNote=${encodeURIComponent(v.id)}`;
+    if (actor === v.to && !listened && isWritable()) {
+      audio.addEventListener('play', () => {
+        api('/api/together', { action: 'markVoiceNoteListened', actor, id: v.id, operationId: uuid() })
+          .then(installState).catch(() => {});
+      }, { once: true });
+    }
+    card.append(audio);
+    if (actor && isWritable()) {
+      const acts = node('div', 'jar-item-actions');
+      const del = node('button', 'quiet-link', 'Remove');
+      del.type = 'button';
+      del.onclick = async () => {
+        try { installState(await api('/api/together', { action: 'removeVoiceNote', actor, id: v.id, operationId: uuid() })); }
+        catch (e) { voiceStatus.textContent = e.message; }
+      };
+      acts.append(del);
+      card.append(acts);
+    }
+    voiceList.append(card);
+  }
+  if (voices.length) jarDialog.append(voiceList);
 }
 $$('[data-open-jar]').forEach(btn => btn.addEventListener('click', openLoveJar));
 
@@ -965,7 +1094,8 @@ function renderDailyPrompt() {
 
   if (pill) {
     pill.classList.toggle('is-revealed', Boolean(dp.revealed));
-    pill.textContent = dp.revealed ? 'Revealed ♡' : (mine?.answered || theirs?.answered) ? '1 of 2 answered' : 'New today';
+    const customTag = dp.customBy ? ` · Asked by ${personName(dp.customBy)}` : '';
+    pill.textContent = (dp.revealed ? 'Revealed ♡' : (mine?.answered || theirs?.answered) ? '1 of 2 answered' : 'New today') + customTag;
   }
 
   body.replaceChildren();
@@ -1017,11 +1147,12 @@ function renderDailyPrompt() {
 let promptHistoryDialog;
 function appendPromptHistoryFooter(body, dp) {
   const history = Array.isArray(dp?.history) ? dp.history : [];
+  const queued = Array.isArray(dp?.customQueue) ? dp.customQueue.length : 0;
   const footer = node('div', 'prompt-card-actions');
-  const btn = node('button', 'quiet-link', history.length ? `Past answers (${history.length}) ↗` : 'Past answers archive ↗');
+  const btn = node('button', 'quiet-link', history.length ? `Archive (${history.length}) & Custom Q${queued ? ` (${queued})` : ''} ↗` : 'Ask a custom question & archive ↗');
   btn.type = 'button';
   btn.onclick = () => openPromptHistory();
-  footer.append(node('span', 'pinned-note-meta', history.length ? `${history.length} saved Q&A ${history.length === 1 ? 'day' : 'days'}` : 'Archive of our daily questions'), btn);
+  footer.append(node('span', 'pinned-note-meta', history.length ? `${history.length} saved Q&A ${history.length === 1 ? 'day' : 'days'}` : '90-day zero-repeat cycle'), btn);
   body.append(footer);
 }
 
@@ -1043,6 +1174,55 @@ function fillPromptHistoryDialog() {
   const close = node('button', 'quiet-link', 'Close'); close.type = 'button'; close.onclick = () => promptHistoryDialog.close();
   head.append(close);
   promptHistoryDialog.append(head);
+
+  const actor = actorFromSide(side);
+  const customBox = node('form', 'custom-prompt-box');
+  customBox.append(node('strong', '', '✨ Ask a custom question for our daily prompt'));
+  const qInput = node('textarea', '');
+  qInput.rows = 2; qInput.maxLength = 240; qInput.required = true;
+  qInput.placeholder = 'Write a question you want both of us to answer…';
+  const forTodayLabel = node('label', 'jar-mode-row');
+  const forTodayCheck = Object.assign(document.createElement('input'), { type: 'checkbox' });
+  forTodayLabel.append(forTodayCheck, document.createTextNode(' Use for today right now (if unanswered)'));
+  const qRow = node('div', 'prompt-form-row');
+  const qStatus = node('span', 'prompt-feedback', actor ? '' : 'Choose your side on Home first.');
+  const qBtn = node('button', 'hub-action-btn', 'Add question ♡');
+  qBtn.type = 'submit'; qBtn.disabled = !actor || !isWritable();
+  qRow.append(qStatus, qBtn);
+  customBox.append(qInput, forTodayLabel, qRow);
+  customBox.onsubmit = async e => {
+    e.preventDefault();
+    if (!actor || !qInput.value.trim()) return;
+    qBtn.disabled = true; qStatus.textContent = 'Adding…';
+    try {
+      const saved = await api('/api/together', { action: 'addCustomPrompt', actor, text: qInput.value.trim(), forToday: forTodayCheck.checked, operationId: uuid() });
+      qInput.value = '';
+      installState(saved);
+    } catch (err) { qStatus.textContent = err.message; qBtn.disabled = false; }
+  };
+  promptHistoryDialog.append(customBox);
+
+  const queue = Array.isArray(shared?.dailyPrompt?.customQueue) ? shared.dailyPrompt.customQueue : [];
+  if (queue.length) {
+    const qList = node('div', 'jar-list');
+    qList.append(node('strong', '', `Upcoming custom questions (${queue.length})`));
+    for (const q of queue) {
+      const row = node('div', 'jar-item');
+      const h = node('div', 'jar-item-head');
+      h.append(node('span', '', `Asked by ${personName(q.by)}`), node('span', '', 'Queued'));
+      row.append(h, node('p', '', q.text));
+      if (actor && isWritable()) {
+        const rm = node('button', 'quiet-link', 'Remove'); rm.type = 'button';
+        rm.onclick = async () => {
+          try { installState(await api('/api/together', { action: 'removeCustomPrompt', actor, id: q.id, operationId: uuid() })); }
+          catch (err) { qStatus.textContent = err.message; }
+        };
+        const acts = node('div', 'jar-item-actions'); acts.append(rm); row.append(acts);
+      }
+      qList.append(row);
+    }
+    promptHistoryDialog.append(qList);
+  }
 
   const history = Array.isArray(shared?.dailyPrompt?.history) ? shared.dailyPrompt.history : [];
   const list = node('div', 'prompt-history-list');
@@ -1144,7 +1324,13 @@ async function loadCameraBadge() {
     if (!roll) { badge.hidden = true; return; }
     const cap = roll.capacity || 8;
     const actor = actorFromSide(side);
-    if (roll.shots.length >= cap || roll.sundayReady) {
+    cameraDigestInfo = {
+      shots: roll.shots.length,
+      cap,
+      ready: Boolean(roll.shots.length >= cap || roll.sundayReady),
+      lastShotActor: roll.lastShotActor || null,
+    };
+    if (cameraDigestInfo.ready) {
       badge.textContent = 'Ready!'; badge.hidden = false;
     } else if (actor && roll.lastShotActor && roll.lastShotActor !== actor) {
       badge.textContent = `${roll.shots.length}/${cap}`; badge.hidden = false;
@@ -1153,8 +1339,228 @@ async function loadCameraBadge() {
     } else {
       badge.hidden = true;
     }
+    renderDigestBanner();
   } catch { badge.hidden = true; }
 }
+
+// --- Since You Were Last Here Digest ---
+function renderDigestBanner() {
+  const host = $('[data-digest-banner]');
+  if (!host || !shared || digestDismissed) { if (host) host.hidden = true; return; }
+  const actor = actorFromSide(side);
+  const partner = actor === 'asnat' ? 'youssef' : actor === 'youssef' ? 'asnat' : '';
+  const partnerSide = side === 'me' ? 'asechka' : side === 'asechka' ? 'me' : '';
+  const chips = [];
+
+  const unreadNotes = (shared.messages || []).filter(m => !m.closedAt && (!actor || m.to === actor)).length;
+  if (unreadNotes > 0) {
+    const btn = node('button', 'digest-chip', `💌 ${unreadNotes} Love Jar ${unreadNotes === 1 ? 'note' : 'notes'}`);
+    btn.type = 'button'; btn.onclick = openLoveJar; chips.push(btn);
+  }
+  const unlistenedVoices = (shared.voiceNotes || []).filter(v => actor ? (v.to === actor && !v.listenedBy?.[actor]) : !Object.keys(v.listenedBy || {}).length).length;
+  if (unlistenedVoices > 0) {
+    const btn = node('button', 'digest-chip', `🎙️ ${unlistenedVoices} new voice ${unlistenedVoices === 1 ? 'note' : 'notes'}`);
+    btn.type = 'button'; btn.onclick = openLoveJar; chips.push(btn);
+  }
+  if (partner && shared.dailyPrompt?.answers?.[partner]?.answered && !shared.dailyPrompt?.answers?.[actor]?.answered) {
+    const a = node('a', 'digest-chip', `💭 ${personName(partner)} answered today’s question`);
+    a.href = '#daily-prompt-card'; chips.push(a);
+  }
+  if (cameraDigestInfo?.ready) {
+    const a = node('a', 'digest-chip', '📷 Film roll ready to develop!');
+    a.href = '/camera.html'; chips.push(a);
+  } else if (cameraDigestInfo?.shots && actor && cameraDigestInfo.lastShotActor === partner) {
+    const a = node('a', 'digest-chip', `📷 ${personName(partner)} took a shot (${cameraDigestInfo.shots}/${cameraDigestInfo.cap})`);
+    a.href = '/camera.html'; chips.push(a);
+  }
+  if (shared.dateSpin && shared.dateSpin.pickedAt && (Date.now() - Date.parse(shared.dateSpin.pickedAt)) < 36 * 3600 * 1000) {
+    const a = node('a', 'digest-chip', `🎲 Tonight’s pick: ${shared.dateSpin.title}`);
+    a.href = '/together.html#date-night'; chips.push(a);
+  }
+  if (partnerSide && lastVisitMs > 0) {
+    const sentMs = Date.parse(shared.hearts?.[partnerSide]?.sentAt || '');
+    if (Number.isFinite(sentMs) && sentMs > lastVisitMs) {
+      const a = node('a', 'digest-chip', `♡ ${personName(partner)} left you a heart`);
+      a.href = '#our-days'; chips.push(a);
+    }
+  }
+  if (!chips.length) { host.hidden = true; return; }
+  host.hidden = false;
+  host.replaceChildren();
+  const group = node('div', 'digest-items');
+  group.append(node('strong', '', 'Since you were last here:'), ...chips);
+  const doneBtn = node('button', 'quiet-link', 'Caught up ✓');
+  doneBtn.type = 'button';
+  doneBtn.onclick = () => {
+    digestDismissed = true;
+    lastVisitMs = Date.now();
+    try { localStorage.setItem(LAST_VISIT_KEY, String(lastVisitMs)); } catch {}
+    host.hidden = true;
+  };
+  host.append(group, doneBtn);
+}
+
+// --- Our Month Monthly Recap ---
+function renderMonthlyRecap() {
+  const host = $('[data-monthly-recap]');
+  const pill = $('[data-monthly-month]');
+  if (!host) return;
+  const recap = shared?.monthlyRecap;
+  if (!recap) return;
+  if (pill) pill.textContent = recap.label || recap.month || 'This month';
+  host.replaceChildren();
+  const grid = node('div', 'monthly-recap-stats');
+  const stats = [
+    { v: (recap.hearts?.total || 0).toLocaleString(), l: `Hearts (${recap.bothDays || 0} days together)` },
+    { v: String(recap.activeDays || 0), l: 'Active days this month' },
+    { v: String(recap.promptDays || 0), l: 'Daily questions answered' },
+    { v: String((recap.loveNotes || 0) + (recap.voiceNotes || 0)), l: `Love notes & ${recap.voiceNotes || 0} voice` },
+    { v: String((recap.completedPlans || 0) + (recap.completedDates || 0)), l: 'Wishes & dates done ♡' },
+  ];
+  for (const s of stats) {
+    const box = node('div', 'monthly-stat');
+    box.append(node('strong', '', s.v), node('span', '', s.l));
+    grid.append(box);
+  }
+  host.append(grid);
+  if (recap.bestDay) {
+    host.append(node('p', 'pinned-note-meta', `Biggest day in ${recap.label}: ${dateText(recap.bestDay.day)} (${Number(recap.bestDay.total || 0).toLocaleString()} ♡)`));
+  }
+}
+
+// --- Date Night & Watchlist + Spinner (together.html) ---
+const DATE_CAT_LABELS = { movie: '🎬 Movie', show: '📺 Show', date: '🌙 Date', food: '🍜 Food', cozy: '🕯 Cozy' };
+let dateIdeaDialog = null;
+function renderDateIdeas() {
+  const host = $('#date-ideas-list');
+  if (!host) return;
+  const ideas = Array.isArray(shared?.dateIdeas) ? shared.dateIdeas : [];
+  const spinBanner = $('[data-date-spin-result]');
+  if (spinBanner) {
+    const sp = shared?.dateSpin;
+    if (sp && sp.title) {
+      spinBanner.hidden = false;
+      spinBanner.textContent = `🎲 Tonight’s spin: ${DATE_CAT_LABELS[sp.category] || '✧'} “${sp.title}”${sp.note ? ` — ${sp.note}` : ''} · spun by ${personName(sp.pickedBy)}`;
+    } else {
+      spinBanner.hidden = true;
+    }
+  }
+  host.replaceChildren();
+  const filtered = ideas.filter(item => dateFilter === 'all' || item.category === dateFilter);
+  if (!filtered.length) {
+    host.append(node('p', 'bucket-filter-empty', ideas.length ? 'No ideas in this category yet — add one or view All.' : 'Add movies, shows, food spots, or cozy date nights and spin for tonight! ♡'));
+    return;
+  }
+  const actor = actorFromSide(side) || 'youssef';
+  for (const item of [...filtered].sort((a, b) => Number(a.done) - Number(b.done))) {
+    const card = node('article', `date-idea-card${item.done ? ' is-done' : ''}`);
+    const h = node('div', 'date-idea-head');
+    h.append(node('span', '', DATE_CAT_LABELS[item.category] || item.category), node('span', '', item.done ? 'Done ♡' : 'Up next'));
+    card.append(h, node('h3', '', item.title));
+    if (item.note) card.append(node('p', 'date-idea-note', item.note));
+    if (item.done) {
+      for (const who of ['asnat', 'youssef']) {
+        const row = node('div', 'star-row');
+        row.append(node('span', '', `${personName(who)}:`));
+        const current = Number(item.ratings?.[who] || 0);
+        for (let s = 1; s <= 5; s++) {
+          const sb = node('button', `star-btn${s <= current ? ' is-on' : ''}`, '★');
+          sb.type = 'button';
+          sb.disabled = !isWritable();
+          sb.setAttribute('aria-label', `Rate ${item.title} ${s} stars for ${personName(who)}`);
+          sb.onclick = async () => {
+            try {
+              installState(await api('/api/together', {
+                action: 'saveDateIdea', actor: who, id: item.id, title: item.title, category: item.category,
+                note: item.note || '', done: true, ratings: { [who]: s }, operationId: uuid(),
+              }));
+            } catch (e) { notice(e.message, e); }
+          };
+          row.append(sb);
+        }
+        card.append(row);
+      }
+    }
+    const acts = node('div', 'jar-item-actions');
+    const toggleBtn = node('button', 'quiet-link', item.done ? 'Move to up next' : 'Mark done & rate ★');
+    toggleBtn.type = 'button'; toggleBtn.disabled = !isWritable();
+    toggleBtn.onclick = async () => {
+      try {
+        installState(await api('/api/together', {
+          action: 'saveDateIdea', actor, id: item.id, title: item.title, category: item.category,
+          note: item.note || '', done: !item.done, operationId: uuid(),
+        }));
+      } catch (e) { notice(e.message, e); }
+    };
+    const editBtn = node('button', 'quiet-link', 'Edit'); editBtn.type = 'button'; editBtn.disabled = !isWritable();
+    editBtn.onclick = () => openDateIdeaDialog(item);
+    const rmBtn = node('button', 'quiet-link', 'Remove'); rmBtn.type = 'button'; rmBtn.disabled = !isWritable();
+    rmBtn.onclick = async () => {
+      try { installState(await api('/api/together', { action: 'removeDateIdea', actor, id: item.id, operationId: uuid() })); }
+      catch (e) { notice(e.message, e); }
+    };
+    acts.append(toggleBtn, editBtn, rmBtn);
+    card.append(acts);
+    host.append(card);
+  }
+}
+
+function openDateIdeaDialog(item = null) {
+  if (!dateIdeaDialog) {
+    dateIdeaDialog = node('dialog', 'jar-dialog');
+    dateIdeaDialog.setAttribute('aria-label', 'Date night idea');
+    document.body.append(dateIdeaDialog);
+  }
+  dateIdeaDialog.replaceChildren();
+  const head = node('div', 'hub-card-top');
+  head.append(node('h2', 'hub-card-heading', item ? 'Edit date night idea' : 'Add a date night or watchlist idea'));
+  const close = node('button', 'quiet-link', 'Close'); close.type = 'button'; close.onclick = () => dateIdeaDialog.close(); head.append(close);
+  dateIdeaDialog.append(head);
+  const form = node('form', 'jar-form');
+  const titleIn = Object.assign(document.createElement('input'), { type: 'text', maxLength: 120, required: true, placeholder: 'e.g. Studio Ghibli movie marathon, ramen spot…', value: item?.title || '' });
+  const catSel = document.createElement('select');
+  for (const [val, label] of Object.entries(DATE_CAT_LABELS)) {
+    const opt = document.createElement('option'); opt.value = val; opt.textContent = label; catSel.append(opt);
+  }
+  catSel.value = item?.category || 'date';
+  const noteIn = Object.assign(document.createElement('textarea'), { rows: 2, maxLength: 400, placeholder: 'Optional note, link, or vibe…', value: item?.note || '' });
+  const status = node('p', 'prompt-feedback', '');
+  const submit = node('button', 'hub-action-btn', item ? 'Save changes ♡' : 'Add to our list ♡'); submit.type = 'submit';
+  form.append(titleIn, catSel, noteIn, submit, status);
+  form.onsubmit = async e => {
+    e.preventDefault();
+    submit.disabled = true; status.textContent = 'Saving…';
+    try {
+      const saved = await api('/api/together', {
+        action: 'saveDateIdea', actor: actorFromSide(side) || 'youssef',
+        ...(item?.id ? { id: item.id } : {}),
+        title: titleIn.value.trim(), category: catSel.value, note: noteIn.value.trim(),
+        done: Boolean(item?.done), operationId: uuid(),
+      });
+      installState(saved);
+      dateIdeaDialog.close();
+    } catch (err) { status.textContent = err.message; submit.disabled = false; }
+  };
+  dateIdeaDialog.append(form);
+  if (!dateIdeaDialog.open) dateIdeaDialog.showModal();
+  titleIn.focus();
+}
+
+$$('[data-date-filter]').forEach(btn => btn.addEventListener('click', () => {
+  dateFilter = btn.dataset.dateFilter || 'all';
+  $$('[data-date-filter]').forEach(other => other.setAttribute('aria-pressed', String(other === btn)));
+  renderDateIdeas();
+}));
+$$('[data-add-date-idea]').forEach(btn => btn.addEventListener('click', () => openDateIdeaDialog(null)));
+$$('[data-date-spin-btn]').forEach(btn => btn.addEventListener('click', async () => {
+  if (!isWritable()) return;
+  btn.disabled = true;
+  try {
+    const saved = await api('/api/together', { action: 'pickDateIdea', actor: actorFromSide(side) || 'youssef', category: dateFilter, operationId: uuid() });
+    installState(saved);
+  } catch (err) { notice(err.message, err); }
+  finally { btn.disabled = !isWritable(); }
+}));
 
 // --- Opt-in Web Notifications + Web Push (VAPID) ---
 function b64uToUint8(base64url) {
@@ -1359,7 +1765,7 @@ function openPhoto(item) {
 $('#close-bucket-photo')?.addEventListener('click', () => $('#bucket-lightbox').close());
 $('#bucket-lightbox')?.addEventListener('close', () => { document.body.classList.remove('shared-dialog-open'); returnFocus?.focus({ preventScroll: true }); });
 
-renderSyncPill(); connectLiveSync(); loadShared(); loadMemory(); loadMomentSong(); loadCameraBadge(); renderHearts(); renderPinnedNote(); renderDailyPrompt(); queueHeartFlush(); flushTogetherOutbox();
+renderSyncPill(); connectLiveSync(); loadShared(); loadMemory(); loadMomentSong(); loadCameraBadge(); renderHearts(); renderPinnedNote(); renderDailyPrompt(); renderDigestBanner(); renderMonthlyRecap(); renderDateIdeas(); queueHeartFlush(); flushTogetherOutbox();
 setInterval(() => { if (!document.hidden && !busy && !heartSending && !dialog?.open) { loadShared({ quiet: true }); queueHeartFlush(); flushTogetherOutbox(); } }, 8000);
 setInterval(() => { if (!document.hidden && !busy) { loadMemory(); loadMomentSong(); loadCameraBadge(); } }, 120000);
 window.addEventListener('focus', () => { if (!busy && !dialog?.open) { connectLiveSync(); loadShared({ quiet: true }); queueHeartFlush(40); flushTogetherOutbox(); loadMemory(); loadMomentSong(); loadCameraBadge(); } });

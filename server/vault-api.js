@@ -6,7 +6,7 @@ import { GitHubVaultStore,vaultSummary,CHUNK_SIZE,MAX_FILE,mediaTypes } from './
 import { TogetherError } from './together-store.js';
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const digest=v=>createHash('sha256').update(v).digest('hex');
-export function createVaultAPI({collection=new GitHubVaultStore(),storage=new RedisLocationStore(),presence=new VaultPresence({storage}),now=Date.now}={}){
+export function createVaultAPI({collection=new GitHubVaultStore(),storage=new RedisLocationStore(),presence=new VaultPresence({storage}),now=Date.now,onNotify=null}={}){
   return async request=>{
     const url=new URL(request.url);url.pathname='/api/vault';url.searchParams.delete('__vault');request=new Request(url,request);const denied=await authorize(request);if(denied)return denied;
     const json=(v,status=200)=>Response.json(v,{status,headers:privateHeaders}),session=digest(request.headers.get('cookie')||'');
@@ -23,9 +23,9 @@ export function createVaultAPI({collection=new GitHubVaultStore(),storage=new Re
       const reader=request.body?.getReader();if(!reader)return json({error:'Choose a vault action.'},400);let size=0;const parts=[];try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>370000){await reader.cancel();return json({error:'Upload this file in smaller pieces.'},413);}parts.push(Buffer.from(value));}}finally{reader.releaseLock();}
       let input;try{input=JSON.parse(Buffer.concat(parts).toString());}catch{return json({error:'Choose a vault action.'},400);}
       if(!input||!['asnat','youssef'].includes(input.actor))throw new LocationError('Choose your profile.');
-      if(input.action==='challenge'){const {v}=await find(input.vaultId);if(Date.parse(v.opensAt)>now())throw new LocationError('Wait until the vault’s opening date.',403);return json(await presence.create(input,session));}
+      if(input.action==='challenge'){const {v}=await find(input.vaultId);if(Date.parse(v.opensAt)>now())throw new LocationError('Wait until the vault’s opening date.',403);const ch=await presence.create(input,session);if(typeof onNotify==='function'){try{onNotify({action:'vaultChallenge',actor:input.actor,input});}catch{}}return json(ch);}
       if(['join','pulse','leave'].includes(input.action))return json(await presence.change(input,session));
-      if(['create','note'].includes(input.action))return json({...vaultSummary(await collection.change(input),now()),serverTime:now(),writable:true});
+      if(['create','note'].includes(input.action)){const updated=await collection.change(input);if(typeof onNotify==='function'){try{onNotify({action:input.action==='create'?'vaultCreate':'vaultNote',actor:input.actor,input});}catch{}}return json({...vaultSummary(updated,now()),serverTime:now(),writable:true});}
       if(!['upload','finishUpload'].includes(input.action)||!UUID.test(input.fileId||'')||!UUID.test(input.vaultId||''))throw new LocationError('Choose a vault action.');
       const {d,v}=await find(input.vaultId);if(v.files.some(f=>f.id===input.fileId))return json({...vaultSummary(d,now()),complete:true});
       if(Date.parse(v.opensAt)<=now())throw new LocationError('The date has arrived. This vault is sealed against additions.',409);

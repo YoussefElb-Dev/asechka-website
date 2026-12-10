@@ -2,6 +2,20 @@
 
 All notable releases for Asechka (Web, Cloudflare Worker, iPhone, and Android).
 
+## [3.3.0] - 2026-12-10
+
+### New Together Features (Web, iPhone & Android)
+- Added private encrypted Voice Notes (15-60s) inside our Love Jar with instant recording, playback, and listened badges.
+- Added Shared Date Night & Watchlist with a Tonight Spinner and dual 1-5 star ratings.
+- Added a Home "Since you were last here" digest and Monthly Recap card celebrating hearts, Q&A days, notes, and completed dates.
+- Added Cozy Mini-Games (Photo Memory Match from our album, How Well Do You Know Us quiz, and Wordle Duel) plus a live room scoreboard.
+- Upgraded Daily Questions with a deterministic non-repeating shuffled cycle, custom partner-written questions, and full past answers archive.
+
+### Polish, Push & Reliability
+- Expanded real-time Web Push & native alerts across Camera rolls, Time Vault, Song of the Moment, Memories, Voice Notes, Custom Prompts, and Date Spins, plus native device registration on `/api/push`.
+- Upgraded PWA offline support (`asechka-shell-v330` network-first HTML fallback), Global Search (30s TTL, manual refresh, Film Roll/Date Ideas/Voice Notes/Prompt archive coverage, deep-link highlight), and added a Printable Scrapbook view (`/api/backup?format=scrapbook`).
+- Modularized Android UI screens (`VoiceNotesDialog`, `DateNightSection`, `CozyGamesDialog`, `TranslatorTab`) and kept verified v1/v2/v3 APK installer compatibility.
+
 ## [3.2.2] - 2026-12-06
 
 ### Android Installer Compatibility

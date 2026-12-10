@@ -70,6 +70,7 @@ struct GamesView: View {
                                 .accessibilityIdentifier("games.card.\(kind.rawValue)")
                         }
                     }
+                    CozyGamesSection(store: store)
                 }
             }.padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 112).frame(maxWidth: 920)
                 .frame(maxWidth: .infinity)

@@ -74,6 +74,12 @@ struct DailyPromptHistoryItem: Codable, Identifiable, Equatable {
         try c.encodeIfPresent(youssef, forKey: .youssef)
     }
 }
+struct CustomPromptItem: Codable, Identifiable, Equatable {
+    var id: String
+    var text: String
+    var by: String
+    var createdAt: String?
+}
 struct DailyPromptAnswer: Codable, Equatable {
     var answered: Bool
     var answeredAt: String?
@@ -82,9 +88,71 @@ struct DailyPromptAnswer: Codable, Equatable {
 struct DailyPromptState: Codable, Equatable {
     var day: String
     var prompt: String
+    var customBy: String?
     var revealed: Bool
     var answers: [String: DailyPromptAnswer]
     var history: [DailyPromptHistoryItem]?
+    var customQueue: [CustomPromptItem]?
+}
+struct DateIdeaRatings: Codable, Equatable {
+    var asnat: Int?
+    var youssef: Int?
+}
+struct DateIdea: Codable, Identifiable, Equatable {
+    var id: String
+    var title: String
+    var category: String
+    var note: String?
+    var addedBy: String?
+    var done: Bool
+    var doneAt: String?
+    var ratings: DateIdeaRatings?
+    var createdAt: String?
+    var updatedAt: String?
+    var revision: String?
+}
+struct DateSpin: Codable, Equatable {
+    var id: String?
+    var ideaId: String?
+    var title: String
+    var category: String
+    var note: String?
+    var pickedBy: String
+    var pickedAt: String?
+}
+struct VoiceNote: Codable, Identifiable, Equatable {
+    var id: String
+    var from: String
+    var to: String
+    var caption: String?
+    var durationSec: Int
+    var mime: String
+    var createdAt: String
+    var listenedBy: [String: String]?
+}
+struct MonthlyRecapHearts: Codable, Equatable {
+    var me: Int
+    var asechka: Int
+    var total: Int
+}
+struct MonthlyRecapBestDay: Codable, Equatable {
+    var day: String
+    var me: Int
+    var asechka: Int
+    var total: Int
+}
+struct MonthlyRecap: Codable, Equatable {
+    var month: String
+    var label: String
+    var hearts: MonthlyRecapHearts
+    var activeDays: Int
+    var bothDays: Int
+    var bestDay: MonthlyRecapBestDay?
+    var promptDays: Int
+    var loveNotes: Int
+    var voiceNotes: Int
+    var completedPlans: Int
+    var completedDates: Int
 }
 enum PhotoCollection: String, Codable, CaseIterable, Identifiable {
     case memories, photography

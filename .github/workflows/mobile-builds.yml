@@ -113,6 +113,10 @@ jobs:
           cp "mobile/android/app/build/outputs/apk/$VARIANT/app-$VARIANT.apk" "output/$APK_NAME"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "output/$APK_NAME"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "output/$APK_NAME" > output/APK-info.txt
+          if "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump resources "output/$APK_NAME" | grep -q 'type ?1'; then
+            echo 'Broken resources.arsc detected (type ?1) — aborting unparseable APK!' >&2
+            exit 1
+          fi
           python3 mobile/tools/verify-games.py --apk "output/$APK_NAME" --badging output/APK-info.txt
           if [ "$VARIANT" = debug ]; then
             printf '%s\n' 'Installable DEBUG APK: ANDROID_SIGNING was absent. Uses the Android debug identity; cannot update an existing release-signed install. Back up local data before removing an existing app. Configure the original ANDROID_SIGNING secret for update-compatible release APKs.' > output/INSTALL.txt

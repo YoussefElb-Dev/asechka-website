@@ -54,7 +54,7 @@ public final class ApiClient {
 
   String userAgent() {
     if (cachedUserAgent != null) return cachedUserAgent;
-    String version = "3.2.2";
+    String version = "3.3.0";
     try {
       String name = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName;
       if (name != null && !name.isEmpty()) version = name;
@@ -240,6 +240,38 @@ public final class ApiClient {
   }
 
   public JSONObject location(JSONObject body) throws Exception {return json("/api/location",body==null?"GET":"POST",body==null?null:body.toString(),body==null?null:"application/json");}
+
+  public void registerPushDevice(String actor) {
+    if (!connected() || !signedIn() || actor == null || actor.isEmpty()) return;
+    try {
+      SharedPreferences p = context.getSharedPreferences("preferences", Context.MODE_PRIVATE);
+      String deviceId = p.getString("native-push-device-id", "");
+      if (deviceId.isEmpty()) {
+        deviceId = "android-" + UUID.randomUUID().toString();
+        p.edit().putString("native-push-device-id", deviceId).apply();
+      }
+      JSONObject body = OfflineStore.json(
+          "action", "registerDevice",
+          "actor", actor,
+          "platform", "android",
+          "token", deviceId);
+      json("/api/push", "POST", body.toString(), "application/json");
+    } catch (Exception ignored) {
+    }
+  }
+
+  public byte[] voiceAudio(String id) throws Exception {
+    if (id == null || id.isEmpty()) throw new IOException("Voice note not found.");
+    String key = "voice:" + id;
+    byte[] saved = store.bytes(key);
+    if (saved != null && saved.length >= 64) return saved;
+    if (!connected() || !signedIn()) throw new IOException("Connect to listen to this voice note.");
+    byte[] fetched = exchange("/api/together?voiceNote=" + URLEncoder.encode(id, "UTF-8"), "GET", null, null, 400 * 1024);
+    if (fetched == null || fetched.length < 64) throw new IOException("Voice note unavailable.");
+    store.bytes(key, fetched);
+    return fetched;
+  }
+
   synchronized String webCookie(){return signedIn()?cookie:"";}
   public JSONObject post(String path, JSONObject body) throws Exception {
     if (!canOpen()) throw new ApiError("Open our little door again.", 401);
@@ -323,7 +355,22 @@ public final class ApiClient {
             JSONObject candidate = items.getJSONObject(i);
             if (candidate.optString("status").equals("pending")
                 && candidate.optString("path").equals("/api/together")
-                && java.util.Arrays.asList("sendHeart", "sendMessage", "closeMessage", "pinMessage", "answerPrompt")
+                && java.util.Arrays.asList(
+                        "sendHeart",
+                        "sendMessage",
+                        "closeMessage",
+                        "pinMessage",
+                        "answerPrompt",
+                        "addCustomPrompt",
+                        "removeCustomPrompt",
+                        "setStatusNote",
+                        "sendNudge",
+                        "saveDateIdea",
+                        "removeDateIdea",
+                        "pickDateIdea",
+                        "sendVoiceNote",
+                        "markVoiceNoteListened",
+                        "removeVoiceNote")
                     .contains(candidate.getJSONObject("body").optString("action"))) {
               entry = candidate;
               break;
@@ -654,6 +701,7 @@ public final class ApiClient {
     if (cleanPath.equals("/api/memories")) connection.setRequestProperty("X-Asechka-Memories", "1");
     if (cleanPath.equals("/api/together")) connection.setRequestProperty("X-Asechka-Together", "1");
     if (cleanPath.equals("/api/games-session")) connection.setRequestProperty("X-Asechka-Games", "1");
+    if (cleanPath.equals("/api/push")) connection.setRequestProperty("X-Asechka-Push", "1");
     if (cleanPath.equals("/api/translation"))
       connection.setRequestProperty("X-Asechka-Translation", "1");
     try {

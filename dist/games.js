@@ -174,7 +174,41 @@ function renderCatalog() {
   }
 }
 
+function renderHeadToHead() {
+  const host = $('#games-h2h-banner');
+  if (!host) return;
+  let asnatWins = 0, youssefWins = 0, draws = 0;
+  for (const room of rooms) {
+    if (Array.isArray(room.players) && Array.isArray(room.scores) && room.players.length === 2) {
+      for (let i = 0; i < 2; i++) {
+        const sc = Number(room.scores[i] || 0);
+        if (room.players[i]?.actor === 'asnat') asnatWins += sc;
+        else if (room.players[i]?.actor === 'youssef') youssefWins += sc;
+      }
+    }
+    if (room.status === 'finished' && (room.result === 'draw' || room.state?.winner === 'draw')) draws += 1;
+  }
+  let cozyStats = { memoryBest: null, quizBest: null, wordleWins: 0 };
+  try { cozyStats = { ...cozyStats, ...JSON.parse(localStorage.getItem('asechka-cozy-stats') || '{}') }; } catch {}
+  const total = asnatWins + youssefWins + draws;
+  if (!total && !cozyStats.memoryBest && !cozyStats.quizBest && !cozyStats.wordleWins) {
+    host.hidden = true;
+    return;
+  }
+  host.hidden = false;
+  host.replaceChildren();
+  const left = el('span', '', `🏆 Head-to-Head · Asnat ${asnatWins} — ${youssefWins} Youssef${draws ? ` (${draws} draws)` : ''}`);
+  const extras = [];
+  if (cozyStats.memoryBest) extras.push(`Memory best: ${cozyStats.memoryBest} moves`);
+  if (cozyStats.quizBest !== null && cozyStats.quizBest !== undefined) extras.push(`Quiz best: ${cozyStats.quizBest}`);
+  if (cozyStats.wordleWins) extras.push(`Wordle wins: ${cozyStats.wordleWins}`);
+  const right = el('span', 'games-hero-sub', extras.join(' · ') || 'Every finished match updates our score');
+  host.append(left, right);
+}
+window.addEventListener('asechka:cozy-stats', renderHeadToHead);
+
 function renderRooms() {
+  renderHeadToHead();
   const host = $('#games-rooms');
   if (!host) return;
   host.replaceChildren();

@@ -20,6 +20,7 @@
 <key>NSCameraUsageDescription</key><string>Take a secret photo for our shared disposable camera. Pictures stay hidden until the roll is developed.</string>
 <key>NSPhotoLibraryUsageDescription</key><string>Choose a photo to share in our private little universe.</string>
 <key>NSFaceIDUsageDescription</key><string>Use Face ID to open our private little universe when optional biometric locking is enabled.</string>
+<key>NSMicrophoneUsageDescription</key><string>Record short private voice notes for your partner inside our Love Jar.</string>
 <key>ITSAppUsesNonExemptEncryption</key><false/>
 <key>UIBackgroundModes</key><array><string>location</string><string>fetch</string></array>
 <key>BGTaskSchedulerPermittedIdentifiers</key><array><string>app.asechka.ios.refresh</string></array>
