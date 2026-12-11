@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-11T05:03:09.126Z",
+  "updatedAt": "2026-12-11T05:03:11.611Z",
   "quotes": [
     {
       "id": "3745774f-430b-4e5b-aaf5-6c51d122c325",
@@ -1346,7 +1346,20 @@
       "date": "2026-12-08",
       "createdAt": "2026-12-09T05:06:24.550Z",
       "author": "youssef",
-      "text": "Somewhere between all the passing seasons and the changing skies, life gave us a moment that neither of us could have planned. And isn't that beautiful? Out of billions of people, endless places, and countless possibilities, two hearts found a reason to feel at home in each other. Maybe some things are simply too beautiful to be left to chance."
+      "text": "Somewhere between all the passing seasons and the changing skies, life gave us a moment that neither of us could have planned. And isn't that beautiful? Out of billions of people, endless places, and countless possibilities, two hearts found a reason to feel at home in each other. Maybe some things are simply too beautiful to be left to chance.",
+      "social": {
+        "likes": {
+          "youssef": true
+        },
+        "reactions": {},
+        "comments": [],
+        "receipts": [
+          {
+            "id": "a4569931-016d-4a2a-a050-a99782e28455",
+            "hash": "03e98ba27da1db5ae62291ff4fc8914facaf70140089907b67456ac5e03be758"
+          }
+        ]
+      }
     },
     {
       "id": "c60eb481-5e86-4756-b005-006c94e24044",
