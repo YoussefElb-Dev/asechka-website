@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-11T05:03:11.611Z",
+  "updatedAt": "2026-12-11T05:03:13.878Z",
   "quotes": [
     {
       "id": "3745774f-430b-4e5b-aaf5-6c51d122c325",
@@ -1329,7 +1329,8 @@
       "text": "Maybe the most beautiful thing about this world is that it never stays the same. Rivers find new paths, trees grow through the smallest cracks in the earth, and even the stars we see tonight might have changed long before their light reached us. Everything is constantly becoming something new, yet somehow, through all that change, there are certain things that only grow more beautiful with time. And love like ours deserves to be one of them.",
       "social": {
         "likes": {
-          "asnat": true
+          "asnat": true,
+          "youssef": true
         },
         "reactions": {},
         "comments": [],
@@ -1337,6 +1338,10 @@
           {
             "id": "afe62a0a-20fd-4777-bc71-aac7cd04d095",
             "hash": "f8b38203654063d3ffcb8912b2ccd4cdb6c8f7b8d477a182a5b00f878c2324ca"
+          },
+          {
+            "id": "da57e9dd-f425-4453-b2dc-6f67ecd924b6",
+            "hash": "5b8a05aed19c9da40cf2c37a274f346bbe602296fdacd152d29a9e30f497e0aa"
           }
         ]
       }
