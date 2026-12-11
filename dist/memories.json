@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-11T05:03:13.878Z",
+  "updatedAt": "2026-12-11T05:03:16.874Z",
   "quotes": [
     {
       "id": "3745774f-430b-4e5b-aaf5-6c51d122c325",
@@ -1391,7 +1391,20 @@
       "date": "2026-12-10",
       "createdAt": "2026-12-11T05:03:01.044Z",
       "author": "youssef",
-      "text": "Sometimes I wonder how I got lucky with you and I realize that g-d had a plan for me and you and knowing damn well I’ll keep you forever your my brightest star, my shining light and my torch in a dark world that leads me down the right path. I love you so much and forever will my Asechka ❤️"
+      "text": "Sometimes I wonder how I got lucky with you and I realize that g-d had a plan for me and you and knowing damn well I’ll keep you forever your my brightest star, my shining light and my torch in a dark world that leads me down the right path. I love you so much and forever will my Asechka ❤️",
+      "social": {
+        "likes": {
+          "youssef": true
+        },
+        "reactions": {},
+        "comments": [],
+        "receipts": [
+          {
+            "id": "b90aa228-d592-433e-b086-b9d0f9607f90",
+            "hash": "0cc70b7a60070e1653a0a84e5e3a306dcd833ce4fa593624c85f7e3eab6845c0"
+          }
+        ]
+      }
     }
   ],
   "photos": [
