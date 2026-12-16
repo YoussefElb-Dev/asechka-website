@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-11T05:03:16.874Z",
+  "updatedAt": "2026-12-16T02:48:37.095Z",
   "quotes": [
     {
       "id": "3745774f-430b-4e5b-aaf5-6c51d122c325",
@@ -2389,6 +2389,17 @@
           }
         ]
       }
+    },
+    {
+      "id": "9d01ec2a-3d84-4d66-b7f8-a14c54b8a5a7",
+      "date": "2026-12-14",
+      "createdAt": "2026-12-16T02:48:37.095Z",
+      "author": "asnat",
+      "src": "assets/photos/2026/12/9d01ec2a-3d84-4d66-b7f8-a14c54b8a5a7.jpg",
+      "caption": "",
+      "alt": "A picture of us",
+      "contentHash": "3b031396430d727ba9fbb681eaf9a45f584efa6b1826bad60db21d96b5506110",
+      "collection": "memories"
     }
   ]
 }
