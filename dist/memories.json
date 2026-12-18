@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-18T06:33:18.750Z",
+  "updatedAt": "2026-12-18T06:33:21.423Z",
   "quotes": [
     {
       "id": "3745774f-430b-4e5b-aaf5-6c51d122c325",
@@ -1374,7 +1374,8 @@
       "text": "Love isn't about staying only when everything is beautiful it's about choosing the same person even when life gets difficult, when days feel heavy, and when things aren't perfect. And I hope you never have to question where my heart stands. Through every season, every change, and every obstacle, the choice will remain the same. It's you, sweetheart. It has always been you, and it will keep being you.",
       "social": {
         "likes": {
-          "youssef": true
+          "youssef": true,
+          "asnat": true
         },
         "reactions": {},
         "comments": [],
@@ -1382,6 +1383,10 @@
           {
             "id": "81f0ea98-ed9f-45f1-a9de-24ebf55e3265",
             "hash": "bd162ad510bd0de0cdf18e6fa879f6fb0deb5ab13cec61a57a264051aab26300"
+          },
+          {
+            "id": "fa98356c-ac73-4394-be6d-87fa6bb9d91a",
+            "hash": "4186e024fc05e91047eb2e6958a63fab323e8092df9150a9b9df2f77c4890527"
           }
         ]
       }
