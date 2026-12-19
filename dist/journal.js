@@ -1,3 +1,4 @@
+import { revealSearchHit } from './search-index.js';
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 let data, writable = false, loading = false, generation = 0;
@@ -42,6 +43,7 @@ function render() {
     copy.append(make('span', 'dictionary-word', 'IN OUR DICTIONARY'), make('h3', '', item.title), make('p', 'joke-meaning', item.meaning));
     if (item.story) copy.append(make('p', 'joke-story', item.story));
     copy.append(actions(item)); card.append(copy); grid.append(card);
+    revealSearchHit(card, 'joke', item.id);
   }
   const filterEmpty = $('[data-joke-empty]'); if (filterEmpty) filterEmpty.hidden = !data.jokes.length || items.length > 0;
 }

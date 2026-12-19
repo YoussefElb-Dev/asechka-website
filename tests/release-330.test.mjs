@@ -157,7 +157,7 @@ test('3.3.0: Voice Notes validate MIME/size, track listened receipts, and remove
 });
 
 test('3.3.0: Monthly recap, printable scrapbook HTML, PWA offline shell, and native parity', async () => {
-  assert.equal(APP_VERSION, '3.3.0');
+  assert.equal(APP_VERSION, '3.3.1');
   const now = new Date('2026-12-10T18:30:00Z');
   const data = {
     heartDays: {
@@ -204,7 +204,7 @@ test('3.3.0: Monthly recap, printable scrapbook HTML, PWA offline shell, and nat
 
   // Web & Native v3.3.0 parity checks
   const sw = await readFile(new URL('../dist/sw.js', import.meta.url), 'utf8');
-  assert(sw.includes('asechka-shell-v330') && sw.includes('OFFLINE_HTML'));
+  assert(sw.includes('asechka-shell-v331') && sw.includes('OFFLINE_HTML'));
   const pwaShell = await readFile(new URL('../dist/pwa-shell.js', import.meta.url), 'utf8');
   assert(pwaShell.includes('/api/backup?format=scrapbook') && pwaShell.includes('searchLoadedAt') && pwaShell.includes('?highlight='));
   const iosStore = await readFile(new URL('../mobile/ios/Sources/UniverseStore.swift', import.meta.url), 'utf8');

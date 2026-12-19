@@ -43,13 +43,15 @@
     <a class="brand" href="#" aria-label="Asechka's little universe, home"><span class="brand-mark"><svg><use href="#sparkle"/></svg></span>asechka<span class="brand-dot">.</span></a>
     <nav aria-label="Main navigation">
       <a href="/quotes.html">Quotes</a>
-      <a href="/pictures.html">Pictures</a>
-      <a class="nav-music" href="/music.html">Music</a>
-      <a href="/camera.html">Camera</a>
-      <a href="/games.html">Games</a>
-      <a class="nav-days" href="/together.html">Our days</a>
-      <a class="nav-secret" href="/us.html">Us <svg><use href="#sparkle"/></svg></a>
-    </nav>
+          <a href="/pictures.html">Photos</a>
+          <a class="nav-music" href="/music.html">Music</a>
+          <a href="/camera.html">Camera</a>
+          <a href="/games.html">Games</a>
+          <a class="nav-days" href="/together.html">Our days</a>
+          <a class="nav-secret" href="/us.html">Us <svg><use href="#sparkle"/></svg></a>
+          <a href="/translation.html">Words</a>
+          <a href="/journal.html">Journal</a>
+        </nav>
   </header>
 
   <main id="main">
@@ -59,7 +61,7 @@
       <a class="since-strip-link" href="/us.html">Our little beginning ↗</a>
     </section>
 
-    <section class="home-overview wrap" aria-label="Home choices and our locations">
+    <section class="home-overview wrap" aria-label="Our latest updates">
       <div class="home-heading">
         <h1>Our little us.</h1>
         <div class="home-heading-actions">
@@ -67,27 +69,7 @@
           <span>wherever we are ♡</span>
         </div>
       </div>
-      <nav class="home-choices" aria-label="Our choices">
-        <a href="/camera.html" data-camera-shortcut>◉ Camera <span class="shortcut-badge" data-camera-badge hidden></span></a>
-        <button type="button" class="choice-button" data-open-jar>♡ Love Jar</button>
-        <a href="/music.html">♫ Music</a>
-        <a href="/together.html">Our days</a>
-        <a href="/together.html#date-night">✧ Date night</a>
-        <a href="/us.html">Us &amp; letters</a>
-        <a href="/journal.html#jokes">Secret vocab</a>
-        <a href="/vault.html">◇ Time vault</a>
-        <a href="/translation.html">Our words</a>
-        <a href="/games.html">✦ Games</a>
-        <a class="home-extra" href="/pictures.html">Pictures</a>
-        <a class="home-extra" href="/quotes.html">Quotes</a>
-      </nav>
       <section class="digest-banner" data-digest-banner hidden aria-label="Since you were last here"></section>
-      <section class="location-card" data-live-location aria-label="Our live locations">
-        <div class="location-heading"><h2>⌖ Find each other</h2><select aria-label="Your location profile"><option value="">I’m here as…</option><option value="asnat">Asnat</option><option value="youssef">Youssef</option></select><button type="button" data-location-toggle>Share location</button></div>
-        <div class="location-map" data-location-map role="region" aria-label="Map of our shared locations"></div>
-        <div class="location-people" data-location-people></div>
-        <p class="location-status" data-location-status>Off until you choose. The apps can keep sharing in the background.</p>
-      </section>
     </section>
 
     <section class="shared-days home-shared-days wrap" id="our-days" aria-labelledby="our-days-title">
@@ -104,12 +86,31 @@
           <div class="heart-message" data-heart-message role="status" aria-live="polite"></div>
           <p class="own-heart" data-own-heart></p>
           <p class="heart-send-status" data-heart-status role="status" aria-live="polite"></p>
-          <div class="heart-vibes" data-heart-vibes role="group" aria-label="Add a heart vibe"></div>
+          <details class="heart-extras">
+            <summary>Heart vibes, bursts &amp; status</summary>
+            <div class="heart-vibes" data-heart-vibes role="group" aria-label="Add a heart vibe"></div>
+          </details>
           <div class="heart-milestone-bar" data-heart-milestones hidden></div>
         </article>
       </div>
 
       <div class="home-hub-grid">
+        <article class="hub-card prompt-card" id="daily-prompt-card" aria-labelledby="prompt-card-title">
+          <div class="hub-card-top">
+            <span class="eyebrow">TODAY’S QUESTION</span>
+            <span class="prompt-status-pill" data-prompt-pill>Waiting</span>
+          </div>
+          <h3 id="prompt-card-title" class="hub-card-heading" data-prompt-question>Loading today’s question…</h3>
+          <div class="prompt-body" data-prompt-body></div>
+          <form class="prompt-form" data-prompt-form hidden>
+            <textarea data-prompt-input aria-label="Your answer" rows="2" maxlength="400" placeholder="Write your answer… stays hidden until both of you reply." required></textarea>
+            <div class="prompt-form-row">
+              <span class="prompt-feedback" data-prompt-feedback role="status"></span>
+              <button type="submit" class="hub-action-btn" data-prompt-submit>Save answer ♡</button>
+            </div>
+          </form>
+        </article>
+
         <article class="hub-card pinned-jar-card" id="love-jar-card" aria-labelledby="jar-card-title">
           <div class="hub-card-top">
             <span class="eyebrow">LOVE JAR · PINNED NOTE</span>
@@ -121,22 +122,39 @@
           </div>
         </article>
 
-        <article class="hub-card prompt-card" id="daily-prompt-card" aria-labelledby="prompt-card-title">
-          <div class="hub-card-top">
-            <span class="eyebrow">TODAY’S QUESTION</span>
-            <span class="prompt-status-pill" data-prompt-pill>Waiting</span>
-          </div>
-          <h3 id="prompt-card-title" class="hub-card-heading" data-prompt-question>Loading today’s question…</h3>
-          <div class="prompt-body" data-prompt-body></div>
-          <form class="prompt-form" data-prompt-form hidden>
-            <textarea data-prompt-input rows="2" maxlength="400" placeholder="Write your answer… stays hidden until both of you reply." required></textarea>
-            <div class="prompt-form-row">
-              <span class="prompt-feedback" data-prompt-feedback role="status"></span>
-              <button type="submit" class="hub-action-btn" data-prompt-submit>Save answer ♡</button>
-            </div>
-          </form>
-        </article>
+      </div>
 
+      <nav class="home-choices" aria-label="Our choices">
+        <a href="/camera.html" data-camera-shortcut>◉ Camera <span class="shortcut-badge" data-camera-badge hidden></span></a>
+        <button type="button" class="choice-button" data-open-jar>♡ Love Jar</button>
+        <a href="/music.html">♫ Music</a>
+        <a href="/together.html">Our days</a>
+        <a href="/together.html#date-night">✧ Date night</a>
+        <a href="/us.html">Us &amp; letters</a>
+        <a href="/journal.html#jokes">Journal</a>
+        <a href="/vault.html">◇ Time vault</a>
+        <a href="/translation.html">Words</a>
+        <a href="/games.html">✦ Games</a>
+        <a class="home-extra" href="/pictures.html">Photos</a>
+        <a class="home-extra" href="/quotes.html">Quotes</a>
+      </nav>
+      <section class="location-card" data-live-location aria-label="Our live locations">
+        <div class="location-heading"><h2>⌖ Find each other</h2><select aria-label="Your location profile"><option value="">I’m here as…</option><option value="asnat">Asnat</option><option value="youssef">Youssef</option></select><button type="button" data-location-toggle>Share location</button></div>
+        <div class="location-map" data-location-map role="region" aria-label="Map of our shared locations"></div>
+        <div class="location-people" data-location-people></div>
+        <p class="location-status" data-location-status>Off until you choose. The apps can keep sharing in the background.</p>
+      </section>
+      <div class="home-hub-grid">
+        <details class="hub-card monthly-recap-card" id="monthly-recap-card" aria-label="Our month recap">
+          <summary class="hub-card-top">
+            <span class="eyebrow">OUR MONTH · RECAP</span>
+            <span class="prompt-status-pill" data-monthly-month>This month</span>
+          </summary>
+          <h3 id="monthly-recap-title" class="hub-card-heading">Little moments that added up.</h3>
+          <div class="monthly-recap-body" data-monthly-recap>
+            <p class="soft-loading">Gathering our monthly recap…</p>
+          </div>
+        </details>
         <article class="hub-card moment-song-card" id="song-moment-card" aria-labelledby="moment-song-title">
           <div class="hub-card-top">
             <span class="eyebrow">SONG OF THE MOMENT</span>
@@ -155,17 +173,6 @@
           </div>
           <h3 id="throwback-title" class="hub-card-heading">Something worth <span class="handwritten">remembering.</span></h3>
           <div class="daily-content" data-daily-memory aria-busy="true"><p class="soft-loading">Finding a little memory for today…</p></div>
-        </article>
-
-        <article class="hub-card monthly-recap-card" id="monthly-recap-card" aria-labelledby="monthly-recap-title">
-          <div class="hub-card-top">
-            <span class="eyebrow">OUR MONTH · RECAP</span>
-            <span class="prompt-status-pill" data-monthly-month>This month</span>
-          </div>
-          <h3 id="monthly-recap-title" class="hub-card-heading">Little moments that added up.</h3>
-          <div class="monthly-recap-body" data-monthly-recap>
-            <p class="soft-loading">Gathering our monthly recap…</p>
-          </div>
         </article>
       </div>
 

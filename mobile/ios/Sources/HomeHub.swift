@@ -26,8 +26,9 @@ struct HomeHub:View {
     @State private var widgetGallerySheet=false
     @State private var promptDraft=""
     @State private var promptSavedNote=""
-    @State private var digestDismissed=false
-    @AppStorage("last-visit-ts") private var lastVisitTs:Double=0
+    @State private var recapExpanded=false
+    @State private var bestDay: MonthlyRecapBestDay?
+    @State private var promptOwner=""
     @AppStorage("chosen-home-widgets") private var chosenWidgets="4"
     @State private var widgetStyleRevision=WidgetSnapshot.loadStyleConfig().revision
     @EnvironmentObject private var universe:UniverseStore
@@ -118,9 +119,10 @@ struct HomeHub:View {
             .padding(.horizontal,4)
             digestBanner
             heartCard
+            dailyPromptCard
             vibeRow
-            sinceCard
-            HStack(spacing:10){
+            let cameraLayout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing:10)) : AnyLayout(HStackLayout(spacing:10))
+            cameraLayout {
                 Button { filmCamera=true;Touch.tap() } label: {
                     VStack(alignment:.leading,spacing:8){
                         HStack{
@@ -188,17 +190,29 @@ struct HomeHub:View {
             }
             .fixedSize(horizontal:false,vertical:true)
             pinnedJarCard
-            dailyPromptCard
+            sinceCard
             monthlyRecapCard
             momentSongCard
             if !universe.throwbackText.isEmpty { throwbackCard }
             chosenWidgetsSection
-            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:7),count:2),spacing:7){ForEach(routes.indices,id:\.self){index in
+            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:7),count:textSize.isAccessibilitySize ? 1:2),spacing:7){ForEach(routes.indices,id:\.self){index in
                 let route=routes[index]
-                Button{Touch.tap();open(BookRoute(personal:route.3,chapter:route.4))}label:{Label(route.0,systemImage:route.2).font(.system(size:12,weight:.medium)).foregroundColor(Palette.purple).multilineTextAlignment(.center).frame(maxWidth:.infinity,minHeight:44).padding(.horizontal,5).background(.white,in:RoundedRectangle(cornerRadius:16,style:.continuous)).overlay(RoundedRectangle(cornerRadius:16,style:.continuous).stroke(Palette.purple.opacity(0.09),lineWidth:1))}.accessibilityLabel(route.0).accessibilityHint(route.1)
+                Button{Touch.tap();open(BookRoute(personal:route.3,chapter:route.4))}label:{Label(route.0,systemImage:route.2).font(.system(size:12,weight:.medium)).foregroundColor(Palette.purple).multilineTextAlignment(.center).frame(maxWidth:.infinity,minHeight:44).padding(.horizontal,5).background(Palette.surface,in:RoundedRectangle(cornerRadius:16,style:.continuous)).overlay(RoundedRectangle(cornerRadius:16,style:.continuous).stroke(Palette.purple.opacity(0.09),lineWidth:1))}.accessibilityLabel(route.0).accessibilityHint(route.1)
             }}
-            HomeLocationCard(model:universe.liveLocation,onNudge:{Touch.tap(true);HeartRain.shared.burst(from:CGPoint(x:UIScreen.main.bounds.midX,y:220));do{try universe.sendNudge();universe.showToast("Nudge sent to \(universe.partner) 💫")}catch{universe.error=error.localizedDescription}})
-        }.padding(.horizontal,16).sheet(isPresented:$filmCamera){FilmView()}.sheet(isPresented:$timeVault){TimeVaultWebView()}.sheet(isPresented:$musicSearch){MusicSearchView(forMoment:true)}.sheet(isPresented:$statusNoteEditor){StatusNoteSheet(draft:$statusNoteDraft)}.sheet(isPresented:$promptHistorySheet){PromptHistorySheet()}.sheet(isPresented:$widgetGallerySheet,onDismiss:{widgetStyleRevision=WidgetSnapshot.loadStyleConfig().revision}){NavigationStack{WidgetGallery(showCloseButton:true)}}
+            HomeLocationCard(model:universe.liveLocation,onNudge:{Touch.tap(true);do{try universe.sendNudge();universe.showToast(universe.online ? "Sending" : "Waiting for connection")}catch{universe.error=error.localizedDescription}})
+        }
+        .sheet(item:$bestDay) { day in
+            NavigationStack {
+                List {
+                    Section(day.day) {
+                        Text("Together · \(day.total) hearts")
+                        Text("Asnat · \(day.asechka)")
+                        Text("Youssef · \(day.me)")
+                    }
+                }.navigationTitle("Biggest day").toolbar { Button("Done") { bestDay=nil } }
+            }
+        }
+        .padding(.horizontal,16).sheet(isPresented:$filmCamera){FilmView()}.sheet(isPresented:$timeVault){TimeVaultWebView()}.sheet(isPresented:$musicSearch){MusicSearchView(forMoment:true)}.sheet(isPresented:$statusNoteEditor){StatusNoteSheet(draft:$statusNoteDraft)}.sheet(isPresented:$promptHistorySheet){PromptHistorySheet()}.sheet(isPresented:$widgetGallerySheet,onDismiss:{widgetStyleRevision=WidgetSnapshot.loadStyleConfig().revision}){NavigationStack{WidgetGallery(showCloseButton:true)}}
     }
     private var heartCard:some View {
         let baseTotal=totalHearts
@@ -276,7 +290,7 @@ struct HomeHub:View {
                     Button{Touch.tap(true);do{try universe.sendHeart(vibe:v.0)}catch{universe.error=error.localizedDescription}}label:{
                         Text("\(v.1) \(v.2)")
                             .font(.system(size:11,weight:isSelected ? .semibold:.medium))
-                            .padding(.horizontal,10).padding(.vertical,6)
+                            .padding(.horizontal,10).frame(minHeight:44)
                             .background(isSelected ? Palette.purple:Color.white,in:Capsule())
                             .overlay(Capsule().stroke(isSelected ? Palette.purple:Palette.purple.opacity(0.14),lineWidth:1))
                             .foregroundColor(isSelected ? .white:Palette.ink)
@@ -285,19 +299,19 @@ struct HomeHub:View {
                     .accessibilityValue(isSelected ? "Selected" : "")
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
-                Button{Touch.tap(true);HeartRain.shared.burst(from:CGPoint(x:UIScreen.main.bounds.midX,y:220));do{try universe.sendHeart(count:10)}catch{universe.error=error.localizedDescription}}label:{
+                Button{Touch.tap(true);do{try universe.sendHeart(count:10)}catch{universe.error=error.localizedDescription}}label:{
                     Text("+10 ♡")
                         .font(.system(size:11,weight:.semibold))
-                        .padding(.horizontal,10).padding(.vertical,6)
+                        .padding(.horizontal,10).frame(minHeight:44)
                         .background(Palette.lavender,in:Capsule())
                         .overlay(Capsule().stroke(Palette.purple.opacity(0.24),lineWidth:1))
                         .foregroundColor(Palette.purple)
                 }
                 .accessibilityLabel("Send a burst of 10 hearts")
-                Button{Touch.tap(true);HeartRain.shared.burst(from:CGPoint(x:UIScreen.main.bounds.midX,y:220));do{try universe.sendNudge();universe.showToast("Nudge sent to \(universe.partner) 💫")}catch{universe.error=error.localizedDescription}}label:{
+                Button{Touch.tap(true);do{try universe.sendNudge();universe.showToast(universe.online ? "Sending" : "Waiting for connection")}catch{universe.error=error.localizedDescription}}label:{
                     Text("💫 Nudge")
                         .font(.system(size:11,weight:.semibold))
-                        .padding(.horizontal,10).padding(.vertical,6)
+                        .padding(.horizontal,10).frame(minHeight:44)
                         .background(Color(red:1,green:244/255,blue:250/255),in:Capsule())
                         .overlay(Capsule().stroke(Color(red:240/255,green:205/255,blue:226/255),lineWidth:1))
                         .foregroundColor(Color(red:156/255,green:59/255,blue:114/255))
@@ -306,7 +320,7 @@ struct HomeHub:View {
                 Button{Touch.tap();statusNoteDraft=activeStatusNote(for:from)?.text ?? "";statusNoteEditor=true}label:{
                     Text("💬 Status")
                         .font(.system(size:11,weight:.semibold))
-                        .padding(.horizontal,10).padding(.vertical,6)
+                        .padding(.horizontal,10).frame(minHeight:44)
                         .background(Palette.blue,in:Capsule())
                         .overlay(Capsule().stroke(Palette.purple.opacity(0.20),lineWidth:1))
                         .foregroundColor(Palette.ink)
@@ -325,9 +339,10 @@ struct HomeHub:View {
                 } else {
                     Text("Drop a warm note in our Love Jar and pin it right here on Home. ♡").font(.system(size:13)).foregroundColor(Palette.muted).multilineTextAlignment(.leading)
                 }
-            }.frame(maxWidth:.infinity,alignment:.leading).padding(14).background(.white,in:RoundedRectangle(cornerRadius:18)).overlay(RoundedRectangle(cornerRadius:18).stroke(Palette.lavender,lineWidth:1))
+            }.frame(maxWidth:.infinity,alignment:.leading).padding(14).background(Palette.surface,in:RoundedRectangle(cornerRadius:18)).overlay(RoundedRectangle(cornerRadius:18).stroke(Palette.lavender,lineWidth:1))
         }.buttonStyle(.plain)
     }
+    private var promptKey: String { "question-draft:" + universe.actor + ":" + (universe.dailyPrompt?.day ?? "") }
     private var dailyPromptCard:some View {
         let prompt=universe.dailyPrompt
         let myAns=prompt?.answers[universe.actor]
@@ -346,8 +361,11 @@ struct HomeHub:View {
                         .foregroundColor(Palette.purple)
                 }
             }
-            Text(prompt?.prompt ?? "What small moment made you smile today?").font(.system(size:15,weight:.semibold)).foregroundColor(Palette.ink)
-            if prompt?.revealed == true {
+            Text(prompt?.prompt ?? "Connect to get today’s question.").font(.subheadline.weight(.semibold)).foregroundColor(Palette.ink)
+            if prompt?.day != HeartLedger.day() {
+                Button("Refresh for today’s question") { Task { await universe.forceRefresh() } }
+                    .frame(minHeight:44)
+            } else if prompt?.revealed == true {
                 VStack(alignment:.leading,spacing:5){
                     Text("Asnat: \(prompt?.answers["asnat"]?.text ?? "")").font(.system(size:13))
                     Text("Youssef: \(prompt?.answers["youssef"]?.text ?? "")").font(.system(size:13))
@@ -356,24 +374,34 @@ struct HomeHub:View {
                     guard let p=prompt,promptSavedNote.isEmpty else{return}
                     let txt="Q: \(p.prompt)\nAsnat: \(p.answers["asnat"]?.text ?? "")\nYoussef: \(p.answers["youssef"]?.text ?? "")"
                     do{try universe.enqueue("/api/memories",["action":"addQuote","date":HeartLedger.day(),"author":universe.actor,"text":txt,"note":"Today’s Question"])
-                        promptSavedNote="Saved to Quotes ♡";Touch.tap(true);universe.showToast("Saved to Quotes ♡")
+                        promptSavedNote = universe.online ? "Added to Quotes on this phone" : "Waiting for connection";Touch.tap(true)
                     }catch{universe.error=error.localizedDescription}
                 }.font(.system(size:12,weight:.semibold)).foregroundColor(Palette.purple)
             } else if myAns?.answered == true {
-                Text("You answered: “\(myAns?.text ?? "")”").font(.system(size:13)).foregroundColor(Palette.ink)
-                Text(otherAns?.answered == true ? "Revealing soon…" : "Waiting for \(universe.partner) to unlock both answers ♡").font(.system(size:11)).foregroundColor(Palette.muted)
+                Text(myAns?.text.map { "You answered: “\($0)”" } ?? "You answered.").font(.subheadline).foregroundColor(Palette.ink)
+                Text(otherAns?.answered == true ? "Both replied · waiting for sync to reveal" : "Waiting for \(universe.partner) to unlock both answers ♡").font(.system(size:11)).foregroundColor(Palette.muted)
             } else {
                 HStack(spacing:8){
-                    TextField("Your quick answer…",text:$promptDraft).textFieldStyle(.roundedBorder).font(.system(size:13))
+                    TextField("Your quick answer…",text:$promptDraft,axis:.vertical).lineLimit(1...4).textFieldStyle(.roundedBorder).font(.body)
                     Button("Send"){
-                        do{try universe.answerPrompt(promptDraft);promptDraft="";Touch.tap(true)}catch{universe.error=error.localizedDescription}
+                        do{try universe.answerPrompt(promptDraft);universe.vault.remove(promptOwner);promptDraft="";Touch.tap(true)}catch{universe.error=error.localizedDescription}
                     }.font(.system(size:13,weight:.semibold)).padding(.horizontal,14).padding(.vertical,8).background(Palette.purple,in:Capsule()).foregroundColor(.white).opacity(promptDraft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? 0.48:1).disabled(promptDraft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                 }
                 if otherAns?.answered == true {
                     Text("\(universe.partner) already answered · reply to reveal! ✦").font(.system(size:11,weight:.semibold)).foregroundColor(Palette.purple)
                 }
             }
-        }.frame(maxWidth:.infinity,alignment:.leading).padding(14).background(.white,in:RoundedRectangle(cornerRadius:18)).overlay(RoundedRectangle(cornerRadius:18).stroke(Palette.lavender,lineWidth:1))
+        }.frame(maxWidth:.infinity,alignment:.leading).padding(14).background(Palette.surface,in:RoundedRectangle(cornerRadius:18)).overlay(RoundedRectangle(cornerRadius:18).stroke(Palette.lavender,lineWidth:1))
+        .onChange(of: promptKey, initial: true) { _, key in
+            promptOwner = key
+            promptDraft = universe.vault.value(key,as:String.self) ?? ""
+            promptSavedNote = ""
+        }
+        .onChange(of: promptDraft) { _, draft in
+            guard !promptOwner.isEmpty, promptOwner == promptKey else { return }
+            if draft.isEmpty { universe.vault.remove(promptOwner) }
+            else { do { try universe.vault.save(promptOwner,draft) } catch { universe.error = error.localizedDescription } }
+        }
     }
     private var momentSongCard:some View {
         HStack(spacing:12){
@@ -393,18 +421,15 @@ struct HomeHub:View {
             }
             Spacer()
             Button(universe.momentSong == nil ? "Pick" : "Swap"){musicSearch=true;Touch.tap()}.font(.system(size:12,weight:.semibold)).padding(.horizontal,12).padding(.vertical,7).background(Palette.lavender,in:Capsule()).foregroundColor(Palette.purple)
-        }.padding(12).background(.white,in:RoundedRectangle(cornerRadius:18)).overlay(RoundedRectangle(cornerRadius:18).stroke(Palette.lavender,lineWidth:1))
+        }.padding(12).background(Palette.surface,in:RoundedRectangle(cornerRadius:18)).overlay(RoundedRectangle(cornerRadius:18).stroke(Palette.lavender,lineWidth:1))
     }
     @ViewBuilder private var digestBanner:some View {
-        if !digestDismissed {
-            let otherActor = universe.actor == "asnat" ? "youssef" : "asnat"
-            let unreadNotes = universe.littleMessages.filter { $0.closedAt == nil && $0.to == universe.actor }.count
-            let newVoices = universe.voiceNotes.filter { $0.to == universe.actor && $0.listenedBy?[universe.actor] == nil }.count
-            let partnerAnswered = universe.dailyPrompt?.answers[otherActor]?.answered == true && universe.dailyPrompt?.answers[universe.actor]?.answered != true
-            let recentSpin:DateSpin? = {
-                guard let sp = universe.dateSpin, let at = sp.pickedAt, let d = BookDates.instant(at), Date().timeIntervalSince(d) < 36 * 3600 else { return nil }
-                return sp
-            }()
+        let digest = universe.homeDigest()
+        if !digest.ids.isEmpty {
+            let unreadNotes = digest.noteCount
+            let newVoices = digest.voiceCount
+            let partnerAnswered = digest.partnerAnswered
+            let recentSpin = digest.spin
             if unreadNotes > 0 || newVoices > 0 || partnerAnswered || recentSpin != nil {
                 VStack(alignment:.leading,spacing:8){
                     HStack{
@@ -412,9 +437,8 @@ struct HomeHub:View {
                         Spacer()
                         Button("Caught up ✓"){
                             Touch.tap()
-                            digestDismissed = true
-                            lastVisitTs = Date().timeIntervalSince1970
-                        }.font(.system(size:11,weight:.semibold)).foregroundColor(Palette.purple)
+                            do { try universe.acknowledge(digest) } catch { universe.error = error.localizedDescription }
+                        }.font(.footnote.weight(.semibold)).foregroundColor(Palette.purple).frame(minHeight:44)
                     }
                     ScrollView(.horizontal,showsIndicators:false){
                         HStack(spacing:6){
@@ -454,24 +478,21 @@ struct HomeHub:View {
     }
     @ViewBuilder private var monthlyRecapCard:some View {
         if let recap = universe.monthlyRecap {
-            VStack(alignment:.leading,spacing:8){
-                HStack{
-                    Text("OUR MONTH · \(recap.label.uppercased())").font(.system(size:10,weight:.bold)).tracking(1.5).foregroundColor(Palette.purple)
-                    Spacer()
-                    Text("\(recap.activeDays) active days").font(.system(size:11,weight:.semibold)).foregroundColor(Palette.muted)
-                }
-                HStack(spacing:8){
-                    recapTile(value: recap.hearts.total.formatted(), label: "Hearts ♡")
-                    recapTile(value: "\(recap.promptDays)", label: "Q&A days")
-                    recapTile(value: "\(recap.loveNotes + recap.voiceNotes)", label: "Notes & voice")
-                    recapTile(value: "\(recap.completedPlans + recap.completedDates)", label: "Dates done")
+            DisclosureGroup(isExpanded:$recapExpanded) {
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:100))]) {
+                    recapTile(value:recap.hearts.total.formatted(),label:"Hearts ♡")
+                    recapTile(value:"\(recap.promptDays)",label:"Q&A days")
+                    recapTile(value:"\(recap.loveNotes + recap.voiceNotes)",label:"Notes & voice")
+                    recapTile(value:"\(recap.completedPlans + recap.completedDates)",label:"Dates done")
                 }
                 if let best = recap.bestDay {
-                    Text("Biggest day: \(best.day) · \(best.total.formatted()) ♡").font(.system(size:11)).foregroundColor(Palette.muted)
+                    Button("Biggest day: \(best.day) · \(best.total.formatted()) ♡") { bestDay=best }.frame(minHeight:44)
                 }
+            } label: {
+                Text("\(recap.label) · \(recap.activeDays) active days").font(.subheadline.weight(.semibold)).frame(minHeight:44)
             }
             .frame(maxWidth:.infinity,alignment:.leading).padding(14)
-            .background(.white,in:RoundedRectangle(cornerRadius:18))
+            .background(Palette.surface,in:RoundedRectangle(cornerRadius:18))
             .overlay(RoundedRectangle(cornerRadius:18).stroke(Palette.lavender,lineWidth:1))
         }
     }
@@ -539,7 +560,7 @@ struct HomeHub:View {
                     HStack(alignment:.center,spacing:8){
                         VStack(alignment:.leading,spacing:3){
                             Text("Together ♡").font(.system(size:11.5,weight:.semibold)).foregroundColor(Palette.purple)
-                            TimelineView(.periodic(from:.now,by:1)){context in
+                            TimelineView(.periodic(from:.now,by:reduced || paused ? 60 : 1)){context in
                                 let elapsed=max(0,Int(context.date.timeIntervalSince(start)))
                                 let d=elapsed/86400
                                 Text("\(d) days · "+String(format:"%02d:%02d:%02d",elapsed/3600%24,elapsed/60%60,elapsed%60))
@@ -654,7 +675,7 @@ private struct StreakShieldBannerView:View {
                         Text("Send ♡").font(.system(size:11,weight:.bold)).padding(.horizontal,10).padding(.vertical,5).background(Palette.purple,in:Capsule()).foregroundColor(.white)
                     }
                 } else {
-                    Button{Touch.tap(true);HeartRain.shared.burst(from:CGPoint(x:UIScreen.main.bounds.midX,y:220));do{try universe.sendNudge("Don’t forget your daily heart for our \(streakDays)-day streak! 🛡️♡")}catch{universe.error=error.localizedDescription}}label:{
+                    Button{Touch.tap(true);do{try universe.sendNudge("Don’t forget your daily heart for our \(streakDays)-day streak! 🛡️♡")}catch{universe.error=error.localizedDescription}}label:{
                         Text("💫 Nudge").font(.system(size:11,weight:.bold)).padding(.horizontal,10).padding(.vertical,5).background(Color.white,in:Capsule()).foregroundColor(Palette.purple)
                     }
                 }
@@ -765,6 +786,7 @@ struct PromptHistorySheet:View {
             ScrollView{
                 LazyVStack(alignment:.leading,spacing:12){
                     VStack(alignment:.leading,spacing:10){
+                        Text("Questions change at midnight Eastern. We keep up to 60 days of answers and 30 waiting questions.").font(.footnote).foregroundColor(Palette.muted)
                         Text("ASK A CUSTOM QUESTION").font(.system(size:10,weight:.bold)).tracking(1.5).foregroundColor(Palette.purple)
                         TextField("Write a question for both of us to answer…",text:$customText,axis:.vertical).lineLimit(2...4).textFieldStyle(.roundedBorder)
                             .onChange(of:customText){if $0.count>240{customText=String($0.prefix(240))}}
@@ -772,11 +794,11 @@ struct PromptHistorySheet:View {
                         Button("Add custom question ♡"){
                             do{
                                 try universe.addCustomPrompt(customText,forToday:useToday)
-                                customText=""; useToday=false; Touch.tap(true); universe.showToast("Custom question added ♡")
+                                customText=""; useToday=false; Touch.tap(true)
                             }catch{universe.error=error.localizedDescription}
-                        }.font(.subheadline.weight(.semibold)).frame(maxWidth:.infinity).padding(.vertical,10).background(Palette.purple,in:Capsule()).foregroundColor(.white).disabled(customText.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                        }.font(.subheadline.weight(.semibold)).frame(maxWidth:.infinity).padding(.vertical,10).background(Palette.purple,in:Capsule()).foregroundColor(.white).disabled(!(3...240).contains(customText.trimmingCharacters(in:.whitespacesAndNewlines).utf16.count))
                     }
-                    .padding(14).frame(maxWidth:.infinity,alignment:.leading).background(.white,in:RoundedRectangle(cornerRadius:18)).overlay(RoundedRectangle(cornerRadius:18).stroke(Palette.lavender,lineWidth:1))
+                    .padding(14).frame(maxWidth:.infinity,alignment:.leading).background(Palette.surface,in:RoundedRectangle(cornerRadius:18)).overlay(RoundedRectangle(cornerRadius:18).stroke(Palette.lavender,lineWidth:1))
                     if !queue.isEmpty {
                         Text("UPCOMING CUSTOM QUESTIONS (\(queue.count))").font(.system(size:10,weight:.bold)).tracking(1.5).foregroundColor(Palette.purple).padding(.top,4)
                         ForEach(queue){q in
@@ -790,7 +812,7 @@ struct PromptHistorySheet:View {
                                     do{try universe.removeCustomPrompt(q.id);Touch.tap()}catch{universe.error=error.localizedDescription}
                                 }.font(.caption)
                             }
-                            .padding(12).frame(maxWidth:.infinity,alignment:.leading).background(.white,in:RoundedRectangle(cornerRadius:16)).overlay(RoundedRectangle(cornerRadius:16).stroke(Palette.lavender,lineWidth:1))
+                            .padding(12).frame(maxWidth:.infinity,alignment:.leading).background(Palette.surface,in:RoundedRectangle(cornerRadius:16)).overlay(RoundedRectangle(cornerRadius:16).stroke(Palette.lavender,lineWidth:1))
                         }
                     }
                     Text("PAST ANSWERS ARCHIVE").font(.system(size:10,weight:.bold)).tracking(1.5).foregroundColor(Palette.purple).padding(.top,4)
@@ -805,16 +827,16 @@ struct PromptHistorySheet:View {
                                     Text((item.asnat != nil && item.youssef != nil) ? "Both answered ♡" : "Saved").font(.caption2.weight(.semibold)).foregroundColor(Palette.purple)
                                 }
                                 Text(item.prompt).font(.system(size:15,weight:.semibold)).foregroundColor(Palette.ink)
-                                if let a=item.asnat,!a.isEmpty {
+                                if let a=item.asnat,!a.isEmpty, item.youssef != nil || universe.actor == "asnat" {
                                     Text("Asnat: \(a)").font(.system(size:13)).foregroundColor(Palette.ink)
                                 }
-                                if let y=item.youssef,!y.isEmpty {
+                                if let y=item.youssef,!y.isEmpty, item.asnat != nil || universe.actor == "youssef" {
                                     Text("Youssef: \(y)").font(.system(size:13)).foregroundColor(Palette.ink)
                                 }
                             }
                             .padding(14)
                             .frame(maxWidth:.infinity,alignment:.leading)
-                            .background(.white,in:RoundedRectangle(cornerRadius:18))
+                            .background(Palette.surface,in:RoundedRectangle(cornerRadius:18))
                             .overlay(RoundedRectangle(cornerRadius:18).stroke(Palette.lavender,lineWidth:1))
                         }
                     }

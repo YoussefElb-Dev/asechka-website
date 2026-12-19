@@ -60,6 +60,7 @@ const sharedJsonCache = new Map();
 const sharedPhotoCache = new Map();
 const sharedHotCacheRef = { value: null };
 const sharedMusicCacheRef = { value: null };
+const sharedBackupReadStatus = { lastSuccessAt: new Map() };
 
 function attachSlidingRenewal(request, response) {
   if (!response || response.status >= 400 || response.headers.has('set-cookie')) return response;
@@ -136,6 +137,7 @@ function buildHandlers(env, ctx) {
     keepsakes: keepsakesStore,
     journal: journalStore,
     camera: cameraStore,
+    readStatusRef: sharedBackupReadStatus,
   });
 
   const onNotify = evt => {

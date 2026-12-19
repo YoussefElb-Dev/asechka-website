@@ -30,7 +30,9 @@ extension Notification.Name {
     static let scrollToTop=Notification.Name("asechka.scrollToTop")
 }
 struct SoftPress:ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.accessibilityReduceMotion) private var systemMotion
+    @AppStorage("motion-paused") private var motionPaused=false
+    private var reduced:Bool { systemMotion || motionPaused }
     func makeBody(configuration:Configuration)->some View {
         configuration.label.contentShape(Rectangle()).scaleEffect(configuration.isPressed && !reduced ? 0.96:1)
             .opacity(configuration.isPressed ? 0.8:1)
@@ -38,7 +40,9 @@ struct SoftPress:ButtonStyle {
     }
 }
 struct NavTabButtonStyle:ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.accessibilityReduceMotion) private var systemMotion
+    @AppStorage("motion-paused") private var motionPaused=false
+    private var reduced:Bool { systemMotion || motionPaused }
     func makeBody(configuration:Configuration)->some View {
         configuration.label
             .scaleEffect(configuration.isPressed && !reduced ? 0.93:1)
@@ -81,7 +85,9 @@ struct PostSelection:Identifiable {var post:Post;var id:String{post.key}}
 struct RootView:View {
     @EnvironmentObject private var universe:UniverseStore
     @Environment(\.scenePhase) private var phase
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.accessibilityReduceMotion) private var systemMotion
+    @AppStorage("motion-paused") private var motionPaused=false
+    private var reduced:Bool { systemMotion || motionPaused }
     @State private var tab=0
     @State private var visitedTabs:Set<Int>=[0]
     @State private var composer:ComposeRequest?
@@ -94,6 +100,7 @@ struct RootView:View {
     @State private var photoSection:PhotoSection = .all
     @State private var memoryTab=0
     @State private var keyboardOpen=false
+    @State private var dockWidth:CGFloat=0
     @State private var safeBottom:CGFloat = UIApplication.shared.connectedScenes.compactMap{$0 as? UIWindowScene}.flatMap{$0.windows}.first{$0.isKeyWindow}?.safeAreaInsets.bottom ?? 0
     private let tabs=[("house","house.fill","Home"),("photo.on.rectangle","photo.on.rectangle.fill","Memories"),("sparkles","sparkles","Our days"),("character.bubble","character.bubble.fill","Words"),("gamecontroller","gamecontroller.fill","Games")]
     var body:some View {
@@ -104,6 +111,7 @@ struct RootView:View {
             else {shell}
         }
         .font(.custom("DMSans-Regular",size:15)).foregroundColor(Palette.ink)
+        .transaction { if reduced { $0.disablesAnimations = true; $0.animation = nil } }
         .background(Palette.background.ignoresSafeArea())
         .overlay{if universe.unlocked && universe.requiresCode{Palette.background.ignoresSafeArea().accessibilityHidden(true)}}
         .accessibilityHidden(universe.unlocked && universe.requiresCode)
@@ -137,16 +145,15 @@ struct RootView:View {
         .alert("A little moment",isPresented:Binding(get:{universe.error != nil},set:{if !$0{universe.error=nil}})) {
             Button("OK",role:.cancel){universe.error=nil}
         }message:{Text(universe.error ?? "")}
-        .task {if universe.unlocked && !universe.requiresCode {await universe.refresh()}}
         .task(id:phase){
             guard phase == .active else{return}
             while !Task.isCancelled {
                 if universe.unlocked && !universe.requiresCode{await universe.refreshSharedHearts()}
-                do{try await Task.sleep(nanoseconds:6_000_000_000)}catch{return}
+                do{try await Task.sleep(nanoseconds:universe.liveConnected && universe.pending.isEmpty ? 30_000_000_000 : 6_000_000_000)}catch{return}
             }
         }
         .task(id:phase){
-            guard phase == .active else{await universe.finishHeartSaves();HeartRain.shared.stop();return}
+            guard phase == .active else{await universe.finishHeartSaves();return}
             WidgetCenter.shared.reloadAllTimelines()
             if universe.unlocked && !universe.requiresCode {await universe.refresh()}
             while !Task.isCancelled {
@@ -187,12 +194,7 @@ struct RootView:View {
                 }.animation(reduced ? nil:.spring(response:0.28,dampingFraction:0.82),value:tab)
                 Button{
                     Touch.tap(true)
-                    if !universe.online || universe.visibleQueuedCount > 0 {
-                        if universe.pending.contains(where:{$0.error != nil}) { connection=true }
-                        else { Task{await universe.forceRefresh()} }
-                    } else {
-                        connection=true
-                    }
+                    connection=true
                 }label:{
                     let isQueued = universe.visibleQueuedCount > 0
                     let dotColor = (!universe.online || isQueued) ? Color(red:224/255,green:139/255,blue:44/255) : Color(red:46/255,green:196/255,blue:126/255)
@@ -203,7 +205,8 @@ struct RootView:View {
                     .padding(.horizontal,8).padding(.vertical,3)
                     .background(Color.white.opacity(0.85),in:Capsule())
                     .overlay(Capsule().stroke(Palette.purple.opacity(0.12),lineWidth:1))
-                }.buttonStyle(.plain)
+                }.buttonStyle(.plain).frame(minHeight:44).contentShape(Rectangle())
+                .accessibilityLabel("Connection and saved changes").accessibilityValue(universe.message)
             }
             Spacer(minLength:4)
             HStack(spacing:4){
@@ -211,7 +214,7 @@ struct RootView:View {
                     Image(systemName:"envelope.fill")
                         .font(.system(size:16,weight:.semibold))
                         .foregroundColor(Palette.ink.opacity(0.82))
-                        .frame(width:36,height:36)
+                        .frame(width:44,height:44)
                         .background(Color.white.opacity(0.9),in:Circle())
                         .overlay(Circle().stroke(Palette.purple.opacity(0.10),lineWidth:1))
                 }.accessibilityLabel("Messages")
@@ -219,12 +222,12 @@ struct RootView:View {
                     Image(systemName:"arrow.clockwise")
                         .font(.system(size:15,weight:.semibold))
                         .foregroundColor(Palette.ink.opacity(0.82))
-                        .frame(width:36,height:36)
+                        .frame(width:44,height:44)
                         .background(Color.white.opacity(0.9),in:Circle())
                         .overlay(Circle().stroke(Palette.purple.opacity(0.10),lineWidth:1))
                 }.accessibilityLabel("Refresh and reconnect")
                 Button{Touch.tap();settings=true}label:{
-                    Avatar(actor:universe.actor,size:36)
+                    Avatar(actor:universe.actor,size:36).frame(width:44,height:44).contentShape(Rectangle())
                         .overlay(Circle().stroke(Color.white,lineWidth:2))
                         .shadow(color:Palette.purple.opacity(0.15),radius:4,x:0,y:2)
                 }.accessibilityLabel("Profile and settings")
@@ -278,8 +281,8 @@ struct RootView:View {
         .frame(maxWidth:.infinity,maxHeight:.infinity)
     }
     private var floatingDock:some View {
-        HStack(spacing:10){
-            HStack(spacing:3){
+        HStack(spacing:6){
+            HStack(spacing:1){
                 ForEach(0..<tabs.count,id:\.self){index in
                     let active = tab == index
                     Button{switchTab(index)}label:{
@@ -300,7 +303,7 @@ struct RootView:View {
                                     .foregroundColor(active ? Palette.violet : Palette.ink.opacity(0.64))
                                     .scaleEffect(active ? 1.06 : 0.96)
                                     .frame(width:22,height:22)
-                                if active {
+                                if active && dockWidth >= 430 {
                                     Text(tabs[index].2)
                                         .font(.system(size:13,weight:.bold))
                                         .foregroundColor(Palette.violet)
@@ -309,11 +312,11 @@ struct RootView:View {
                                         .transition(.asymmetric(insertion:.opacity.combined(with:.scale(scale:0.86,anchor:.leading)),removal:.opacity))
                                 }
                             }
-                            .padding(.horizontal,active ? 15 : 0)
-                            .frame(maxWidth:active ? nil : .infinity)
+                            .padding(.horizontal,active && dockWidth >= 430 ? 10 : 0)
+                            .frame(maxWidth:active && dockWidth >= 430 ? nil : .infinity)
                             .frame(height:46)
                         }
-                        .frame(maxWidth:active ? nil : .infinity)
+                        .frame(maxWidth:active && dockWidth >= 430 ? nil : .infinity)
                         .frame(height:46)
                         .contentShape(Capsule())
                     }
@@ -367,6 +370,7 @@ struct RootView:View {
                 VStack(spacing:0){
                     topBar
                     tabContent
+                        .background(GeometryReader { geo in Color.clear.onChange(of:geo.size.width,initial:true) { _, width in dockWidth=width } })
                 }
                 if !keyboardOpen {
                     floatingDock

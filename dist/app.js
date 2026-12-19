@@ -1,44 +1,19 @@
-import { floatHearts } from './heart-motion.js';
-import { getCountdown } from './countdown.js';
-
-const timer = document.querySelector('[data-surprise-timer]');
-let finished = false;
-function updateCountdown() {
-  const parts = getCountdown();
-  for (const key of ['days', 'hours', 'minutes', 'seconds']) {
-    if (timer) document.getElementById(key).textContent = String(parts[key]).padStart(2, '0');
-  }
-  timer?.setAttribute('aria-label', parts.expired ? 'The wait is over. It is time for our little moment.' : `${parts.days} days, ${parts.hours} hours, ${parts.minutes} minutes, and ${parts.seconds} seconds until Friday's surprise.`);
-  if (parts.expired && !finished) {
-    finished = true;
-    if (timer) {
-      document.getElementById('countdown-title').textContent = 'Our little moment is here.';
-      document.getElementById('countdown-subtitle').textContent = 'Some things are better said in person.';
-    }
-    document.getElementById('surprise-title').innerHTML = 'The wait is over,<br><span class="handwritten">my Asechka.</span>';
-    document.getElementById('surprise-description').textContent = 'If it all works out, I’ll be the happiest man alive for the rest of eternity.';
-    document.getElementById('hint-button').hidden = true;
-    document.getElementById('hint-text').textContent = 'The next little chapter starts with us.';
-    document.getElementById('hint-progress').textContent = '';
-  }
-}
-updateCountdown();
-const countdownInterval = setInterval(() => { updateCountdown(); if (finished) clearInterval(countdownInterval); }, 1000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) updateCountdown(); });
-
+// The old Friday countdown has no markup on the dashboard. Never make
+// navigation or motion controls depend on that optional, time-based block.
 const dialog = document.getElementById('letter-dialog');
 let letterOpener;
 document.querySelectorAll('[data-open-letter]').forEach(button => button.addEventListener('click', () => {
+  if (!dialog || dialog.open) return;
   letterOpener = button;
   dialog.showModal();
   document.body.classList.add('letter-open');
 }));
-document.getElementById('close-letter').addEventListener('click', () => dialog.close());
-dialog.addEventListener('click', event => {
+document.getElementById('close-letter')?.addEventListener('click', () => dialog.close());
+dialog?.addEventListener('click', event => {
   const bounds = dialog.getBoundingClientRect();
   if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close();
 });
-dialog.addEventListener('close', () => {
+dialog?.addEventListener('close', () => {
   document.body.classList.remove('letter-open');
   letterOpener?.focus({ preventScroll: true });
 });
@@ -51,33 +26,15 @@ document.querySelectorAll('.feeling-card').forEach(card => card.addEventListener
   card.querySelector('.card-prompt').innerHTML = opened ? 'tap for a little more <span>↗</span>' : 'keep this little feeling <span>♡</span>';
 }));
 
-const hints = ['It starts with you.', 'It has a little something to do with us.', "Maybe there's a question I've been saving…"];
-let hintIndex = 0;
-const hintButton = document.getElementById('hint-button');
-hintButton.addEventListener('click', () => {
-  if (hintIndex >= hints.length || finished) return;
-  document.getElementById('hint-text').textContent = hints[hintIndex++];
-  document.getElementById('hint-progress').textContent = `LITTLE HINT ${hintIndex} OF ${hints.length}`;
-  hintButton.innerHTML = hintIndex < hints.length ? 'Just one more little hint? <span>↗</span>' : "That's all I'm telling you ♡";
-  hintButton.disabled = hintIndex === hints.length;
-});
-
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 const motionButton = document.getElementById('motion-toggle');
 let motionPaused = reducedMotion.matches;
 function applyMotion() {
   document.body.classList.toggle('motion-paused', motionPaused);
+  if (!motionButton) return;
   motionButton.setAttribute('aria-pressed', String(motionPaused));
   motionButton.innerHTML = motionPaused ? 'Resume the magic <span>▷</span>' : 'Pause the magic <span>Ⅱ</span>';
 }
 applyMotion();
-motionButton.addEventListener('click', () => { motionPaused = !motionPaused; applyMotion(); });
+motionButton?.addEventListener('click', () => { motionPaused = !motionPaused; applyMotion(); });
 reducedMotion.addEventListener('change', event => { motionPaused = event.matches; applyMotion(); });
-
-let hearts = 0;
-document.getElementById('send-love').addEventListener('click', event => {
-  hearts++;
-  document.getElementById('love-status').textContent = hearts === 1 ? 'One little heart, just for you ♡' : `${hearts} little hearts. Still not enough to say it all ♡`;
-  if (motionPaused || reducedMotion.matches) return;
-  floatHearts(event.currentTarget,3);
-});

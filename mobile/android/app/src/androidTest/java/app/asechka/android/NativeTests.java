@@ -796,7 +796,141 @@ public final class NativeTests extends Instrumentation {
     field.set(client, !offline);
   }
 
+  private void discardOneFailedChange() throws Exception {
+    OfflineStore store = new OfflineStore(getTargetContext(), "discard-fixture-" + UUID.randomUUID());
+    try {
+      JSONObject note = store.enqueue("/api/together", obj("action", "sendMessage",
+          "actor", "asnat", "text", "sample", "operationId", "one"));
+      JSONObject audio = store.enqueue("/api/together", obj("action", "sendVoiceNote",
+          "actor", "asnat", "operationId", "two"));
+      store.tapHeart("asechka", "2026-05-15");
+      store.block(note.getString("id"), "Try later", 429);
+      store.discardEntity(note);
+      OfflineStore reopened = new OfflineStore(getTargetContext(), store.namespace);
+      check(reopened.pending() == 2 && reopened.entry(note.getString("id")) == null,
+          "Discard removes only the selected send, not other drafts missing entity ids");
+      reopened.block(audio.getString("id"), "Retry", 400);
+      reopened.retryEntry(audio.getString("id"));
+      JSONObject retry = reopened.entry(audio.getString("id"));
+      check("pending".equals(retry.getString("status")) && !retry.has("error")
+          && "two".equals(retry.getJSONObject("body").getString("operationId")),
+          "Retry reuses the original voice receipt");
+    } finally {
+      store.remove("outbox");
+      store.directory.delete();
+    }
+  }
+
+  private void queuedAnswerIsNotAReveal() throws Exception {
+    OfflineStore store = new OfflineStore(getTargetContext(), "answer-fixture-" + UUID.randomUUID());
+    String path = "/api/together";
+    try {
+      store.snapshot(path, obj("updatedAt", "2026-05-15T15:00:00.000Z", "dailyPrompt",
+          obj("day", "2026-05-15", "revealed", false, "answers", obj("asnat", obj("answered", true)))));
+      JSONObject row = store.enqueue(path, obj("action", "answerPrompt", "actor", "youssef",
+          "operationId", "reply-1", "text", "test answer", "day", "2026-05-15"));
+      JSONObject prompt = store.projected(path).getJSONObject("dailyPrompt");
+      check(!prompt.getBoolean("revealed") && prompt.getJSONObject("answers").getJSONObject("youssef")
+          .getString("text").equals("test answer"), "Only the server can reveal a pair of answers");
+      store.snapshot(path, obj("updatedAt", "2026-05-16T04:00:00.000Z", "dailyPrompt",
+          obj("day", "2026-05-16", "revealed", false, "answers", new JSONObject())));
+      check(!store.projected(path).getJSONObject("dailyPrompt").getJSONObject("answers").has("youssef"),
+          "A late answer does not overwrite the next Eastern day");
+      check(store.entry(row.getString("id")).getJSONObject("body").getString("text").equals("test answer"),
+          "The original answer remains recoverable");
+      store.snapshot(path, obj("updatedAt", "2026-05-14T15:00:00Z"));
+      check(store.base(path).has("dailyPrompt"), "A late refresh cannot erase the new question");
+      store.remove("data:" + path);
+      store.snapshot(path, obj("legacy", true));
+      store.snapshot(path, obj("updatedAt", "2026-05-16T04:00:01Z", "refreshed", true));
+      check(store.base(path).optBoolean("refreshed"), "An undated cached snapshot is refreshable");
+    } finally {
+      store.remove("outbox");
+      store.remove("data:" + path);
+      store.directory.delete();
+    }
+  }
+
+  private void homeCardStates() throws Exception {
+    HomeExtras cards = new HomeExtras(activity, api, ignored -> {}, () -> {});
+    String who = activity.actor(), other = who.equals("asnat") ? "youssef" : "asnat";
+    Method digest = HomeExtras.class.getDeclaredMethod("renderDigest", JSONObject.class);
+    Method question = HomeExtras.class.getDeclaredMethod("renderDailyPrompt", JSONObject.class);
+    Method recap = HomeExtras.class.getDeclaredMethod("renderMonthlyRecap", JSONObject.class);
+    digest.setAccessible(true);
+    question.setAccessible(true);
+    recap.setAccessible(true);
+    JSONObject event = obj("to", who, "id", UUID.randomUUID().toString());
+    JSONObject data = obj("messages", new JSONArray().put(event), "monthlyRecap", obj("label", "May"),
+        "dailyPrompt", obj("day", "2026-05-15", "prompt", "Question?", "revealed", false,
+            "answers", obj(who, obj("answered", true, "text", "first"),
+                other, obj("answered", true, "text", "hidden"))));
+    ui(() -> {
+      cards.digestSlot = new LinearLayout(activity);
+      cards.promptSlot = new LinearLayout(activity);
+      cards.recapSlot = new LinearLayout(activity);
+      try {
+        digest.invoke(cards, data);
+        for (TextView control : views(cards.digestSlot, TextView.class))
+          if ("Caught up ✓".contentEquals(control.getText())) control.performClick();
+        digest.invoke(cards, data);
+        check(cards.digestSlot.getVisibility() == View.GONE, "Refresh preserves a dismissed digest");
+        event.put("id", UUID.randomUUID().toString());
+        digest.invoke(cards, data);
+        check(cards.digestSlot.getVisibility() == View.VISIBLE, "A new note reopens the digest at equal count");
+        question.invoke(cards, data);
+        check(!hasText(cards.promptSlot, "Save both answers to Quotes ♡"), "No early reveal or export");
+        recap.invoke(cards, data);
+        check(hasText(cards.recapSlot, "Show recap"), "Recap starts collapsed");
+        for (Button button : views(cards.recapSlot, Button.class))
+          if ("Show recap".contentEquals(button.getText())) button.performClick();
+        check(hasText(cards.recapSlot, "Hide recap"), "Monthly totals can be expanded");
+      } catch (Exception error) {
+        throw new RuntimeException(error);
+      } finally {
+        cards.close();
+      }
+    });
+  }
+
+  private void dailyControls() throws Exception {
+    JSONObject completed = obj("id", "idea-1", "done", true, "category", "movie", "title", "Example",
+        "ratings", obj("youssef", 2, "asnat", 4));
+    JSONObject data = obj("dateIdeas", new JSONArray().put(completed));
+    ui(() -> {
+      Ui ui = new Ui(activity);
+      LinearLayout parent = ui.column();
+      DateNightSection dates = new DateNightSection();
+      try {
+        dates.render(activity, ui, parent, api, data, "asnat", true, () -> {});
+        boolean found = false;
+        for (Button b : views(parent, Button.class)) {
+          if (b.getText().toString().contains("Spin")) {
+            found = true;
+            check(!b.isEnabled(), "No spin when the last open idea is complete");
+          }
+        }
+        check(found && hasText(parent, "Youssef · 2/5"), "Partner rating is labelled");
+        int targets = 0;
+        for (TextView star : views(parent, TextView.class)) {
+          if ("★".contentEquals(star.getText()) && star.isClickable()) {
+            targets++;
+            check(star.getContentDescription() != null && star.getMinimumHeight() >= ui.dp(48),
+                "Accessible star action");
+          }
+        }
+        check(targets == 5, "Only the active profile can rate");
+      } finally {
+        dates.close();
+      }
+    });
+  }
+
   private void offlineTests() throws Exception {
+    discardOneFailedChange();
+    queuedAnswerIsNotAReveal();
+    homeCardStates();
+    dailyControls();
     check(MainActivity.REFRESH_INTERVAL == 60000, "Foreground refresh interval is one minute");
     check(
         api.image("/assets/our-little-universe.png").length > 1000000,
@@ -863,6 +997,19 @@ public final class NativeTests extends Instrumentation {
                 "completed",
                 false));
     check(queued.optBoolean("_pending"), "Offline edits marked pending");
+    check("Waiting for connection".equals(ApiClient.saveLabel(queued)),
+        "Durable does not imply delivered while offline");
+    Method describe = MainActivity.class.getDeclaredMethod("describeChange", JSONObject.class);
+    describe.setAccessible(true);
+    JSONObject unsent = obj("path", "/api/together", "body", obj("action", "answerPrompt",
+        "day", "2026-06-15", "text", "my recoverable answer"));
+    check(describe.invoke(activity, unsent).toString().contains("my recoverable answer"),
+        "An expired reply can be copied from the review dialog");
+    JSONObject photoEdit = obj("path", "/api/memories", "body", obj("action", "updatePhoto",
+        "caption", "my recoverable edit", "photo", "not-for-display"));
+    String description = describe.invoke(activity, photoEdit).toString();
+    check(description.contains("my recoverable edit") && !description.contains("not-for-display"),
+        "Review includes an edited caption but not the media bytes");
     restarted.post(
         "/api/together",
         obj(
@@ -1932,6 +2079,8 @@ public final class NativeTests extends Instrumentation {
     call("select", new Class[] {int.class}, 0);
     HomeExtras home = (HomeExtras) get("homeExtras");
     check(home != null, "Home has a native shortcuts hub");
+    homeCardStates();
+    dailyControls();
     for (String title :
         new String[] {
           "Secret vocab",

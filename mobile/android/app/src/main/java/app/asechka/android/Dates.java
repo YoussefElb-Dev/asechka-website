@@ -45,7 +45,9 @@ final class Dates {
     calendar.set(year, month - 1, day);
     long next = calendar.getTimeInMillis() / DAY;
     if (next < today) {
-      calendar.add(Calendar.YEAR, 1);
+      // Normalizing Feb 29 to March in a common year must not shift a leap-year birthday.
+      calendar.clear();
+      calendar.set(year + 1, month - 1, day);
       next = calendar.getTimeInMillis() / DAY;
     }
     return next;
@@ -60,6 +62,16 @@ final class Dates {
             formatter("yyyy-MM-dd'T'HH:mm:ss.SSSZ", UTC, Locale.US),
             match.group(1) + "." + fraction + zone)
         .getTime();
+  }
+
+  /** Optional timestamps in old snapshots must not prevent an update. */
+  static long instantOrZero(String value) {
+    if (value == null || value.isEmpty()) return 0;
+    try {
+      return instant(value);
+    } catch (IllegalArgumentException invalid) {
+      return 0;
+    }
   }
 
   static String timestamp(long millis) {

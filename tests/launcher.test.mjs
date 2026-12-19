@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, mkdir, writeFile, readFile, rm, access } from 'node:fs/promises';
+import { mkdtemp, mkdir, copyFile, writeFile, readFile, rm, access } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -58,7 +58,7 @@ test('the desktop launcher opens the real menu without Node or Git on PATH, from
   env.LOCALAPPDATA = localAppData;
   for (const [command, cwd] of [
     [`"${join(publisherDirectory, 'Start Asechka Studio.cmd')}"`, directory],
-    ['"Start Asechka Studio.cmd"', publisherDirectory],
+    ['".\\Start Asechka Studio.cmd"', publisherDirectory],
   ]) {
     const result = await launch(command, cwd, env);
     assert.equal(result.code, 0, result.output + result.errorOutput);
@@ -72,16 +72,16 @@ test('the desktop launcher opens the real menu without Node or Git on PATH, from
 });
 
 for (const setup of ['missing JSON', 'damaged JSON', 'stale paths', 'fresh setup']) {
-  const bundledNode = join(process.env.USERPROFILE || '', '.cache', 'codex-runtimes', 'codex-primary-runtime', 'dependencies', 'node', 'bin', 'node.exe');
   test(`the GUI launcher repairs ${setup} with Node and Git absent from PATH`, {
-    skip: process.platform !== 'win32' || (setup === 'fresh setup' && !existsSync(bundledNode)),
+    skip: process.platform !== 'win32',
   }, async t => {
     const directory = await mkdtemp(join(tmpdir(), 'asechka-gui-launcher-'));
     let guiPid;
     t.after(async () => {
       if (guiPid) { try { process.kill(guiPid); } catch (error) { if (error.code !== 'ESRCH') throw error; } }
       if (!resolve(directory).startsWith(resolve(tmpdir()) + sep)) throw new Error('Unexpected cleanup path');
-      await rm(directory, { recursive: true, force: true });
+      // Windows can retain the executable lock briefly after the child exits.
+      await rm(directory, { recursive: true, force: true, maxRetries: 8, retryDelay: 125 });
     });
     const state = join(directory, 'AsechkaStudio');
     await mkdir(state, { recursive: true });
@@ -93,6 +93,14 @@ for (const setup of ['missing JSON', 'damaged JSON', 'stale paths', 'fresh setup
     for (const key of Object.keys(env)) if (/^(path|localappdata|asechka_node|asechka_git|asechka_gui_.*|psmodulepath)$/i.test(key)) delete env[key];
     env.PATH = join(process.env.SystemRoot, 'System32');
     env.LOCALAPPDATA = directory;
+    if (setup === 'fresh setup') {
+      // Use a disposable install location rather than the developer's profile.
+      env.USERPROFILE = directory;
+      const nodeDir = join(directory, 'Programs', 'nodejs');
+      await mkdir(nodeDir, {recursive:true});
+      await copyFile(process.execPath, join(nodeDir, 'node.exe'));
+      env.ASECHKA_GIT = git;
+    }
     env.ASECHKA_GUI_NO_OPEN = '1';
     env.ASECHKA_GUI_PORT = '0';
     env.ASECHKA_PUBLISHER_DIRECTORY = publisherDirectory;

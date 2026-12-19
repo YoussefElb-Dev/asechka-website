@@ -87,7 +87,7 @@ function makeCookie(now = Date.now()) {
   return 'asechka_session=' + sessionToken(key, now);
 }
 
-test('P0: widget endpoint rejects static header, accepts signed widgetToken, and scopes POST to sendHeart', async () => {
+test('P0: widget endpoint rejects static header, accepts signed widgetToken, and scopes POST to sendHeart', async t => {
   const saved = { SITE_PASSWORD: process.env.SITE_PASSWORD, SESSION_SECRET: process.env.SESSION_SECRET, ALLOW_LEGACY_WIDGET_KEY: process.env.ALLOW_LEGACY_WIDGET_KEY };
   try {
     process.env.SITE_PASSWORD = 'prod-pass';
@@ -95,6 +95,7 @@ test('P0: widget endpoint rejects static header, accepts signed widgetToken, and
     delete process.env.ALLOW_LEGACY_WIDGET_KEY;
 
     const clock = { now: Date.parse('2026-12-05T18:00:00Z') };
+    t.mock.timers.enable({ apis: ['Date'], now: clock.now });
     const broadcasts = [];
     const { client } = makeDoClient(clock, broadcasts);
     const base = { version: 1, bucketList: [], hearts: { me: null, asechka: null }, heartDays: {}, messages: [] };
@@ -267,12 +268,13 @@ test('P0: DATA_ENCRYPTION_KEY splits data crypto from SESSION_SECRET with zero-d
   }
 });
 
-test('P1: /api/health, /api/backup, configurable GEMINI_MODELS, and RFC 8291/8292 Web Push', async () => {
+test('P1: /api/health, /api/backup, configurable GEMINI_MODELS, and RFC 8291/8292 Web Push', async t => {
   const saved = { SITE_PASSWORD: process.env.SITE_PASSWORD, SESSION_SECRET: process.env.SESSION_SECRET };
   try {
     process.env.SITE_PASSWORD = 'health-pass';
     process.env.SESSION_SECRET = randomBytes(48).toString('hex');
     const clock = { now: Date.parse('2026-12-05T18:00:00Z') };
+    t.mock.timers.enable({ apis: ['Date'], now: clock.now });
     const { client } = makeDoClient(clock);
     const cookie = makeCookie(clock.now);
 
@@ -288,6 +290,10 @@ test('P1: /api/health, /api/backup, configurable GEMINI_MODELS, and RFC 8291/829
     assert.equal(authHealth.status, 200);
     const authJson = await authHealth.json();
     assert.equal(authJson.checks.stateStore, 'ok');
+    const expired = await health(new Request('https://asechka.example/api/health', {
+      headers: { cookie: makeCookie(clock.now - 8 * 24 * 60 * 60 * 1000) },
+    }));
+    assert.equal((await expired.json()).checks, undefined, 'Expired sessions must not receive detailed health');
     assert.equal(authJson.runtime, 'cloudflare-workers');
 
     // Backup endpoint

@@ -2,6 +2,13 @@
 
 All notable releases for Asechka (Web, Cloudflare Worker, iPhone, and Android).
 
+## [3.3.1] - Candidate
+
+- Repair the Home letter and motion controls, phone-width layouts and search destinations. Keep pending changes visible and preserve the daily question across reconnects.
+- Improve native digest, rating and accessibility feedback. Package without personal starter collections or the saved photo directory.
+- Prevent duplicate notification on a retried save; make missing backup sections explicit. Keepsake exports are not full disaster-recovery images.
+- Separate validation and QA packaging from publishing. A package is not a device test.
+
 ## [3.3.0] - 2026-12-10
 
 ### New Together Features (Web, iPhone & Android)

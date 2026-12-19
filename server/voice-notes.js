@@ -15,6 +15,7 @@ const ALLOWED_MIME = new Set([
 ]);
 const DATA_URL_RE = /^data:(audio\/[a-z0-9.+-]+)(?:;[a-z0-9=.+-]+)*;base64,([A-Za-z0-9+/]+={0,2})$/i;
 const validTimestamp = value => typeof value === 'string' && Number.isFinite(Date.parse(value));
+const fail = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
 
 export function checkedVoiceNotes(list) {
   if (list === undefined) return true;
@@ -93,7 +94,14 @@ export function applyVoiceNoteChange(data, change, now = new Date()) {
     item.listenedBy[change.actor] = now.toISOString();
     return true;
   }
-  if (list.some(item => item.id === change.operationId)) return false;
+  const previous = list.find(item => item.id === change.operationId);
+  if (previous) {
+    if (previous.from !== change.actor || previous.mime !== change.mime ||
+        previous.durationSec !== change.durationSec || (previous.caption || '') !== (change.caption || '')) {
+      fail('This save belongs to a different recording. Refresh before retrying.', 409);
+    }
+    return false;
+  }
   list.push({
     id: change.operationId,
     from: change.actor,

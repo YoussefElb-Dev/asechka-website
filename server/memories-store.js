@@ -135,7 +135,7 @@ export class GitHubMemoriesStore extends GitHubTogetherStore {
       const ref = await this.github('/git/ref/heads/main'), sha = ref.object?.sha;
       if (!SHA.test(sha)) throw new TogetherError('Our shared connection needs a moment.');
       const update = appendMemory(await this.read({ ref: sha, fresh: true }), change, new Date(this.now()));
-      if (!update.changed) return update.data;
+      if (!update.changed) { Object.defineProperty(update.data, '_changeApplied', { value: false }); return update.data; }
       const parent = await this.github(`/git/commits/${sha}`);
       if (!SHA.test(parent.tree?.sha)) throw new TogetherError('Our shared connection needs a moment.');
       const entries = [{ path: 'dist/memories.json', mode: '100644', type: 'blob', content: JSON.stringify(update.data, null, 2) + '\n' }];
@@ -154,6 +154,7 @@ export class GitHubMemoriesStore extends GitHubTogetherStore {
         this.cache.clear();
         this.cache.set('dist/memories.json', { data: structuredClone(update.data), until: this.now() + 300_000 });
         await this.saveEdgeSnapshot('dist/memories.json', update.data);
+        Object.defineProperty(update.data, '_changeApplied', { value: true });
         return update.data;
       } catch (error) {
         this.cache.clear();

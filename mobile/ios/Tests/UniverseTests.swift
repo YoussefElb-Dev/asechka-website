@@ -203,8 +203,7 @@ final class UniverseTests:XCTestCase {
         XCTAssertEqual((book["jokes"] as? [[String:Any]])?.count,1)
     }
     func testConversationDateAndKeepsakeEditsPreserveCoupleBeginning() throws {
-        let file=try XCTUnwrap(Bundle.main.url(forResource:"keepsakes",withExtension:"json",subdirectory:"default"))
-        var data=try XCTUnwrap(JSONSerialization.jsonObject(with:Data(contentsOf:file)) as? [String:Any])
+        var data:[String:Any]=["since":["startedAt":"2024-04-08T12:00:00Z"]]
         let start=(data["since"] as? [String:Any])?["startedAt"] as? String
         BookProjection.apply(["action":"saveSince","id":"since","operationId":"edit","startedTalkingAt":"2026-09-27"],to:&data,createdAt:"")
         XCTAssertEqual((data["since"] as? [String:Any])?["startedAt"] as? String,start)
@@ -214,7 +213,7 @@ final class UniverseTests:XCTestCase {
         XCTAssertEqual(BookDates.dayString(BookDates.next(began,yearly:false,now:now)),"2026-11-16")
         XCTAssertEqual(BookDates.dayString(BookDates.next(began,yearly:true,now:now)),"2027-10-16")
     }
-    func testBundledPhotosDecodeWithoutInternet()throws {
+    @MainActor func testQuoteBackgroundsAndSyntheticPhotoDecodeWithoutInternet()throws {
         var previous = -1
         var used=Set<Int>()
         for index in 0..<2000 {
@@ -227,14 +226,9 @@ final class UniverseTests:XCTestCase {
             let url=try XCTUnwrap(Bundle.main.url(forResource:String(src.dropFirst(7)),withExtension:nil,subdirectory:"default"),src)
             XCTAssertNotNil(CachedPhoto.thumbnail(try Data(contentsOf:url)),src)
         }
-        let file=try XCTUnwrap(Bundle.main.url(forResource:"memories",withExtension:"json",subdirectory:"default"))
-        let memories=try JSONDecoder().decode(Memories.self,from:Data(contentsOf:file))
-        XCTAssertFalse(memories.photos.isEmpty)
-        for photo in memories.photos {
-            let src=try XCTUnwrap(photo.src)
-            let url=try XCTUnwrap(Bundle.main.url(forResource:String(src.dropFirst(7)),withExtension:nil,subdirectory:"default"),src)
-            XCTAssertNotNil(CachedPhoto.thumbnail(try Data(contentsOf:url)),src)
-        }
+        let fixture = UniverseStore(previewFixture:true)
+        let bytes = try XCTUnwrap(fixture.vault.read("image:/fixture-photo.jpg"))
+        XCTAssertNotNil(CachedPhoto.thumbnail(bytes))
     }
     func pending(_ body:[String:Any])throws->PendingChange {
         PendingChange(id:UUID().uuidString,path:"/api/memories",body:try JSONSerialization.data(withJSONObject:body),createdAt:"2026-10-18T12:00:00Z")

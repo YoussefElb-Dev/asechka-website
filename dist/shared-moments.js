@@ -1,3 +1,4 @@
+import { requestedItem, revealSearchHit } from './search-index.js';
 import { floatHearts } from './heart-motion.js';
 import { HeartOutbox } from './heart-outbox.js';
 import { sharedStreak, projectStreak, streakDay } from './heart-streak.js';
@@ -30,7 +31,8 @@ try {
   const rawVisit = Number(localStorage.getItem(LAST_VISIT_KEY) || 0);
   lastVisitMs = Number.isFinite(rawVisit) && rawVisit > 0 ? rawVisit : 0;
 } catch {}
-let digestDismissed = false;
+const DIGEST_KEY = 'asechka-digest-seen-';
+let digestDismissed = '';
 window.addEventListener('pagehide', () => {
   try { localStorage.setItem(LAST_VISIT_KEY, String(Date.now())); } catch {}
 });
@@ -369,8 +371,10 @@ function installState(data) {
   } catch {}
   $$('[data-add-plan], [data-add-date-idea], [data-date-spin-btn]').forEach(button => button.disabled = !isWritable());
   renderSyncPill(); renderHearts(); renderSummary(); renderPinnedNote(); renderDailyPrompt(); renderDigestBanner(); renderMonthlyRecap(); renderDateIdeas();
-  if (jarDialog?.open) fillJarDialog();
-  if (promptHistoryDialog?.open) fillPromptHistoryDialog();
+  if (requestedItem('note') || requestedItem('voice')) openLoveJar();
+  else if (jarDialog?.open) fillJarDialog();
+  if (requestedItem('question')) openPromptHistory();
+  else if (promptHistoryDialog?.open) fillPromptHistoryDialog();
   const next = JSON.stringify(data.bucketList);
   if (next !== fingerprint) { fingerprint = next; renderList(); }
 }
@@ -705,7 +709,7 @@ function renderStatusNotes() {
     statusNotesBar = node('div', 'heart-status-note-bar');
     statusNotesBar.hidden = true;
     const vibesEl = $('[data-heart-vibes]');
-    if (vibesEl) vibesEl.before(statusNotesBar); else card.append(statusNotesBar);
+    if (vibesEl) (vibesEl.closest('details') || vibesEl).before(statusNotesBar); else card.append(statusNotesBar);
   }
   const asnatNote = activeStatusNoteFor('asechka');
   const youssefNote = activeStatusNoteFor('me');
@@ -937,6 +941,7 @@ function fillJarDialog() {
     const h = node('div', 'jar-item-head');
     h.append(node('span', '', `${personName(m.from)} → ${personName(m.to)} · ${dateText(m.day)}`), node('span', '', m.pinned ? '📌 Pinned' : m.mode === 'jar' ? 'Love Jar' : m.closedAt ? 'Opened once' : 'Sealed'));
     card.append(h);
+    if (m.mode === 'jar') revealSearchHit(card, 'note', m.id);
     const canReadFull = typeof m.text === 'string' && (m.mode === 'jar' || m.to === actor || m.from === actor);
     card.append(node('p', '', canReadFull ? m.text : (m.preview || 'A little note, kept in memory.')));
     const acts = node('div', 'jar-item-actions');
@@ -1074,6 +1079,7 @@ function fillJarDialog() {
       acts.append(del);
       card.append(acts);
     }
+    revealSearchHit(card, 'voice', v.id);
     voiceList.append(card);
   }
   if (voices.length) jarDialog.append(voiceList);
@@ -1095,7 +1101,7 @@ function renderDailyPrompt() {
   if (pill) {
     pill.classList.toggle('is-revealed', Boolean(dp.revealed));
     const customTag = dp.customBy ? ` · Asked by ${personName(dp.customBy)}` : '';
-    pill.textContent = (dp.revealed ? 'Revealed ♡' : (mine?.answered || theirs?.answered) ? '1 of 2 answered' : 'New today') + customTag;
+    pill.textContent = (dp.revealed ? 'Revealed ♡' : (mine?.answered || theirs?.answered) ? `Waiting for ${personName(mine?.answered ? partner : actor)}` : 'New today') + customTag;
   }
 
   body.replaceChildren();
@@ -1152,7 +1158,7 @@ function appendPromptHistoryFooter(body, dp) {
   const btn = node('button', 'quiet-link', history.length ? `Archive (${history.length}) & Custom Q${queued ? ` (${queued})` : ''} ↗` : 'Ask a custom question & archive ↗');
   btn.type = 'button';
   btn.onclick = () => openPromptHistory();
-  footer.append(node('span', 'pinned-note-meta', history.length ? `${history.length} saved Q&A ${history.length === 1 ? 'day' : 'days'}` : '90-day zero-repeat cycle'), btn);
+  footer.append(node('span', 'pinned-note-meta', 'New at midnight Eastern · Last 60 entries'), btn);
   body.append(footer);
 }
 
@@ -1189,7 +1195,8 @@ function fillPromptHistoryDialog() {
   const qBtn = node('button', 'hub-action-btn', 'Add question ♡');
   qBtn.type = 'submit'; qBtn.disabled = !actor || !isWritable();
   qRow.append(qStatus, qBtn);
-  customBox.append(qInput, forTodayLabel, qRow);
+  qInput.setAttribute('aria-label', 'Custom daily question');
+  customBox.append(node('p', 'pinned-note-meta', 'Keep up to 30 upcoming questions. The archive holds the last 60 entries.'), qInput, forTodayLabel, qRow);
   customBox.onsubmit = async e => {
     e.preventDefault();
     if (!actor || !qInput.value.trim()) return;
@@ -1233,6 +1240,7 @@ function fillPromptHistoryDialog() {
       const asnatAns = item.asnat || item.answers?.asnat || '';
       const youssefAns = item.youssef || item.answers?.youssef || '';
       const card = node('div', 'prompt-history-item');
+      revealSearchHit(card, 'question', item.day);
       const h = node('div', 'prompt-history-head');
       h.append(node('span', '', dateText(item.day)), node('span', '', asnatAns && youssefAns ? 'Both answered ♡' : 'Saved'));
       card.append(h, node('p', 'prompt-history-question', item.prompt));
@@ -1321,11 +1329,11 @@ async function loadCameraBadge() {
   try {
     const cam = await api('/api/camera');
     const roll = cam.rolls?.find(r => !r.developedAt);
-    if (!roll) { badge.hidden = true; return; }
+    if (!roll) { cameraDigestInfo = null; badge.hidden = true; renderDigestBanner(); return; }
     const cap = roll.capacity || 8;
     const actor = actorFromSide(side);
     cameraDigestInfo = {
-      shots: roll.shots.length,
+      id: roll.id, shots: roll.shots.length,
       cap,
       ready: Boolean(roll.shots.length >= cap || roll.sundayReady),
       lastShotActor: roll.lastShotActor || null,
@@ -1346,7 +1354,7 @@ async function loadCameraBadge() {
 // --- Since You Were Last Here Digest ---
 function renderDigestBanner() {
   const host = $('[data-digest-banner]');
-  if (!host || !shared || digestDismissed) { if (host) host.hidden = true; return; }
+  if (!host || !shared) { if (host) host.hidden = true; return; }
   const actor = actorFromSide(side);
   const partner = actor === 'asnat' ? 'youssef' : actor === 'youssef' ? 'asnat' : '';
   const partnerSide = side === 'me' ? 'asechka' : side === 'asechka' ? 'me' : '';
@@ -1384,7 +1392,15 @@ function renderDigestBanner() {
       a.href = '#our-days'; chips.push(a);
     }
   }
-  if (!chips.length) { host.hidden = true; return; }
+  const digestKey = DIGEST_KEY + side;
+  const signature = JSON.stringify([
+    side, shared.messages?.filter(m => !m.closedAt && (!actor || m.to === actor)).map(m => m.id) || [],
+    shared.voiceNotes?.filter(v => !actor || (v.to === actor && !v.listenedBy?.[actor])).map(v => v.id) || [],
+    shared.dailyPrompt?.answers?.[partner]?.answeredAt, shared.dateSpin?.id, shared.hearts?.[partnerSide]?.sentAt,
+    cameraDigestInfo?.id, cameraDigestInfo?.shots, cameraDigestInfo?.ready,
+  ]);
+  try { digestDismissed = localStorage.getItem(digestKey); } catch {}
+  if (!chips.length || signature === digestDismissed) { host.hidden = true; return; }
   host.hidden = false;
   host.replaceChildren();
   const group = node('div', 'digest-items');
@@ -1392,7 +1408,8 @@ function renderDigestBanner() {
   const doneBtn = node('button', 'quiet-link', 'Caught up ✓');
   doneBtn.type = 'button';
   doneBtn.onclick = () => {
-    digestDismissed = true;
+    digestDismissed = signature;
+    try { localStorage.setItem(digestKey, signature); } catch {}
     lastVisitMs = Date.now();
     try { localStorage.setItem(LAST_VISIT_KEY, String(lastVisitMs)); } catch {}
     host.hidden = true;
@@ -1431,6 +1448,7 @@ function renderMonthlyRecap() {
 // --- Date Night & Watchlist + Spinner (together.html) ---
 const DATE_CAT_LABELS = { movie: '🎬 Movie', show: '📺 Show', date: '🌙 Date', food: '🍜 Food', cozy: '🕯 Cozy' };
 let dateIdeaDialog = null;
+let lastDateView = '';
 function renderDateIdeas() {
   const host = $('#date-ideas-list');
   if (!host) return;
@@ -1445,7 +1463,15 @@ function renderDateIdeas() {
       spinBanner.hidden = true;
     }
   }
+  // Cached items paint first. Skip an identical refresh to retain the user's
+  // focused card, scroll position and keyboard selection.
+  const viewKey = JSON.stringify([ideas, dateFilter, isWritable(), side]);
+  if (viewKey === lastDateView) return;
+  const activeCard = document.activeElement?.closest('.date-idea-card');
+  const focusedId = host.contains(activeCard) ? activeCard.dataset.ideaId : null;
+  const activeButton = activeCard ? [...activeCard.querySelectorAll('button')].indexOf(document.activeElement) : -1;
   host.replaceChildren();
+  lastDateView = viewKey;
   const filtered = ideas.filter(item => dateFilter === 'all' || item.category === dateFilter);
   if (!filtered.length) {
     host.append(node('p', 'bucket-filter-empty', ideas.length ? 'No ideas in this category yet — add one or view All.' : 'Add movies, shows, food spots, or cozy date nights and spin for tonight! ♡'));
@@ -1454,6 +1480,8 @@ function renderDateIdeas() {
   const actor = actorFromSide(side) || 'youssef';
   for (const item of [...filtered].sort((a, b) => Number(a.done) - Number(b.done))) {
     const card = node('article', `date-idea-card${item.done ? ' is-done' : ''}`);
+    card.dataset.ideaId = item.id;
+    revealSearchHit(card, 'date', item.id);
     const h = node('div', 'date-idea-head');
     h.append(node('span', '', DATE_CAT_LABELS[item.category] || item.category), node('span', '', item.done ? 'Done ♡' : 'Up next'));
     card.append(h, node('h3', '', item.title));
@@ -1502,6 +1530,11 @@ function renderDateIdeas() {
     acts.append(toggleBtn, editBtn, rmBtn);
     card.append(acts);
     host.append(card);
+    if (focusedId === String(item.id)) {
+      card.tabIndex = -1;
+      const focus = card.querySelectorAll('button')[activeButton];
+      (focus && !focus.disabled ? focus : card).focus({ preventScroll: true });
+    }
   }
 }
 
@@ -1679,6 +1712,7 @@ function renderList() {
   if (!shown.length) { host.append(node('p', 'bucket-filter-empty', filter === 'done' ? 'Our first “we did it” moment is still ahead of us. ♡' : 'Every little wish here became a memory. Time for our next one?')); return; }
   for (const item of shown) {
     const card = node('article', 'bucket-card'); card.dataset.itemId = item.id;
+    revealSearchHit(card, 'wish', item.id);
     if (item.completed && item.photoId) card.append(photoButton(item));
     const content = node('div', 'bucket-card-content'), top = node('div', 'bucket-card-top'); top.append(node('span', `plan-state${item.completed ? ' done' : ''}`, item.completed ? 'We did it ♡' : 'Still dreaming'), node('span', 'plan-index', String(list.indexOf(item) + 1).padStart(2, '0')));
     content.append(top, node('h3', '', item.title)); if (item.place) { const place = node('p', 'bucket-place'); place.append(node('span', '', '⌁'), node('span', '', item.place)); content.append(place); } if (item.note) content.append(node('p', 'bucket-note', item.note));

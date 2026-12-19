@@ -41,6 +41,11 @@ export class DoKvClient {
     return this.stub.kvListPrefix(prefix);
   }
 
+  // Compare the specific read used for this update, not another request's watch state.
+  async compareSet(key, expected, value) {
+    return Number(await this.stub.kvCas(key, expected ?? '', value, null)) === 1;
+  }
+
   async watch(key) {
     this._watched.set(key, null);
     return 'OK';

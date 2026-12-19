@@ -110,7 +110,7 @@ final class NativeJourneyTests:XCTestCase {
         app.buttons["Secret vocab"].tap()
         XCTAssertTrue(app.textFields["Find one of our inside jokes…"].waitForExistence(timeout:5))
         app.buttons["Done"].tap();app.buttons["Since us · letters & little things"].tap()
-        XCTAssertTrue(app.staticTexts["September 27, 2026"].waitForExistence(timeout:5));capture("09-iPhone-since-us")
+        XCTAssertTrue(app.staticTexts["March 12, 2024"].waitForExistence(timeout:5));capture("09-iPhone-since-us")
         app.buttons["Open when…"].tap();capture("10-iPhone-open-when-letters")
         let letter=app.buttons.matching(NSPredicate(format:"label CONTAINS %@","Open with love")).firstMatch
         XCTAssertTrue(letter.waitForExistence(timeout:5));letter.tap();XCTAssertTrue(app.buttons["Keep it close ♡"].waitForExistence(timeout:5));capture("11-iPhone-letter")

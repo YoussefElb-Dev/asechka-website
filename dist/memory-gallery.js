@@ -1,3 +1,4 @@
+import { revealSearchHit } from './search-index.js';
 import { createQuoteCarousel } from './quote-carousel.js';
 import { createMemoryEditor, memoryPhotoURL } from './collection-editor.js';
 import { quoteBackgroundSequence, quoteBackgroundSource } from './quote-backgrounds.js';
@@ -34,7 +35,7 @@ function renderQuotes(quotes) {
   const saved = savedSet();
   const q = searchQuery.trim().toLocaleLowerCase();
   const savedQuotes = latestQuotes
-    .map(quote => typeof quote === 'string' ? { text: quote } : quote)
+    .map((quote, index) => typeof quote === 'string' ? { text: quote, sourceIndex: index } : { ...quote, sourceIndex: index })
     .filter(quote => quote && typeof quote.text === 'string' && quote.text.trim())
     .filter(quote => !savedOnly || saved.has(savedPostKey('quote', quote)))
     .filter(quote => !q || `${quote.text} ${quote.note || ''} ${quote.date || ''}`.toLocaleLowerCase().includes(q));
@@ -55,6 +56,7 @@ function renderQuotes(quotes) {
     item.append(postHeader(quote, 'quote', formatDate(quote.date)), block, postFooter(quote, 'quote', { writable: socialWritable, onSaved: savedConversation }));
     const actions = editor.cardActions('Quote', quote);
     if (actions) item.append(actions);
+    revealSearchHit(item, 'quote', quote.id || '@' + quote.sourceIndex);
     quoteFragment.append(item);
   });
   quoteList.replaceChildren(quoteFragment);
@@ -111,6 +113,7 @@ function renderPhotos(photos) {
   const saved = savedSet();
   const q = searchQuery.trim().toLocaleLowerCase();
   savedPhotos = photoContent
+    .map((photo, sourceIndex) => ({ ...photo, sourceIndex }))
     .filter(photo => photoFilter === 'all' || (photo?.collection ?? 'memories') === photoFilter)
     .filter(photo => photo && typeof photo.src === 'string' && photo.src.trim())
     .map(photo => ({ ...photo, src: memoryPhotoURL(photo).trim() }))
@@ -154,6 +157,7 @@ function renderPhotos(photos) {
     const entry = document.createElement('article'); entry.className = 'photo-entry orbit-post';
     entry.append(postHeader(photo, 'photo', formatDate(photo.date)), button, postFooter(photo, 'photo', { writable: socialWritable, onSaved: savedConversation }));
     if (actions) entry.append(actions);
+    revealSearchHit(entry, 'photo', photo.id || '@' + photo.sourceIndex);
     photoFragment.append(entry);
   });
   photoGrid.replaceChildren(photoFragment);

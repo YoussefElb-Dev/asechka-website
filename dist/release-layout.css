@@ -1,0 +1,41 @@
+/* Keep narrow layouts within their page; only navigation itself may scroll. */
+@media (max-width: 600px) {
+  .home-dashboard .home-overview .home-heading {
+    display: flex;
+    flex-flow: row wrap;
+    align-items: center;
+    gap: 10px 14px;
+  }
+  .home-dashboard .home-heading-actions {
+    display: flex;
+    flex: 1 1 17rem;
+    min-width: 0;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    justify-content: space-between;
+  }
+  .home-heading-actions .shell-utility-bar { min-width: 0; max-width: 100%; }
+  .home-heading-actions .shell-chip { min-height: 44px; }
+  body:not(.home-dashboard) .site-header:not(.collection-header) {
+    height: auto;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-block: 12px 6px;
+  }
+  body:not(.home-dashboard) .site-header:not(.collection-header) nav {
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    gap: 2px;
+    justify-content: flex-start;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scroll-padding-inline: 8px;
+  }
+  .site-header nav > a { min-height: 44px; display: inline-flex; align-items: center; white-space: nowrap; }
+}
+@media (max-width: 360px) {
+  .music-main .record-scene .hero-record { right: 6%; }
+}

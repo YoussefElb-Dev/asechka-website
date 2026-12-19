@@ -83,7 +83,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     }()
     @Published var availableUpdateVersion:String?
     @Published var availableUpdateNotes:String?
-    private var lastTogetherBytes:Data?
+    @Published var acknowledgedEvents: Set<String> = []
     private var lastUpdateCheck=Date.distantPast
     private var lastPartnerHeartSeen=""
     private var lastNoteSeen=""
@@ -189,7 +189,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         if let nudge=nudges[otherKey],!nudge.id.isEmpty {
             if !lastNudgeSeen.isEmpty && nudge.id != lastNudgeSeen {
                 Touch.tap(true)
-                HeartRain.shared.burst(from:CGPoint(x:UIScreen.main.bounds.midX,y:220))
+                showToast("A nudge from \(partner)")
                 notifyLocal(id:"nudge-"+nudge.id,title:"💫 \(partner) nudged you!",body:nudge.text)
             }
             if nudge.id != lastNudgeSeen {
@@ -217,27 +217,19 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         }
     }
     @discardableResult private func saveTogether(_ data:Data)throws -> Bool {
-        let incoming=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] ?? [:]
-        if let token=incoming["widgetToken"] as? String, !token.isEmpty {
+        guard let incoming = try JSONSerialization.jsonObject(with: data) as? [String:Any] else { throw URLError(.cannotParseResponse) }
+        let saved = vault.read("snapshot:/api/together")
+        if let saved, let current = (try? JSONSerialization.jsonObject(with: saved)) as? [String:Any],
+           !TogetherSnapshot.accepts(incoming, replacing: current) { return false }
+        if !isFixture, unlocked, !requiresCode, !cookie.isEmpty, let token = incoming["widgetToken"] as? String, !token.isEmpty {
             WidgetSnapshot.saveWidgetToken(token)
         }
-        if let last=lastTogetherBytes, last==data { return false }
-        let saved=vault.read("snapshot:/api/together")
-        if let saved, saved==data { lastTogetherBytes=data; return false }
-        if let saved, let current=(try? JSONSerialization.jsonObject(with:saved)) as? [String:Any] {
-            let curUpdated = current["updatedAt"] as? String ?? ""
-            let incUpdated = incoming["updatedAt"] as? String ?? ""
-            let curAsOf = (current["streakStatus"] as? [String:Any])?["asOf"] as? String ?? ""
-            let incAsOf = (incoming["streakStatus"] as? [String:Any])?["asOf"] as? String ?? ""
-            let curFuture = (BookDates.instant(curUpdated)?.timeIntervalSinceNow ?? 0) > 60
-            if !curFuture && curUpdated > incUpdated && (incAsOf.isEmpty || curAsOf >= incAsOf) { return false }
-        }
+        if saved == data { return false }
         try vault.write("snapshot:/api/together",data)
-        lastTogetherBytes=data
         return true
     }
     func refreshSharedHearts()async {
-        guard unlocked,!locked,online,!cookie.isEmpty,!refreshingHearts else{return}
+        guard unlocked,!locked,!requiresCode,online,!cookie.isEmpty,!refreshingHearts,!refreshing else{return}
         guard heartTaps.isEmpty,heartCommit==nil,heartFlush==nil,!syncing,Date().timeIntervalSince(lastHeartTapAt)>=0.8 else{return}
         refreshingHearts=true;defer{refreshingHearts=false}
         let pendingBefore=pending.count
@@ -260,7 +252,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         }catch{}
     }
     private var heartReceipts:Set<String>=[]
-    private var inFlightChange:String?
+    @Published private var inFlightChange:String?
     private var sealedHearts:Set<String>=[]
     private var heartFlush:Task<Void,Never>?
     private var heartCommit:Task<Void,Never>?
@@ -288,12 +280,15 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     }
     func answerPrompt(_ text:String)throws {
         let value=text.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !value.isEmpty,value.count<=400 else{throw ServerError(message:"Write a short answer, up to 400 characters.",status:400)}
-        try enqueue("/api/together",["action":"answerPrompt","actor":actor,"text":value,"day":dailyPrompt?.day ?? HeartLedger.day()])
+        guard let prompt = dailyPrompt, prompt.day == HeartLedger.day() else {
+            throw ServerError(message:"Refresh for today’s question. Your draft is still here.",status:409)
+        }
+        guard !value.isEmpty,value.utf16.count<=400 else{throw ServerError(message:"Write a short answer, up to 400 characters.",status:400)}
+        try enqueue("/api/together",["action":"answerPrompt","actor":actor,"text":value,"day":prompt.day])
     }
     func addCustomPrompt(_ text:String,forToday:Bool=false)throws {
         let value=text.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !value.isEmpty,value.count<=240 else{throw ServerError(message:"Write a question up to 240 characters.",status:400)}
+        guard (3...240).contains(value.utf16.count) else{throw ServerError(message:"Write a question between 3 and 240 characters.",status:400)}
         try enqueue("/api/together",["action":"addCustomPrompt","actor":actor,"text":value,"forToday":forToday])
     }
     func removeCustomPrompt(_ id:String)throws {
@@ -369,14 +364,15 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         let task=session.webSocketTask(with:req)
         liveSocketTask=task
         task.resume()
-        liveConnected=true; status()
+        await refreshSharedHearts()
         defer {
-            if liveSocketTask===task { liveSocketTask=nil }
-            liveConnected=false; status()
+            if liveSocketTask===task { liveSocketTask=nil;liveConnected=false;status() }
         }
         while !Task.isCancelled {
             do {
                 let msg=try await task.receive()
+                guard !Task.isCancelled,liveSocketTask===task else { break }
+                if !liveConnected { liveConnected=true;status() }
                 if case .string(let text)=msg, text.contains("\"sync\"") {
                     await refreshSharedHearts()
                 }
@@ -398,6 +394,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     @Published var vaultBadge="Seal notes for later · Shared vault"
     private(set) var storageUnavailable=false
     let vault:Vault
+    let isFixture: Bool
     private let session:URLSession
     private let monitor=NWPathMonitor()
     private var cookie=""
@@ -410,10 +407,11 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     var partner:String {actor=="asnat" ? "Youssef" : "Asnat"}
     init(previewFixture:Bool=false) {
         #if DEBUG
-        let preview=previewFixture || ProcessInfo.processInfo.arguments.contains("--preview-fixture")
+        let preview=previewFixture || ProcessInfo.processInfo.arguments.contains("--preview-fixture") || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
         #else
         let preview=false
         #endif
+        isFixture = preview
         do{vault=try preview ? Vault(directory:FileManager.default.temporaryDirectory.appendingPathComponent("Preview-"+UUID().uuidString),key:SymmetricKey(size:.bits256)):Vault()}
         catch{vault=Vault.unavailable(error);storageUnavailable=true}
         let config=URLSessionConfiguration.ephemeral
@@ -423,7 +421,10 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         guard !storageUnavailable else{return}
         biometricEnabled=vault.value("biometric-enabled",as:Bool.self) ?? false
         if preview {
-            actor="asnat";unlocked=true;online=false;memories=bundledMemories()
+            actor="asnat";unlocked=true;online=false;alertsEnabled=false;lastSyncedAt=nil
+            #if DEBUG
+            seedOfflinePreview()
+            #endif
             requiresCode=false
             let salt=UUID().uuidString;try? vault.save("offline-code",[salt,Self.verifier("123456",salt)])
             #if DEBUG
@@ -445,12 +446,16 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
                 if let data=try? JSONSerialization.data(withJSONObject:["version":1,"bucketList":[],"hearts":["me":NSNull(),"asechka":NSNull()],"messages":[letter]]){try? vault.write("snapshot:/api/together",data)}
             }
             #endif
-            try? vault.save("snapshot:/api/memories",memories);restore();journal["writable"]=true;keepsakes["writable"]=true;try? vault.write("snapshot:/api/journal",JSONSerialization.data(withJSONObject:journal));try? vault.write("snapshot:/api/keepsakes",JSONSerialization.data(withJSONObject:keepsakes));status();return
+            try? vault.save("snapshot:/api/memories",memories)
+            restore(); status(); return
         }
         cookie=vault.value("session",as:String.self) ?? ""
         locked=vault.value("locked",as:Bool.self) ?? false
         unlocked = !locked && vault.read("snapshot:/api/memories") != nil
         requiresCode=biometricEnabled && unlocked
+        if vault.exists("outbox"), vault.value("outbox",as:[PendingChange].self) == nil {
+            storageUnavailable=true; return // Never replace an unreadable outbox with an empty queue.
+        }
         pending=vault.value("outbox",as:[PendingChange].self) ?? []
         for index in pending.indices where pending[index].error != nil {
             if let body=(try? JSONSerialization.jsonObject(with:pending[index].body)) as? [String:Any],pending[index].path=="/api/together",body["action"] as? String=="sendHeart"{pending[index].error=nil;sealedHearts.insert(pending[index].id)}
@@ -466,34 +471,36 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
             }
         };monitor.start(queue:DispatchQueue(label:"app.asechka.connection"))
     }
-    func choose(_ value:String){actor=value;UserDefaults.standard.set(value,forKey:"person");lastTogetherBytes=nil;togetherEtag="";loadNotificationMarkers();loadBookmarks();restore()}
+    func choose(_ value:String){actor=value;if !isFixture {UserDefaults.standard.set(value,forKey:"person")};togetherEtag="";loadNotificationMarkers();loadBookmarks();restore()}
     func loadBookmarks(){bookmarks=Set(vault.value("bookmarks:"+actor,as:[String].self) ?? [])}
     func bookmark(_ post:Post){if !bookmarks.insert(post.key).inserted{bookmarks.remove(post.key)};do{try vault.save("bookmarks:"+actor,Array(bookmarks))}catch{self.error=error.localizedDescription}}
-    func isTransientHeartChange(_ change:PendingChange)->Bool {
-        guard change.error==nil,change.path=="/api/together",let body=(try? JSONSerialization.jsonObject(with:change.body)) as? [String:Any] else{return false}
-        return body["action"] as? String=="sendHeart"
+    var visibleQueuedCount: Int { pending.count }
+    func canRetry(_ change: PendingChange) -> Bool {
+        change.id != inFlightChange && (change.error != nil || (online && !cookie.isEmpty && !syncing))
     }
-    var visibleQueuedCount:Int {
-        if !online { return pending.count }
-        return pending.reduce(0){ $0 + (isTransientHeartChange($1) ? 0 : 1) }
+    func deliveryLabel(_ change: PendingChange) -> String {
+        if change.error != nil { return "Couldn’t send" }
+        if inFlightChange == change.id { return "Sending" }
+        if !online || cookie.isEmpty || Date() < retryAfter { return "Waiting for connection" }
+        return pending.first?.error == nil ? "Sending" : "Waiting for review"
     }
     func status(){
-        let next:String
-        if !online {
-            next = !pending.isEmpty ? "Offline · \(pending.count) queued — Tap to retry" : "Offline · showing saved content"
+        let next: String
+        if pending.contains(where: { $0.error != nil }) {
+            next = "Couldn’t send · Review"
+        } else if let first = pending.first {
+            next = deliveryLabel(first) + " · \(pending.count)"
+        } else if !online {
+            next = "Offline · Saved on this phone"
         } else if cookie.isEmpty {
             next = "Reconnect with our code to sync"
         } else {
-            let queued = visibleQueuedCount
-            if queued > 0 {
-                next = pending.contains(where:{$0.error != nil}) ? "Changes need review — Tap" : "Syncing \(queued) queued — Tap to retry"
-            } else {
-                next = (liveConnected ? "Live · " : "") + lastSyncedLabel
-            }
+            next = (liveConnected ? "Live · " : "") + (lastSyncedAt == nil ? lastSyncedLabel : "Saved")
         }
         if message != next { message = next }
     }
     func request(_ path:String,body:Data?=nil,form:Bool=false)async throws->Data {
+        guard !isFixture else { throw URLError(.notConnectedToInternet) }
         guard path.hasPrefix("/"),!path.hasPrefix("//"),!path.contains("\\"),let url=URL(string:Self.site+path)else{throw URLError(.badURL)}
         var request=URLRequest(url:url);request.httpMethod=body==nil ? "GET":"POST";request.httpBody=body
         request.setValue("application/json",forHTTPHeaderField:"Accept");request.setValue(Self.site,forHTTPHeaderField:"Origin")
@@ -523,6 +530,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         return data
     }
     private func requestConditional(_ path:String,etag:String)async throws->(Data?,String?) {
+        guard !isFixture else { throw URLError(.notConnectedToInternet) }
         guard path.hasPrefix("/"),!path.hasPrefix("//"),!path.contains("\\"),let url=URL(string:Self.site+path)else{throw URLError(.badURL)}
         var req=URLRequest(url:url);req.httpMethod="GET"
         req.setValue("application/json",forHTTPHeaderField:"Accept");req.setValue(Self.site,forHTTPHeaderField:"Origin")
@@ -543,9 +551,9 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     func browserCookie()->HTTPCookie?{guard !cookie.isEmpty,let value=cookie.split(separator:"=",maxSplits:1).last else{return nil};return HTTPCookie(properties:[.domain:"asechka-website.youssef-elboraei-2010.workers.dev",.path:"/",.name:"asechka_session",.value:String(value),.secure:"TRUE",.expires:Date().addingTimeInterval(3600)])}
     func requireCode(background:Bool=false){
         guard biometricEnabled else{if background{accessEpoch += 1};requiresCode=false;return}
-        if biometricPrompt && !background{HeartRain.shared.stop();return}
+        if biometricPrompt && !background{return}
         if background{BiometricAccess.cancel();biometricPrompt=false}
-        flushHeartTaps();accessEpoch += 1;requiresCode=true;busy=false;doorError=nil;HeartRain.shared.stop()
+        flushHeartTaps();accessEpoch += 1;requiresCode=true;busy=false;doorError=nil
     }
     func setBiometrics(_ enabled:Bool)async {
         if !enabled{BiometricAccess.remove();biometricEnabled=false;requiresCode=false;try? vault.save("biometric-enabled",false);return}
@@ -603,6 +611,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     }
     func lock(){WidgetBridge.clear();requireCode();locked=true;unlocked=false;togetherEtag="";try? vault.save("locked",true);cookie="";vault.remove("session")}
     private func scheduleWidgetSave(immediate:Bool=false) {
+        guard !isFixture else { return }
         widgetSaveTask?.cancel(); widgetSaveTask=nil
         if immediate {
             WidgetBridge.save(self)
@@ -654,6 +663,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         }
         if littleMessages != nextMessages { littleMessages=nextMessages }
         if pinnedNote != nextPinned { pinnedNote=nextPinned }
+        nextPrompt?.protectAnswers(for:actor)
         if dailyPrompt != nextPrompt { dailyPrompt=nextPrompt }
         if dateIdeas != nextDateIdeas { dateIdeas=nextDateIdeas }
         if dateSpin != nextDateSpin { dateSpin=nextDateSpin }
@@ -668,7 +678,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         if hearts != nextHearts { hearts=nextHearts }
         if heartDays != nextHeartDays { heartDays=nextHeartDays }
         for change in pending where change.path=="/api/together" {
-            if change.error != nil,let body=(try? JSONSerialization.jsonObject(with:change.body)) as? [String:Any],body["action"] as? String=="sendMessage"{continue}
+            if change.error != nil { continue }
             projectOther(change)
         }
         if pinnedNote == nil {
@@ -678,6 +688,8 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         if scheduleWidgets { scheduleWidgetSave(immediate:false) }
     }
     func restore(){
+        let seen = Set(vault.value("home-seen:" + actor,as:[String].self) ?? [])
+        if seen != acknowledgedEvents { acknowledgedEvents = seen }
         restoreTogether(scheduleWidgets:false)
         memories=vault.value("snapshot:/api/memories",as:Memories.self) ?? bundledMemories()
         if let musicData=vault.read("snapshot:/api/music"),let decoded=try? JSONDecoder().decode(SongList.self,from:musicData) {
@@ -725,17 +737,18 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         }
         journal=restoreBook("/api/journal","journal");keepsakes=restoreBook("/api/keepsakes","keepsakes")
         translations=vault.value("translations:"+actor,as:[Translation].self) ?? []
-        for change in pending where change.path != "/api/together" {
+        for change in pending where change.error == nil && change.path != "/api/together" {
             Projection.apply(change,to:&memories);projectOther(change)
         }
         scheduleWidgetSave(immediate:true)
     }
     private func bundledMemories()->Memories {
+        guard !isFixture else { return Memories() }
         guard let url=Bundle.main.url(forResource:"memories",withExtension:"json",subdirectory:"default"),let data=try? Data(contentsOf:url)else{return Memories()}
         return (try? JSONDecoder().decode(Memories.self,from:data)) ?? Memories()
     }
     func refresh()async {
-        guard !refreshing,unlocked,!locked,online else{status();return}
+        guard !refreshing,unlocked,!locked,!requiresCode,online,!cookie.isEmpty else{status();return}
         refreshing=true;defer{refreshing=false;status()}
         await sync()
         var succeeded=false
@@ -880,9 +893,9 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         Task{await sync();restore();status()}
     }
     func sync()async {
-        guard !syncing,online,!cookie.isEmpty,!locked,Date()>=retryAfter else{return};flushHeartTaps();syncing=true;defer{syncing=false;inFlightChange=nil}
+        guard !syncing,online,!cookie.isEmpty,!locked,!requiresCode,Date()>=retryAfter else{return};flushHeartTaps();syncing=true;defer{syncing=false;inFlightChange=nil;status()}
         var batches=0
-        while !locked {
+        while !locked && !requiresCode && online && !cookie.isEmpty {
             if !heartTaps.isEmpty { flushHeartTaps() }
             guard let first=pending.first?.error==nil ? pending.first:pending.first(where:{change in
                 guard change.error==nil,change.path=="/api/together",let body=(try? JSONSerialization.jsonObject(with:change.body)) as? [String:Any] else{return false}
@@ -943,14 +956,14 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         }catch{return false}
     }
     func retry(_ change:PendingChange) {
-        guard let index=pending.firstIndex(where:{$0.id==change.id}) else{return}
+        guard change.id != inFlightChange,let index=pending.firstIndex(where:{$0.id==change.id}) else{return}
         var next=pending; next[index].error=nil
         do {
             try vault.save("outbox",next); pending=next; retryAfter = .distantPast; restore(); status()
             Task { await sync(); restore(); status() }
         } catch { self.error=error.localizedDescription }
     }
-    func discard(_ change:PendingChange){do{var next=pending;next.removeAll{$0.id==change.id};try vault.save("outbox",next);pending=next;restore();status()}catch{self.error=error.localizedDescription}}
+    func discard(_ change:PendingChange){guard change.error != nil,change.id != inFlightChange,pending.contains(change) else{return};do{var next=pending;next.removeAll{$0.id==change.id};try vault.save("outbox",next);pending=next;restore();status()}catch{self.error=error.localizedDescription}}
     private func projectOther(_ change:PendingChange){
         guard let b=(try? JSONSerialization.jsonObject(with:change.body)) as? [String:Any] else{return}
         if change.path=="/api/together" {
@@ -966,12 +979,9 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
             }
             if action=="closeMessage"{if let index=littleMessages.firstIndex(where:{$0.id==b["id"] as? String}){if !littleMessages[index].isJar { littleMessages[index].text=nil }; littleMessages[index].closedAt=change.createdAt};return}
             if action=="pinMessage"{let id=b["id"] as? String ?? "",pinned=b["pinned"] as? Bool ?? true; for i in littleMessages.indices { if littleMessages[i].id == id { littleMessages[i].pinned = pinned } else if pinned { littleMessages[i].pinned = false } }; pinnedNote = littleMessages.last(where: { $0.isJar && $0.pinned == true }); return}
-            if action=="answerPrompt" {
-                let who=b["actor"] as? String ?? actor,text=b["text"] as? String ?? "",day=b["day"] as? String ?? HeartLedger.day()
-                var p=dailyPrompt ?? DailyPromptState(day:day,prompt:"What small moment made you smile today?",revealed:false,answers:[:])
-                p.answers[who]=DailyPromptAnswer(answered:true,answeredAt:change.createdAt,text:text)
-                p.revealed = (p.answers["asnat"]?.answered == true && p.answers["youssef"]?.answered == true)
-                dailyPrompt = p; return
+            if ["answerPrompt", "addCustomPrompt", "removeCustomPrompt"].contains(action) {
+                dailyPrompt?.project(b, createdAt: change.createdAt, viewer: actor)
+                return
             }
             if action=="setStatusNote" {
                 let from=b["from"] as? String ?? (actor=="asnat" ? "asechka":"me")
@@ -1012,7 +1022,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
                 if dateSpin?.ideaId==id { dateSpin=nil }
                 return
             }
-            if action=="pickDateIdea" || action=="addCustomPrompt" || action=="removeCustomPrompt" || action=="sendVoiceNote" || action=="markVoiceNoteListened" || action=="removeVoiceNote" {
+            if action=="pickDateIdea" || action=="sendVoiceNote" || action=="markVoiceNoteListened" || action=="removeVoiceNote" {
                 if action=="removeVoiceNote", let id=b["id"] as? String { voiceNotes.removeAll{$0.id==id} }
                 if action=="markVoiceNoteListened", let id=b["id"] as? String, let idx=voiceNotes.firstIndex(where:{$0.id==id}) {
                     var map=voiceNotes[idx].listenedBy ?? [:]
@@ -1063,7 +1073,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
            let photo=memories.photos.first(where:{$0.id==id}),let src=photo.src {cache="/"+src;bundled=src}
         if bundled.hasPrefix("assets/"),!bundled.contains(".."),let url=Bundle.main.url(forResource:String(bundled.dropFirst(7)),withExtension:nil,subdirectory:"default"),let data=try? Data(contentsOf:url){verifiedMedia.insert(source);return data}
         if let data=vault.read("image:"+cache){verifiedMedia.insert(source);return data}
-        guard online else{return nil}
+        guard online,!isFixture else{return nil}
         do {
             let data:Data
             if source.hasPrefix("https://"),let url=URL(string:source),url.host?.hasSuffix(".mzstatic.com")==true {

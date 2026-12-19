@@ -22,6 +22,16 @@ const HOT_ACTIONS = new Set([
 const HOT_ENVELOPE = Buffer.from('ASECHKA-TOGETHER-HOT-1');
 const WIDGET_BG_TARGETS = new Set(['all', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
 const WIDGET_BG_LIMIT = 240000;
+const CHANGE_APPLIED = Symbol('together-change-applied');
+
+export function changeWasApplied(data) {
+  return data?.[CHANGE_APPLIED] !== false;
+}
+
+function changeResult(data, changed) {
+  Object.defineProperty(data, CHANGE_APPLIED, { configurable: true, value: changed });
+  return data;
+}
 
 export class TogetherError extends Error {
   constructor(message, status = 503) { super(message); this.status = status; }
@@ -248,6 +258,23 @@ export function changeTogether(base, change, now = new Date()) {
   return { data, changed: true };
 }
 
+function checkedHotSnapshot(record, raw) {
+  if (raw == null) return null;
+  const object = value => value && typeof value === 'object' && !Array.isArray(value);
+  if (!object(record) || !object(record.hearts) || !object(record.heartDays) ||
+      (record.removedVoiceIds !== undefined && (!Array.isArray(record.removedVoiceIds) || !record.removedVoiceIds.every(id => UUID.test(id))))) {
+    throw new TogetherError('Cannot read shared changes. Nothing was replaced.', 503);
+  }
+  checkedTogether({ ...record, version: 1, bucketList: record.bucketList ?? [] });
+  return record;
+}
+
+function committed(result, usingWatch) {
+  if (result === null || result === false) return false;
+  if (usingWatch ? Array.isArray(result) && result.length === 1 && result[0] === 'OK' : result === true) return true;
+  throw new TogetherError('Could not confirm the save. Please retry.', 503);
+}
+
 export function mergeHotState(base, hot) {
   if (!hot || typeof hot !== 'object') return base;
   const merged = structuredClone(base);
@@ -346,14 +373,21 @@ export function mergeHotState(base, hot) {
   if (Array.isArray(hot.bucketList) && (hot.bucketList.length > 0 || (Date.parse(hot.updatedAt || 0) >= Date.parse(base.updatedAt || 0)))) {
     merged.bucketList = structuredClone(hot.bucketList);
   }
+  if (Array.isArray(hot.removedVoiceIds)) {
+    const removed = new Set(hot.removedVoiceIds);
+    merged.voiceNotes = (merged.voiceNotes || []).filter(note => !removed.has(note.id));
+  }
   if (hot.updatedAt && (!merged.updatedAt || Date.parse(hot.updatedAt) > Date.parse(merged.updatedAt))) {
     merged.updatedAt = hot.updatedAt;
   }
   return merged;
 }
 
-function extractHotState(data) {
+function extractHotState(data, current, change) {
+  const removed = new Set(current?.removedVoiceIds || []);
+  if (change?.action === 'removeVoiceNote') removed.add(change.id);
   return {
+    removedVoiceIds: Array.from(removed).slice(-512),
     bucketList: data.bucketList || [],
     hearts: data.hearts,
     heartDays: data.heartDays || {},
@@ -414,7 +448,16 @@ export class GitHubTogetherStore {
   voiceNoteKey(id) { return `${this.redisPrefix}:voice:${id}`; }
   async saveVoiceAudio(id, mime, audioBase64) {
     if (!UUID.test(id || '')) throw new TogetherError('Invalid voice note id.', 400);
-    await this._kvSet(this.voiceNoteKey(id), this.sealHot({ mime, b64: audioBase64 }));
+    const client = await this.connectRedis();
+    if (!client) throw new TogetherError('Connect voice storage before sending a recording.', 503);
+    const key = this.voiceNoteKey(id);
+    const created = await client.set(key, this.sealHot({ mime, b64: audioBase64 }), { NX: true });
+    if (created === 'OK') return;
+    const saved = this.openHot(await client.get(key));
+    if (!saved) throw new TogetherError('Recording could not be confirmed. Retry in a moment.', 503);
+    if (saved.mime !== mime || saved.b64 !== audioBase64) {
+      throw new TogetherError('This recording was already saved with different audio.', 409);
+    }
   }
   async readVoiceAudio(id) {
     if (!UUID.test(id || '')) return null;
@@ -612,30 +655,51 @@ export class GitHubTogetherStore {
   async readHot({ fresh = false } = {}) {
     if (!this.hasRedis()) return null;
     if (!fresh && this.hotCache && this.hotCache.until > this.now()) return this.hotCache.value;
-    try {
-      const client = await this.connectRedis();
-      if (!client) return null;
-      const value = this.openHot(await client.get(this.hotKey()));
-      this.hotCache = { value, until: this.now() + 1500 };
-      return value;
-    } catch {
-      return null;
-    }
+    const client = await this.connectRedis();
+    if (!client) return null;
+    let stored;
+    try { stored = await client.get(this.hotKey()); }
+    catch { throw new TogetherError('Shared state is temporarily unavailable. Try again shortly.', 503); }
+    const value = checkedHotSnapshot(this.openHot(stored), stored);
+    this.hotCache = { value, until: this.now() + 1500 };
+    return value;
   }
   async writeHot(data) {
     const client = await this.connectRedis();
     if (!client) return false;
-    const hot = extractHotState(data);
-    await client.set(this.hotKey(), this.sealHot(hot));
-    this.hotCache = { value: hot, until: this.now() + 1500 };
-    return true;
+    const key = this.hotKey();
+    const useCAS = typeof client.compareSet === 'function';
+    const useWatch = !useCAS && typeof client.watch === 'function' && typeof client.multi === 'function';
+    if (!useCAS && !useWatch) throw new TogetherError('Atomic shared saving is unavailable. Try again later.', 503);
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (useWatch) await client.watch(key);
+      try {
+        const previous = await client.get(key);
+        const current = checkedHotSnapshot(this.openHot(previous), previous);
+        // Only a branch commit can add/remove plans. A concurrent heart must not
+        // substitute its older plan list for that successfully committed list.
+        const hot = extractHotState(current ? mergeHotState(data, current) : data, current);
+        hot.bucketList = structuredClone(data.bucketList);
+        const payload = this.sealHot(hot);
+        const result = useWatch ? await client.multi().set(key, payload).exec() : await client.compareSet(key, previous, payload);
+        if (committed(result, useWatch)) {
+          this.hotCache = { value: hot, until: this.now() + 1500 };
+          return true;
+        }
+      } catch (error) {
+        if (useWatch && typeof client.unwatch === 'function') await client.unwatch().catch(() => {});
+        if (useWatch && (error.name === 'WatchError' || error.constructor?.name === 'WatchError')) continue;
+        throw error;
+      }
+    }
+    throw new TogetherError('Shared saving is busy. Retry in a moment.', 503);
   }
   async github(path, method = 'GET', body) {
     let response;
     try {
       response = await this.fetcher(repo + path, {
         method, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000),
-        headers: { Authorization: `Bearer ${this.token()}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2026-03-10', 'Content-Type': 'application/json', 'User-Agent': 'Asechka-Together' },
+        headers: { Authorization: ['Bearer', this.token()].join(' '), Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2026-03-10', 'Content-Type': 'application/json', 'User-Agent': 'Asechka-Together' },
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
     } catch { throw new TogetherError('Our shared connection is taking a little longer. Please try again.'); }
@@ -741,38 +805,47 @@ export class GitHubTogetherStore {
     if (!client) return null;
     const base = await this.baseTogether();
     const key = this.hotKey();
-    const useWatch = typeof client.watch === 'function' && typeof client.multi === 'function';
+    const useCAS = typeof client.compareSet === 'function';
+    const useWatch = !useCAS && typeof client.watch === 'function' && typeof client.multi === 'function';
+    if (!useCAS && !useWatch) throw new TogetherError('Atomic shared saving is unavailable. Try again later.', 503);
     for (let attempt = 0; attempt < 4; attempt++) {
       if (useWatch) await client.watch(key);
       try {
-        const currentHot = this.openHot(await client.get(key));
+        const previous = await client.get(key);
+        const currentHot = checkedHotSnapshot(this.openHot(previous), previous);
+        if (change.action === 'sendVoiceNote' && currentHot?.removedVoiceIds?.includes(change.operationId)) {
+          throw new TogetherError('This recording has already been removed.', 409);
+        }
         const merged = currentHot ? checkedTogether(mergeHotState(base, currentHot)) : base;
         const update = changeTogether(merged, change, new Date(this.now()));
         if (!update.changed) {
           if (useWatch && typeof client.unwatch === 'function') await client.unwatch();
-          return merged;
+          return changeResult(merged, false);
         }
-        const hotState = extractHotState(update.data);
+        const hotState = extractHotState(update.data, currentHot, change);
         const payload = this.sealHot(hotState);
         if (useWatch) {
           const result = await client.multi().set(key, payload).exec();
-          if (result !== null) { this.hotCache = { value: hotState, until: this.now() + 1500 }; return update.data; }
+          if (committed(result, true)) { this.hotCache = { value: hotState, until: this.now() + 1500 }; return changeResult(update.data, true); }
           continue;
         }
-        await client.set(key, payload);
+        if (!committed(await client.compareSet(key, previous, payload), false)) continue;
         this.hotCache = { value: hotState, until: this.now() + 1500 };
-        return update.data;
+        return changeResult(update.data, true);
       } catch (error) {
         if (useWatch && typeof client.unwatch === 'function') await client.unwatch().catch(() => {});
+        if (useWatch && (error.name === 'WatchError' || error.constructor?.name === 'WatchError')) continue;
         throw error;
       }
     }
-    throw new TogetherError('Another update landed at the same moment. Try again.', 409);
+    throw new TogetherError('Shared saving is busy. Retry in a moment.', 503);
   }
   async change(input) {
     if (!this.writable) throw new TogetherError('Shared saving is still being connected. Try again shortly.');
     const change = checkedTogetherChange(input);
     if (change.action === 'sendVoiceNote') {
+      const latest = await this.readHot({ fresh: true });
+      if (latest?.removedVoiceIds?.includes(change.operationId)) throw new TogetherError('This recording was removed.', 409);
       await this.saveVoiceAudio(change.operationId, change.mime, change.audioBase64);
     }
     // High-frequency state (hearts, vibes, Love Jar notes, voice notes, date ideas, daily prompt) writes to Redis/DO
@@ -785,8 +858,9 @@ export class GitHubTogetherStore {
           return updated;
         }
       } catch (error) {
-        if (error instanceof TogetherError && error.status >= 400 && error.status < 500) throw error;
-        if (!this.token()) throw error;
+        // One authority per mutation: a failed CAS must not fall through to a stale Git snapshot.
+        if (error instanceof TogetherError) throw error;
+        throw new TogetherError('Shared saving is temporarily unavailable. Retry your pending change.', 503);
       }
     }
     if (!this.token()) throw new TogetherError('Shared saving is still being connected. Try again shortly.');
@@ -795,10 +869,12 @@ export class GitHubTogetherStore {
       const ref = await this.github('/git/ref/heads/main'), sha = ref.object?.sha;
       if (!SHA.test(sha)) throw new TogetherError('Our shared connection couldn’t be read. Nothing has been changed.');
       const rawBase = await this.read({ ref: sha, fresh: true, skipHot: true });
-      const hot = await this.readHot();
+      const hot = await this.readHot({fresh: true});
       const base = hot ? checkedTogether(mergeHotState(rawBase, hot)) : rawBase;
+      // For plan edits the exact branch revision, not an edge cache, is authoritative.
+      base.bucketList = structuredClone(rawBase.bucketList);
       const update = changeTogether(base, change, new Date(this.now()));
-      if (!update.changed) return base;
+      if (!update.changed) return changeResult(base, false);
       const parent = await this.github(`/git/commits/${sha}`);
       if (!SHA.test(parent.tree?.sha)) throw new TogetherError('Our shared connection couldn’t be read. Nothing has been changed.');
       const entries = [{ path: 'dist/together.json', mode: '100644', type: 'blob', content: JSON.stringify(update.data, null, 2) + '\n' }];
@@ -821,8 +897,8 @@ export class GitHubTogetherStore {
         await this.github('/git/refs/heads/main', 'PATCH', { sha: commit.sha, force: false });
         this.cache.clear();
         this.cache.set('dist/together.json', { data: structuredClone(update.data), until: this.now() + 300_000 });
-        if (this.hasRedis()) { try { await this.writeHot(update.data); } catch {} }
-        return update.data;
+        if (this.hasRedis()) await this.writeHot(update.data);
+        return changeResult(update.data, true);
       } catch (error) {
         this.cache.clear();
         if (!(error instanceof TogetherError) || error.status !== 409) throw error;

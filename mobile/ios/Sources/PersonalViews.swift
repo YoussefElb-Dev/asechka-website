@@ -41,17 +41,7 @@ struct SettingsView:View {
             }
             if BiometricAccess.available || universe.biometricEnabled{Section("Our little door"){Toggle("Unlock with \(BiometricAccess.name)",isOn:Binding(get:{universe.biometricEnabled},set:{enabled in Task{await universe.setBiometrics(enabled)}}));Text("Optional. When enabled, use biometrics or your phone passcode after leaving the app.").font(.caption).foregroundColor(Palette.muted)}}
             Section("Our birthdays"){Label("Asnat · August 5",systemImage:"gift");Label("Youssef · January 25",systemImage:"gift")}
-            Section("Saved changes"){
-                Text(universe.lastSyncedLabel).font(.caption).foregroundColor(Palette.muted)
-                if universe.pending.isEmpty{Text("Everything is saved on this phone.").foregroundColor(Palette.muted)}
-                ForEach(universe.pending){change in VStack(alignment:.leading,spacing:8){Text(change.error ?? "Waiting for a connection").font(.subheadline);Text(String(change.createdAt.prefix(10))).font(.caption).foregroundColor(Palette.muted)
-                    if change.error != nil{Text("Your change is kept here. Retry it now, or copy it before discarding.").font(.caption).foregroundColor(Palette.muted)
-                        if let json=(try? JSONSerialization.jsonObject(with:change.body)) as? [String:Any] {Text((json["text"] as? String) ?? (json["caption"] as? String) ?? (json["title"] as? String) ?? (json["note"] as? String) ?? "").textSelection(.enabled)}
-                        Button("Retry now"){Touch.tap();universe.retry(change)}.foregroundColor(Palette.purple)
-                        Button("Discard this queued change",role:.destructive){universe.discard(change)}
-                    }
-                }}
-            }
+            PendingChangesSection()
             Section{
                 if let ver=universe.availableUpdateVersion {
                     VStack(alignment:.leading,spacing:4){

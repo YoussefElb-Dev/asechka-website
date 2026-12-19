@@ -1,3 +1,4 @@
+import { revealSearchHit } from './search-index.js';
 const $ = id => document.getElementById(id);
 const rankedList = $('ranked-tracks');
 const momentSlot = $('moment-slot');
@@ -231,6 +232,7 @@ function renderMoment() {
   label.append(element('b', '', 'NOW'), element('span', '', pickedBy));
   momentSlot.append(label);
   if (moment) {
+    revealSearchHit(momentSlot, 'moment', moment.id);
     momentSlot.append(trackPresentation(moment, 'moment'));
     if (moment.note.trim()) momentSlot.append(element('p', 'song-note', moment.note));
     const actions = element('div', 'song-actions');
@@ -265,6 +267,7 @@ function renderRanked() {
       label.append(element('b', '', rankLabel(rank)), element('span', '', track ? 'A little piece of us' : 'A place for us'));
       slot.append(label);
       if (track) {
+        revealSearchHit(slot, 'track', track.id);
         slot.append(trackPresentation(track, `slot-${rank}`));
         if (track.note.trim()) slot.append(element('p', 'song-note', track.note));
         const actions = element('div', 'song-actions');

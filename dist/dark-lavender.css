@@ -253,3 +253,41 @@
   font: 400 12px/1.4 'DM Sans', sans-serif;
   color: var(--muted, #64708b);
 }
+/* Daily essentials stay above the map and secondary collections. */
+.home-dashboard .home-shared-days { padding-block-start: 0; }
+.home-dashboard .home-choices { margin-block: 12px; }
+.home-dashboard .home-hub-grid { align-items: start; }
+.home-dashboard .monthly-recap-card { display: block; grid-column: 1 / -1; }
+.monthly-recap-card summary { cursor: pointer; min-height: 44px; }
+.monthly-recap-card summary::after { content: '+'; font-size: 1.25rem; }
+.monthly-recap-card[open] summary::after { content: '−'; }
+.monthly-recap-card .hub-card-heading { margin-block: 8px; }
+.home-heading .sync-status-pill span { font: inherit; color: inherit; }
+.home-dashboard .hub-card-top { flex-wrap: wrap; }
+:where(.site-header, .shell-utility-bar, dialog, .home-shared-days, .games-page) :focus-visible {
+  outline: 3px solid var(--purple, #6b5cb5); outline-offset: 2px;
+}
+.site-header nav a[aria-current="page"] { text-decoration: underline; text-underline-offset: .35em; }
+:root[data-theme="dark"] :is(.site-header nav a, .pinned-note-meta, .prompt-feedback, .jar-item-head,
+  .date-idea-head, .date-idea-note, .star-row, .games-hero-sub, .voice-timer, .soft-loading, .hub-card .eyebrow,
+  .heart-send-status, .heart-message, .heart-message time, .asechka-search-sub, .asechka-search-badge) { color: #d1c8ec; }
+@media (pointer: coarse) {
+  :is(.shell-chip, .quiet-link, .hub-action-btn, .star-btn, .orbit-action, .games-controls button, .heart-vibe-chip) { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html:focus-within, html, body, dialog, .asechka-search-body { scroll-behavior: auto !important; }
+  *, *::before, *::after { transition-duration: 0s !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+}
+
+.home-dashboard .heart-extras { flex: 1 0 100%; min-width: 0; }
+.heart-extras summary { cursor: pointer; font-size: .85rem; font-weight: 600; padding-block: .55rem; }
+.home-dashboard .shared-streak { margin-block: 0; }
+.home-dashboard .home-shared-days { margin-top: .5rem; }
+.home-dashboard .shared-notice { margin-block: 0 .3rem; }
+
+.asechka-search-input, .asechka-search-item { min-width: 0; overflow-wrap: anywhere; }
+.asechka-search-status { margin: 0; padding: .6rem 1rem 0; }
+.asechka-search-dialog[open] { display: flex; flex-direction: column; overflow-y: auto; }
+.asechka-search-body { min-height: 5rem; }
+.asechka-search-head .shell-chip { flex-shrink: 0; min-width: 44px; justify-content: center; }
+[data-search-hit] { outline: 3px solid var(--purple, #6b5cb5) !important; outline-offset: 3px; scroll-margin: 1rem; }

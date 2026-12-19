@@ -16,8 +16,8 @@ export function createMemoriesAPI({ collection = store, onNotify = null } = {}) 
       if (Buffer.byteLength(raw, 'utf8') > 440000) return json({ error: 'Choose a smaller picture.' }, 413);
       let input; try { input = JSON.parse(raw); } catch { return json({ error: 'Please try saving this memory again.' }, 400); }
       const updated = await collection.change(input);
-      if (typeof onNotify === 'function' && ['addPhoto', 'addQuote', 'addComment', 'setReaction'].includes(input?.action)) {
-        try { onNotify({ action: input.action, actor: input.actor || 'youssef', input }); } catch {}
+      if (updated?._changeApplied !== false && typeof onNotify === 'function' && ['addPhoto', 'addQuote', 'addComment', 'setReaction'].includes(input?.action)) {
+        try { onNotify({ action: input.action, actor: input.actor || input.author || 'youssef', input }); } catch {}
       }
       return json(result(updated, true));
     } catch (error) {

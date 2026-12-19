@@ -33,17 +33,21 @@ export function messageChange(data, change, now) {
     }
     const mode = change.mode === 'jar' ? 'jar' : 'once';
     const pinned = mode === 'jar' ? (change.pinned !== false) : false;
+    const trimmed = change.text.trim();
+    const preview = Array.from(trimmed.replace(/\s+/g, ' ')).slice(0, 60).join('') + (Array.from(trimmed).length > 60 ? '…' : '');
     const existing = messages.find(m => m.id === change.operationId);
     if (existing) {
-      if (existing.from !== change.actor) fail('This message was already saved.', 409);
+      if (existing.from !== change.actor || (existing.mode ?? 'once') !== mode || existing.preview !== preview ||
+          (existing.text !== undefined && existing.text !== trimmed) ||
+          (existing.textLength !== undefined && existing.textLength !== trimmed.length)) {
+        fail('This save belongs to a different message. Refresh before retrying.', 409);
+      }
       return false;
     }
     const day = heartDay(now);
     if (messages.filter(m => m.from === change.actor && m.day === day).length >= 3) {
       fail('Your three messages for today are already sent. A new day starts at midnight Eastern.', 429);
     }
-    const trimmed = change.text.trim();
-    const preview = Array.from(trimmed.replace(/\s+/g, ' ')).slice(0, 60).join('') + (Array.from(trimmed).length > 60 ? '…' : '');
     if (pinned) {
       for (const prior of messages) if (prior.pinned) prior.pinned = false;
     }
@@ -52,6 +56,7 @@ export function messageChange(data, change, now) {
       from: change.actor,
       to: change.actor === 'asnat' ? 'youssef' : 'asnat',
       text: trimmed,
+      textLength: trimmed.length,
       preview,
       day,
       createdAt: now.toISOString(),

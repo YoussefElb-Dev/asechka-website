@@ -64,8 +64,8 @@ extension UniverseStore {
     func restoreBook(_ path:String,_ name:String)->[String:Any] {
         var data:[String:Any]=[:]
         if let bytes=vault.read("snapshot:"+path),let saved=(try? JSONSerialization.jsonObject(with:bytes)) as? [String:Any]{data=saved}
-        else if let url=Bundle.main.url(forResource:name,withExtension:"json",subdirectory:"default"),let bytes=try? Data(contentsOf:url),let saved=(try? JSONSerialization.jsonObject(with:bytes)) as? [String:Any]{data=saved;data["writable"]=false}
-        for change in pending where change.path==path {if let body=(try? JSONSerialization.jsonObject(with:change.body)) as? [String:Any]{BookProjection.apply(body,to:&data,createdAt:change.createdAt)}}
+        else if !isFixture,let url=Bundle.main.url(forResource:name,withExtension:"json",subdirectory:"default"),let bytes=try? Data(contentsOf:url),let saved=(try? JSONSerialization.jsonObject(with:bytes)) as? [String:Any]{data=saved;data["writable"]=false}
+        for change in pending where change.error == nil && change.path==path {if let body=(try? JSONSerialization.jsonObject(with:change.body)) as? [String:Any]{BookProjection.apply(body,to:&data,createdAt:change.createdAt)}}
         return data
     }
 }

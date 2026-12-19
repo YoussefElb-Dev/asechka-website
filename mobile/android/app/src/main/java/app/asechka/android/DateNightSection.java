@@ -31,6 +31,7 @@ final class DateNightSection {
 
   void render(Activity activity, Ui u, LinearLayout parent, ApiClient api, JSONObject together, String actor, boolean writable, Runnable onMutated) {
     LinearLayout header = u.row(8);
+    header.setTag("date-night-heading");
     LinearLayout titles = u.column();
     titles.addView(u.label("DATE NIGHT & WATCHLIST"));
     u.add(titles, u.title("Tonight’s spinner & list", 20), 2);
@@ -52,7 +53,7 @@ final class DateNightSection {
         }
       });
     });
-    spinBtn.setEnabled(writable);
+    spinBtn.setEnabled(false);
     Button addBtn = u.pillButton("＋ Idea", false, () -> openEditor(activity, u, api, actor, null, onMutated));
     addBtn.setEnabled(writable);
     header.addView(spinBtn);
@@ -77,6 +78,9 @@ final class DateNightSection {
       Compat.font(chip, R.font.dm_sans, active ? 700 : 500);
       chip.setPadding(u.dp(12), u.dp(6), u.dp(12), u.dp(6));
       chip.setBackground(u.shape(active ? Ui.PURPLE : Color.WHITE, 100, 0x226b5cb5));
+      chip.setMinimumHeight(u.dp(48));
+      chip.setGravity(Gravity.CENTER);
+      chip.setSelected(active);
       chip.setOnClickListener(v -> {
         selectedCategory = cat[0];
         onMutated.run();
@@ -96,6 +100,10 @@ final class DateNightSection {
       }
     }
     Collections.sort(items, (a, b) -> Boolean.compare(a.optBoolean("done"), b.optBoolean("done")));
+    boolean hasOpenIdea = false;
+    for (JSONObject candidate : items) if (!candidate.optBoolean("done")) { hasOpenIdea = true; break; }
+    spinBtn.setEnabled(writable && hasOpenIdea);
+    spinBtn.setContentDescription(hasOpenIdea ? "Spin for tonight" : "Add an unfinished idea to spin");
     if (items.isEmpty()) {
       LinearLayout emptyCard = u.card(parent, Color.WHITE);
       emptyCard.addView(u.text("Add movies, shows, food spots, or cozy date nights and tap Spin for tonight! ♡", 13, Ui.MUTED));
@@ -111,6 +119,8 @@ final class DateNightSection {
       top.addView(left, new LinearLayout.LayoutParams(0, -2, 1));
       ImageView more = Glyph.view(activity, "more", Ui.PURPLE);
       more.setPadding(u.dp(8), u.dp(8), u.dp(8), u.dp(8));
+      more.setContentDescription("Options for " + item.optString("title"));
+      more.setEnabled(writable);
       more.setOnClickListener(v -> {
         if (!writable) return;
         Ui.Sheet menu = u.sheet("Date night idea", item.optString("title"));
@@ -119,21 +129,26 @@ final class DateNightSection {
         menu.item("Remove", "", "close", true, () -> remove(activity, api, actor, item.optString("id"), onMutated));
         menu.show();
       });
-      top.addView(more, new LinearLayout.LayoutParams(u.dp(38), u.dp(38)));
+      top.addView(more, new LinearLayout.LayoutParams(u.dp(48), u.dp(48)));
       card.addView(top);
       if (!item.optString("note").isEmpty()) u.add(card, u.text(item.optString("note"), 14, Ui.MUTED), 6);
       if (done) {
         JSONObject ratings = item.optJSONObject("ratings");
         for (final String who : new String[] {"asnat", "youssef"}) {
           int cur = ratings == null ? 0 : ratings.optInt(who, 0);
-          LinearLayout starRow = u.row(4);
+          TextView whoLabel = u.text(SocialFeed.nameOf(who) + " · " + (cur > 0 ? cur + "/5" : "Not rated"), 13, Ui.MUTED);
+          u.add(card, whoLabel, 8);
+          if (!who.equals(actor)) continue;
+          LinearLayout starRow = u.row(0);
           starRow.setGravity(Gravity.CENTER_VERTICAL);
-          TextView whoLabel = u.text(SocialFeed.nameOf(who) + ":", 12, Ui.MUTED);
-          starRow.addView(whoLabel, new LinearLayout.LayoutParams(u.dp(64), -2));
           for (int s = 1; s <= 5; s++) {
             final int star = s;
             TextView st = u.text("★", 18, star <= cur ? 0xffe08b2c : 0xffcfd4e6);
-            st.setPadding(u.dp(4), u.dp(2), u.dp(4), u.dp(2));
+            st.setMinimumHeight(u.dp(48));
+            st.setGravity(Gravity.CENTER);
+            st.setContentDescription("Rate " + item.optString("title") + " " + star + " out of 5");
+            st.setSelected(star == cur);
+            st.setEnabled(writable);
             if (writable) {
               st.setOnClickListener(v -> {
                 try {
@@ -142,7 +157,7 @@ final class DateNightSection {
                 } catch (Exception ignored) {}
               });
             }
-            starRow.addView(st);
+            starRow.addView(st, new LinearLayout.LayoutParams(0, -2, 1f));
           }
           u.add(card, starRow, 6);
         }

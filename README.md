@@ -1,5 +1,7 @@
 # For Asechka
 
+**Current QA candidate:** [3.3.1 (64) build and validation notes](docs/CANDIDATE-331.md). Minimum iOS 17 or Android 6 (API 23). Earlier setup and release notes below are historical; do not assume GitHub visibility or bundled starter content.
+
 ## Production & free-tier architecture · 3.2.0
 
 Everything runs 100% free on Cloudflare Workers + Durable Objects (`wrangler.jsonc`, including an isolated `staging` environment via `npm run cf:deploy:staging`), your private GitHub repository, Google AI Studio free Gemini tier, and zero-dependency self-hosted Web Push (VAPID).

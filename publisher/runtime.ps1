@@ -13,8 +13,9 @@ function Find-AsechkaExecutable([string[]]$Candidates, [string]$Name) {
 }
 
 function Get-AsechkaRuntime {
-    $state = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'AsechkaStudio'
-    if ($env:LOCALAPPDATA) { $state = Join-Path $env:LOCALAPPDATA 'AsechkaStudio' }
+    $dataHome = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { [Environment]::GetFolderPath('LocalApplicationData') }
+    if (!$dataHome) { throw 'Local application data is unavailable. Your saved drafts are unchanged.' }
+    $state = Join-Path $dataHome 'AsechkaStudio'
     $saved = @{ node = $null; git = $null }
     $runtimeFile = Join-Path $state 'runtime.json'
     if (Test-Path -LiteralPath $runtimeFile -PathType Leaf) {

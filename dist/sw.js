@@ -1,10 +1,11 @@
-const SHELL_CACHE = 'asechka-shell-v330';
+const SHELL_CACHE = 'asechka-shell-v331';
 const STATIC_ASSETS = [
   '/manifest.webmanifest',
   '/assets/favicon.svg',
   '/gate.css',
   '/gate.js',
   '/styles.css',
+  '/release-layout.css',
   '/home-dashboard.css',
   '/dark-lavender.css',
   '/pwa-shell.js',
@@ -22,84 +23,68 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== SHELL_CACHE).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k.startsWith('asechka-shell-') && k !== SHELL_CACHE).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
 
+// Only public, non-personal shell files may be served from Cache Storage.
+// A navigation must revalidate the session, even when a previous user signed in.
 self.addEventListener('fetch', event => {
-  const { request } = event;
+  const {request}=event;
   if (request.method !== 'GET') return;
-  const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;
-  // Never cache private API calls or auth endpoints in the Service Worker cache.
-  if (url.pathname.startsWith('/api/') || url.pathname === '/login' || url.pathname === '/welcome') return;
-  if (request.mode === 'navigate' || url.pathname === '/' || /\.html$/i.test(url.pathname)) {
-    event.respondWith(
-      fetch(request)
-        .then(response => {
-          if (response.ok && response.status === 200) {
-            const clone = response.clone();
-            caches.open(SHELL_CACHE).then(cache => cache.put(request, clone)).catch(() => {});
-          }
-          return response;
-        })
-        .catch(async () => {
-          const cached = await caches.match(request);
-          if (cached) return cached;
-          return new Response(OFFLINE_HTML, { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
-        })
-    );
+  const url=new URL(request.url);
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
+  if (request.mode === 'navigate') {
+    event.respondWith(fetch(request).catch(() => new Response(OFFLINE_HTML, {
+      status: 503, headers: {'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'},
+    })));
     return;
   }
-  if (/\.(?:css|js|svg|png|jpe?g|webp|woff2?)$/i.test(url.pathname)) {
-    event.respondWith(
-      fetch(request)
-        .then(response => {
-          if (response.ok && response.status === 200) {
-            const clone = response.clone();
-            caches.open(SHELL_CACHE).then(cache => cache.put(request, clone)).catch(() => {});
-          }
-          return response;
-        })
-        .catch(() => caches.match(request))
-    );
-  }
+  if (!STATIC_ASSETS.includes(url.pathname)) return;
+  event.respondWith((async()=>{
+    try {
+      const response=await fetch(request);
+      if (response.ok && !response.redirected && !response.headers.get('content-type')?.includes('text/html')) {
+        try {await (await caches.open(SHELL_CACHE)).put(request,response.clone());} catch { /* Offline storage is optional. */ }
+      }
+      return response;
+    } catch {
+      const cached = await (await caches.open(SHELL_CACHE)).match(request);
+      return cached || new Response('',{status:503});
+    }
+  })());
 });
 
-self.addEventListener('push', event => {
-  let data = { title: 'Asechka ♡', body: 'Something new is waiting in our little universe.', url: '/', tag: 'asechka' };
-  if (event.data) {
-    try {
-      const parsed = event.data.json();
-      data = { ...data, ...parsed };
-    } catch {
-      data.body = event.data.text() || data.body;
+function localDestination(path) {
+  try {
+    const target = new URL(path || '/',self.location.origin);
+    if (target.origin === self.location.origin && !target.pathname.startsWith('/api/')) {
+      return target.pathname + target.search + target.hash;
     }
-  }
-  event.waitUntil(
-    self.registration.showNotification(data.title, {
-      body: data.body,
-      icon: '/assets/favicon.svg',
-      badge: '/assets/favicon.svg',
-      tag: data.tag || 'asechka',
-      data: { url: data.url || '/' },
-    })
-  );
+  } catch { /* Unknown destination: open Home instead. */ }
+  return '/';
+}
+
+self.addEventListener('push', event => {
+  let data={};
+  try { data=event.data?.json() || {}; } catch { /* Plain text is private too. */ }
+  event.waitUntil(self.registration.showNotification('Asechka ♡', {
+    body:'Something new is waiting in our little universe.',
+    icon:'/assets/favicon.svg',badge:'/assets/favicon.svg',
+    tag:data.tag || 'asechka',data:{url:localDestination(data.url)},
+  }));
 });
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  const targetUrl = event.notification.data?.url || '/';
-  event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(clients => {
-      for (const client of clients) {
-        if (client.url.startsWith(self.location.origin) && 'focus' in client) {
-          client.navigate(targetUrl).catch(() => {});
-          return client.focus();
-        }
-      }
-      if (self.clients.openWindow) return self.clients.openWindow(targetUrl);
-    })
-  );
+  const path=localDestination(event.notification.data?.url);
+  event.waitUntil((async()=>{
+    const tabs=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+    for (const tab of tabs) {
+      if (new URL(tab.url).origin !== self.location.origin || !tab.focus) continue;
+      try { await tab.navigate(path); return await tab.focus(); } catch { /* Try the next app tab. */ }
+    }
+    return self.clients.openWindow?.(path);
+  })());
 });

@@ -209,7 +209,7 @@ final class OfflineStore {
             after = data.optJSONObject("streakStatus");
         String beforeAsOf = before == null ? "" : before.optString("asOf");
         String afterAsOf = after == null ? "" : after.optString("asOf");
-        long curUpdatedMs = current == null ? 0 : Dates.instant(current.optString("updatedAt"));
+        long curUpdatedMs = current == null ? 0 : Dates.instantOrZero(current.optString("updatedAt"));
         boolean curFuture = curUpdatedMs > System.currentTimeMillis() + 60000L;
         if (!curFuture
             && current != null
@@ -619,20 +619,12 @@ final class OfflineStore {
     synchronized (LOCK) {
       JSONArray remaining = new JSONArray();
       JSONArray items = queue();
-      JSONObject body = entry.getJSONObject("body");
-      String path = entry.getString("path");
+      // A missing entity id is common (hearts, notes, prompts and new dates).
+      // Only the outbox id identifies the change the person actually reviewed.
+      String selected = entry.getString("id");
       for (int i = 0; i < items.length(); i++) {
-        JSONObject row = items.getJSONObject(i), b = row.getJSONObject("body");
-        boolean same =
-            path.equals(row.getString("path"))
-                && (path.equals("/api/music")
-                    ? body.optInt("rank") == b.optInt("rank")
-                    : path.equals("/api/memories")
-                        ? body.optString("operationId").equals(b.optString("operationId"))
-                        : body.optString("action").equals("sendHeart")
-                            ? body.optString("from").equals(b.optString("from"))
-                            : body.optString("id").equals(b.optString("id")));
-        if (!same) remaining.put(row);
+        JSONObject row = items.getJSONObject(i);
+        if (!selected.equals(row.getString("id"))) remaining.put(row);
       }
       queue(remaining);
     }
@@ -728,15 +720,13 @@ final class OfflineStore {
             Messages.project(data, b, entry.getLong("createdAt"));
           } else if (action.equals("answerPrompt")) {
             JSONObject prompt = data.optJSONObject("dailyPrompt");
-            if (prompt == null) {
-              prompt = json("day", b.optString("day", HeartCounts.day(entry.getLong("createdAt"))), "prompt", "What small moment made you smile today?", "revealed", false, "answers", new JSONObject());
-              data.put("dailyPrompt", prompt);
-            }
+            // Never invent a question, apply yesterday’s draft to today or locally unlock a pair.
+            if (prompt == null || !entry.optString("status").equals("pending")
+                || !prompt.optString("day").equals(b.optString("day"))) continue;
             JSONObject answers = prompt.optJSONObject("answers");
             if (answers == null) { answers = new JSONObject(); prompt.put("answers", answers); }
-            answers.put(b.optString("actor"), json("answered", true, "answeredAt", Dates.timestamp(entry.getLong("createdAt")), "text", b.optString("text")));
-            boolean both = answers.optJSONObject("asnat") != null && answers.optJSONObject("asnat").optBoolean("answered") && answers.optJSONObject("youssef") != null && answers.optJSONObject("youssef").optBoolean("answered");
-            prompt.put("revealed", both);
+            answers.put(b.optString("actor"), json("answered", true, "pending", true,
+                "answeredAt", Dates.timestamp(entry.getLong("createdAt")), "text", b.optString("text")));
           } else if (action.equals("sendHeart")) {
             HeartCounts.apply(data, b, entry.getLong("createdAt"));
           } else if (action.equals("setStatusNote")) {

@@ -3675,6 +3675,20 @@ public class MainActivity extends Activity implements SocialFeed.Host {
         });
   }
 
+  // The Home digest should open the actual spinner, not the top of Our days.
+  void openDateNight() {
+    select(3);
+    content.post(() -> {
+      if (screen != 3 || isDestroyed()) return;
+      View heading = content.findViewWithTag("date-night-heading");
+      if (heading == null) return;
+      int target = Math.max(0, heading.getTop() - u.dp(12));
+      if (motion()) scroll.smoothScrollTo(0, target);
+      else scroll.scrollTo(0, target);
+      heading.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED);
+    });
+  }
+
   private void days() {
     heading(
         "LITTLE PLANS & WISHES",

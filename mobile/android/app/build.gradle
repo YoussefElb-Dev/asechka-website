@@ -6,9 +6,10 @@ android {
         applicationId 'app.asechka.android'
         minSdk 23
         targetSdk 36
-        versionCode 63
-        versionName '3.3.0'
-        testInstrumentationRunner 'android.test.InstrumentationTestRunner'
+        versionCode 64
+        versionName '3.3.1'
+        testApplicationId 'app.asechka.android.tests'
+        testInstrumentationRunner 'app.asechka.android.NativeTests'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     // Keep the sideloaded APK readable by legacy and current Android installers.

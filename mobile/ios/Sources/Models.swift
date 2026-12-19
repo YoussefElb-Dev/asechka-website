@@ -135,7 +135,8 @@ struct MonthlyRecapHearts: Codable, Equatable {
     var asechka: Int
     var total: Int
 }
-struct MonthlyRecapBestDay: Codable, Equatable {
+struct MonthlyRecapBestDay: Codable, Equatable, Identifiable {
+    var id:String { day }
     var day: String
     var me: Int
     var asechka: Int
@@ -261,8 +262,12 @@ enum Projection {
         } else if action.hasPrefix("remove") {
             values.removeAll { $0.id==id || $0.editKey==id }
         } else {
+            // An update is not a create: keep the unsent text in the outbox if the post disappeared.
+            if action.hasPrefix("update"), found == nil { return }
+            if let index = found, let expected = body["expectedVersion"] as? String,
+               let current = values[index].editVersion, expected != current, !expected.hasPrefix("local:") { return }
             var post=found.map{values[$0]} ?? Post(id:operation)
-            post.date=body["date"] as? String ?? ""; post.pending=true
+            post.date=body["date"] as? String ?? post.date; post.pending=true
             if found==nil {post.author=body["author"] as? String;post.createdAt=pending.createdAt}
             if isPhoto {
                 post.caption=body["caption"] as? String

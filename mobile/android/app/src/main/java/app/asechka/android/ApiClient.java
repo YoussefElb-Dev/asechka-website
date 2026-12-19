@@ -54,7 +54,7 @@ public final class ApiClient {
 
   String userAgent() {
     if (cachedUserAgent != null) return cachedUserAgent;
-    String version = "3.3.0";
+    String version = "3.3.1";
     try {
       String name = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName;
       if (name != null && !name.isEmpty()) version = name;
@@ -73,7 +73,8 @@ public final class ApiClient {
   }
 
   public ApiClient(Context context) {
-    this(context, SITE);
+    this(context, (context.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        ? "http://127.0.0.1:4777" : SITE);
   }
 
   ApiClient(Context context, String base) {
@@ -285,7 +286,10 @@ public final class ApiClient {
       JSONObject remaining = store.entry(entry.getString("id"));
       if (remaining != null && !remaining.optString("status").equals("pending"))
         throw new ApiError(remaining.optString("error"), remaining.optInt("code", 409));
-      return cached(path.equals("/api/memories") ? "/memories.json" : path, !connected());
+      JSONObject result = cached(path.equals("/api/memories") ? "/memories.json" : path, !connected());
+      // Other outbox rows do not determine the outcome of this particular send.
+      if (result != null) result.put("_pending", remaining != null);
+      return result;
     }
     if (path.equals("/api/translation")) {
       if (!connected() || !signedIn()) {
@@ -300,6 +304,13 @@ public final class ApiClient {
       return result;
     }
     return json(path, "POST", body.toString(), "application/json");
+  }
+
+  static String saveLabel(JSONObject result) {
+    if (result == null) return "Waiting for connection";
+    if (!result.optBoolean("_pending")) return "Saved";
+    return result.optBoolean("_offline") || result.optBoolean("_needsSignIn")
+        ? "Waiting for connection" : "Sending";
   }
 
   /** A short-lived game ticket; deliberately bypasses the offline mutation outbox. */

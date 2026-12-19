@@ -1,3 +1,4 @@
+import { requestedItem, revealSearchHit } from './search-index.js';
 import { sinceUs, localDateTime, fromLocalDateTime } from './keepsake-time.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -132,6 +133,7 @@ function renderLetters() {
   grid.replaceChildren(); grid.setAttribute('aria-busy', 'false');
   for (const item of data.letters) {
     const card = element('article', 'letter-envelope-wrap'), button = element('button', 'letter-envelope'); button.type = 'button';
+    revealSearchHit(card, 'letter', item.id);
     button.setAttribute('aria-label', `Open when ${item.title}`);
     const seal = element('span', 'envelope-seal', '♡'); seal.setAttribute('aria-hidden', 'true');
     button.append(seal, element('span', 'envelope-label', 'OPEN WHEN'), element('span', 'envelope-title', item.title), element('span', 'envelope-prompt', 'a little letter for you  ↗'));
@@ -143,6 +145,12 @@ function renderLetters() {
 function renderThing(animate = false) {
   const items = data.things, valid = new Set(items.map(item => item.id));
   opened = [...new Set(opened)].filter(id => valid.has(id));
+  const hit = requestedItem('thing');
+  if (hit && valid.has(hit)) {
+    currentId = hit;
+    if (!opened.includes(hit)) opened.push(hit);
+    revealSearchHit($('[data-thing-text]'), 'thing', hit);
+  }
   if (!opened.includes(currentId)) currentId = opened.at(-1) || null;
   keepProgress();
   const item = items.find(item => item.id === currentId), position = opened.indexOf(currentId);

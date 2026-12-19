@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { authorize, privateHeaders, verifyWidgetRequest, currentWidgetToken } from './auth.js';
-import { GitHubTogetherStore, TogetherError } from './together-store.js';
+import { GitHubTogetherStore, TogetherError, changeWasApplied } from './together-store.js';
 import { publicTogether } from './heart-counts.js';
 import { logWarn } from './logger.js';
 
@@ -139,6 +139,10 @@ export function createTogetherAPI({
           if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(voiceNoteId)) {
             return json({ error: 'This voice note couldn’t be found.' }, 400);
           }
+          const data = await favorites.read({ freshHot: true });
+          if (!data.voiceNotes?.some(note => note.id === voiceNoteId)) {
+            return new Response('Not found', { status: 404, headers: privateHeaders });
+          }
           const audio = typeof favorites.readVoiceAudio === 'function' ? await favorites.readVoiceAudio(voiceNoteId) : null;
           if (!audio) return new Response('Not found', { status: 404, headers: privateHeaders });
           return new Response(audio.bytes, {
@@ -182,7 +186,7 @@ export function createTogetherAPI({
       }
       const viewer = input?.actor || (input?.from === 'asechka' ? 'asnat' : input?.from === 'me' ? 'youssef' : '');
       const updated = await favorites.change(input);
-      if (typeof onNotify === 'function' && ['sendHeart', 'sendMessage', 'sendVoiceNote', 'answerPrompt', 'addCustomPrompt', 'sendNudge', 'setStatusNote', 'saveDateIdea', 'pickDateIdea'].includes(input?.action)) {
+      if (updated?._changeApplied !== false && changeWasApplied(updated) && typeof onNotify === 'function' && ['sendHeart', 'sendMessage', 'sendVoiceNote', 'answerPrompt', 'addCustomPrompt', 'sendNudge', 'setStatusNote', 'saveDateIdea', 'pickDateIdea'].includes(input?.action)) {
         try {
           onNotify({ action: input.action, actor: viewer || 'youssef', input });
         } catch {}

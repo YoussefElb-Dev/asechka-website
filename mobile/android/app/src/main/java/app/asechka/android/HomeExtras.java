@@ -53,6 +53,7 @@ final class HomeExtras {
   String selectedVibeId = "", pendingVibeId = "";
   MilestoneRingView milestoneRing;
   ObjectAnimator heartPulse;
+  private TextView sendState;
   LinearLayout digestSlot, promptSlot, recapSlot, loveJarSlot, momentSlot, throwbackSlot;
 
   private static final class MilestoneRingView extends View {
@@ -112,8 +113,10 @@ final class HomeExtras {
   private long tapSerial;
   private boolean updating;
   private String lastDigestSignature, lastRecapSignature, lastPromptSignature, lastJarSignature, lastMomentSignature, lastThrowbackSignature;
-  private boolean digestDismissed;
-  private boolean promptSubmitting;
+  private boolean recapExpanded;
+  private EditText replyDraft;
+  private String draftDay = "", draftActor = "";
+  private boolean promptSubmitting, savingQuote;
   private final java.util.concurrent.ConcurrentLinkedQueue<String[]> taps =
       new java.util.concurrent.ConcurrentLinkedQueue<>();
   private final java.util.concurrent.atomic.AtomicBoolean writing =
@@ -230,7 +233,7 @@ final class HomeExtras {
     heart.setBackground(u.shape(Ui.PALE, 22, 0x1a6b5cb5));
     heart.setPadding(u.dp(14), u.dp(11), u.dp(14), u.dp(11));
     LinearLayout summary = u.column();
-    summary.setMinimumHeight(u.dp(32));
+    summary.setMinimumHeight(u.dp(48));
     summary.setGravity(Gravity.CENTER_HORIZONTAL);
     LinearLayout statsLine = u.row(8);
     statsLine.setGravity(Gravity.CENTER);
@@ -274,9 +277,14 @@ final class HomeExtras {
     send.setElevation(0);
     send.setContentDescription("Send a heart to " + partner());
     send.setOnClickListener(v -> send(v, ""));
-    LinearLayout.LayoutParams sendParams = new LinearLayout.LayoutParams(-1, u.dp(46));
+    LinearLayout.LayoutParams sendParams = new LinearLayout.LayoutParams(-1, -2);
     sendParams.setMargins(u.dp(4), u.dp(8), u.dp(4), 0);
     heart.addView(send, sendParams);
+    sendState = u.text("", 12, Ui.PURPLE);
+    sendState.setVisibility(View.GONE);
+    sendState.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    sendState.setGravity(Gravity.CENTER);
+    u.add(heart, sendState, 4);
     if (Motion.enabled(activity)) {
       heartPulse = ObjectAnimator.ofPropertyValuesHolder(
           send,
@@ -360,7 +368,7 @@ final class HomeExtras {
     shieldParams.topMargin = u.dp(8);
     heart.addView(streakShieldBar, shieldParams);
 
-    // 1b. Standalone Vibe Row directly below Heart Card (matching iOS HomeHub)
+    // Vibes stay in a single scrollable row after today’s question.
     HorizontalScrollView vibeScroll = new HorizontalScrollView(activity);
     vibeScroll.setHorizontalScrollBarEnabled(false);
     vibeScroll.setClipToPadding(false);
@@ -379,8 +387,6 @@ final class HomeExtras {
             renderVibeChips();
             renderOwnVibe(vibeId, vibeSymbol, vibeLabel);
             send(v, vibeId);
-            Toast.makeText(activity, vibeSymbol + " Sent “" + vibeLabel + "” to " + partner(), Toast.LENGTH_SHORT)
-                .show();
           });
       vibeChips.put(vibeId, chip);
       vibeRow.addView(chip);
@@ -397,8 +403,6 @@ final class HomeExtras {
     burstChip.setOnClickListener(
         v -> {
           send(v, "", 10);
-          Toast.makeText(activity, "Sent a burst of 10 hearts to " + partner() + " ♡", Toast.LENGTH_SHORT)
-              .show();
         });
     vibeRow.addView(burstChip);
 
@@ -424,9 +428,13 @@ final class HomeExtras {
     statusChip.setOnClickListener(v -> openStatusNoteDialog());
     vibeRow.addView(statusChip);
 
+    for (int i = 0; i < vibeRow.getChildCount(); i++) touchTarget(vibeRow.getChildAt(i));
     renderVibeChips();
     Motion.install(vibeRow);
     vibeScroll.addView(vibeRow);
+    promptSlot = u.column();
+    promptSlot.setVisibility(View.GONE);
+    u.add(root, promptSlot, 8);
     u.add(root, vibeScroll, 8);
 
     // 2. Balanced Together Counter Card (Clock left + Milestone Progress Ring right)
@@ -526,13 +534,10 @@ final class HomeExtras {
     special.addView(vault, new LinearLayout.LayoutParams(0, -1, 1));
     u.add(root, special, 8);
 
-    // 4. Dynamic 2.8.0 Cards (exact iOS order: Love Jar -> Today's Question -> Song of the Moment -> On This Day)
+    // Lower-priority cards follow the heart and daily question.
     loveJarSlot = u.column();
     loveJarSlot.setVisibility(View.GONE);
     u.add(root, loveJarSlot, 8);
-    promptSlot = u.column();
-    promptSlot.setVisibility(View.GONE);
-    u.add(root, promptSlot, 8);
     recapSlot = u.column();
     recapSlot.setVisibility(View.GONE);
     u.add(root, recapSlot, 8);
@@ -616,6 +621,10 @@ final class HomeExtras {
       }
       renderCounts();
     }
+    if (sendState != null) {
+      sendState.setText("Sending");
+      sendState.setVisibility(View.VISIBLE);
+    }
     Motion.haptic(anchor, add > 1);
     if (Motion.enabled(activity)) {
       if (rain == null) rain = ((MainActivity) activity).hearts();
@@ -666,6 +675,7 @@ final class HomeExtras {
                   pendingWrites -= savedCount;
                   if (activity.isDestroyed()) return;
                   if (failedCount > 0) {
+                    if (sendState != null) sendState.setVisibility(View.GONE);
                     shownOwn = Math.max(0, shownOwn - failedCount);
                     shownTotalAllTime = Math.max(0, shownTotalAllTime - failedCount);
                     renderCounts();
@@ -808,6 +818,9 @@ final class HomeExtras {
     heartWriter.execute(
         () -> {
           JSONObject d = data();
+          JSONObject ledger = d.optJSONObject("hearts");
+          JSONObject ownHeart = ledger == null ? null : ledger.optJSONObject(from());
+          boolean queuedHeart = ownHeart != null && ownHeart.optBoolean("pending");
           JSONObject keepsakes = null, music = null, daily = null, camera = null, vaultData = null;
           try { keepsakes = api.cached("/api/keepsakes", !api.connected()); } catch (Exception ignored) {}
           try { music = api.cached("/api/music", !api.connected()); } catch (Exception ignored) {}
@@ -855,12 +868,16 @@ final class HomeExtras {
                 shownLives = shared.lives;
                 shownTodayComplete = shared.todayComplete;
                 renderCounts();
+                if (sendState != null && (queuedHeart || sendState.getVisibility() == View.VISIBLE)) {
+                  setIfChanged(sendState, queuedHeart ? ApiClient.saveLabel(d) : "Saved");
+                  sendState.setVisibility(View.VISIBLE);
+                }
 
                 // Partner & own active vibes (within 24 hours, matching backend)
                 JSONObject vibes = d.optJSONObject("heartVibes");
                 JSONObject partnerVibe = vibes == null ? null : vibes.optJSONObject(partnerKey());
                 if (partnerVibe != null && !partnerVibe.optString("vibe").isEmpty()) {
-                  long sentMs = Dates.instant(partnerVibe.optString("sentAt"));
+                  long sentMs = Dates.instantOrZero(partnerVibe.optString("sentAt"));
                   if (sentMs <= 0 || System.currentTimeMillis() - sentMs <= 24L * 3600L * 1000L) {
                     String[] meta = vibeMeta(partnerVibe.optString("vibe"));
                     String sym = partnerVibe.optString("symbol", meta[0]);
@@ -876,7 +893,7 @@ final class HomeExtras {
                 JSONObject ownVibe = vibes == null ? null : vibes.optJSONObject(own);
                 String activeOwnId = "", activeOwnSym = "", activeOwnLbl = "";
                 if (ownVibe != null && !ownVibe.optString("vibe").isEmpty()) {
-                  long sentMs = Dates.instant(ownVibe.optString("sentAt"));
+                  long sentMs = Dates.instantOrZero(ownVibe.optString("sentAt"));
                   if (sentMs <= 0 || System.currentTimeMillis() - sentMs <= 24L * 3600L * 1000L) {
                     activeOwnId = ownVibe.optString("vibe");
                     String[] meta = vibeMeta(activeOwnId);
@@ -903,7 +920,7 @@ final class HomeExtras {
                 JSONObject partnerStatus = statusNotes == null ? null : statusNotes.optJSONObject(partnerKey());
                 if (partnerStatusText != null) {
                   String pTxt = partnerStatus == null ? "" : partnerStatus.optString("text", "").trim();
-                  long pMs = partnerStatus == null ? 0 : Dates.instant(partnerStatus.optString("sentAt"));
+                  long pMs = partnerStatus == null ? 0 : Dates.instantOrZero(partnerStatus.optString("sentAt"));
                   if (!pTxt.isEmpty() && (pMs <= 0 || System.currentTimeMillis() - pMs <= 24L * 3600L * 1000L)) {
                     partnerStatusText.setText("💬 " + partner() + ": “" + pTxt + "”");
                     partnerStatusText.setVisibility(View.VISIBLE);
@@ -914,7 +931,7 @@ final class HomeExtras {
                 JSONObject ownStatus = statusNotes == null ? null : statusNotes.optJSONObject(own);
                 if (myStatusText != null) {
                   String mTxt = ownStatus == null ? "" : ownStatus.optString("text", "").trim();
-                  long mMs = ownStatus == null ? 0 : Dates.instant(ownStatus.optString("sentAt"));
+                  long mMs = ownStatus == null ? 0 : Dates.instantOrZero(ownStatus.optString("sentAt"));
                   if (!mTxt.isEmpty() && (mMs <= 0 || System.currentTimeMillis() - mMs <= 24L * 3600L * 1000L)) {
                     myStatusText.setText("💬 You: “" + mTxt + "”");
                     myStatusText.setVisibility(View.VISIBLE);
@@ -1053,6 +1070,13 @@ final class HomeExtras {
     return from().equals("asechka") ? "asnat" : "youssef";
   }
 
+  private void touchTarget(View view) {
+    view.setMinimumHeight(u.dp(48));
+    view.setMinimumWidth(u.dp(48));
+    view.setFocusable(true);
+    if (view instanceof TextView) ((TextView) view).setGravity(Gravity.CENTER);
+  }
+
   private void renderDailyPrompt(JSONObject d) {
     if (promptSlot == null) return;
     JSONObject prompt = d.optJSONObject("dailyPrompt");
@@ -1061,6 +1085,10 @@ final class HomeExtras {
     String sig = (prompt == null ? "none" : prompt.toString()) + "|" + actorId() + "|" + alreadySaved;
     if (sig.equals(lastPromptSignature)) return;
     lastPromptSignature = sig;
+    String draft = replyDraft != null && day.equals(draftDay) && actorId().equals(draftActor)
+        ? replyDraft.getText().toString() : "";
+    boolean editing = replyDraft != null && replyDraft.hasFocus();
+    replyDraft = null;
     promptSlot.removeAllViews();
     if (prompt == null) {
       promptSlot.setVisibility(View.GONE);
@@ -1086,6 +1114,7 @@ final class HomeExtras {
     String linkLabel = histCount > 0 ? "Archive (" + histCount + ") & Ask" + (customCount > 0 ? " (" + customCount + ")" : "") + " ↗" : "Ask custom & Archive ↗";
     TextView pastLink = u.text(linkLabel, 11, Ui.PURPLE);
     Compat.font(pastLink, R.font.dm_sans, 600);
+    touchTarget(pastLink);
     pastLink.setOnClickListener(v -> openPromptHistoryDialog(history, customQueue));
     promptHead.addView(pastLink);
     card.addView(promptHead);
@@ -1096,20 +1125,25 @@ final class HomeExtras {
     JSONObject theirs = answers == null ? null : answers.optJSONObject(otherActor);
     String myText = mine == null || mine.isNull("text") ? "" : mine.optString("text", "").trim();
     String theirText = theirs == null || theirs.isNull("text") ? "" : theirs.optString("text", "").trim();
-    boolean revealed = prompt.optBoolean("revealed") || (!myText.isEmpty() && !theirText.isEmpty());
+    boolean revealed = prompt.optBoolean("revealed") && !myText.isEmpty() && !theirText.isEmpty();
+    boolean minePending = mine != null && mine.optBoolean("pending");
     boolean partnerAnswered = theirs != null && (theirs.optBoolean("answered") || !theirText.isEmpty());
 
     if (!myText.isEmpty()) {
       u.add(card, u.text("You: " + myText, 14, Ui.INK), 10);
     }
-    if (revealed && !theirText.isEmpty()) {
+    if (minePending) {
+      u.add(card, u.text("Waiting for connection · Your reply is on this phone", 13, Ui.PURPLE), 8);
+    } else if (revealed) {
       u.add(card, u.text(partner() + ": " + theirText, 14, Ui.PURPLE), 6);
       if (!alreadySaved) {
         Button saveBtn = u.button("Save both answers to Quotes ♡", false, () -> savePromptToQuotes(day, question, myText, theirText));
         u.add(card, saveBtn, 10);
       } else {
-        u.add(card, u.text("Saved in Quotes ♡", 12, Ui.PURPLE), 8);
+        u.add(card, u.text("Saved to Quotes on this phone ♡", 12, Ui.PURPLE), 8);
       }
+    } else if (partnerAnswered && !myText.isEmpty()) {
+      u.add(card, u.text("Both replies are in. Reconnect to reveal them.", 13, Ui.PURPLE), 8);
     } else if (partnerAnswered) {
       u.add(card, u.text(partner() + " answered — reply to reveal ✨", 13, Ui.PURPLE), 8);
     } else if (!myText.isEmpty()) {
@@ -1118,14 +1152,21 @@ final class HomeExtras {
 
     if (myText.isEmpty()) {
       LinearLayout row = u.row(8);
-      EditText input = u.input("Your answer…", "", 400, false);
+      EditText input = u.input("Your answer…", draft, 400, false);
+      replyDraft = input;
+      draftDay = day;
+      draftActor = myActor;
+      if (editing && !draft.isEmpty()) {
+        input.requestFocus();
+        input.setSelection(input.length());
+      }
       row.addView(input, new LinearLayout.LayoutParams(0, -2, 1));
       Button submit = u.button("Reply", true, () -> {
         String text = input.getText().toString().trim();
         if (text.isEmpty() || promptSubmitting) return;
         submitPromptAnswer(day, text);
       });
-      row.addView(submit, new LinearLayout.LayoutParams(-2, u.dp(46)));
+      row.addView(submit, new LinearLayout.LayoutParams(-2, -2));
       u.add(card, row, 10);
     } else {
       Button editBtn = u.textButton("Edit your reply", () -> {
@@ -1145,25 +1186,34 @@ final class HomeExtras {
     }
   }
 
-  private void submitPromptAnswer(String day, String text) {
-    promptSubmitting = true;
+  private void sendChange(String path, JSONObject body, Runnable onStored, Runnable onFinished) {
     heartWriter.execute(() -> {
+      String state;
       try {
-        api.post("/api/together", OfflineStore.json(
-            "action", "answerPrompt",
-            "actor", actorId(),
-            "day", day,
-            "text", text,
-            "operationId", UUID.randomUUID().toString()));
-      } catch (Exception ignored) {
+        JSONObject result = api.post(path, body);
+        state = ApiClient.saveLabel(result);
+      } catch (Exception failure) {
+        state = "Couldn’t send · Check Saved changes or try again";
       }
+      String label = state;
       main.post(() -> {
-        promptSubmitting = false;
+        if (closed || activity.isDestroyed()) return;
+        if (onFinished != null) onFinished.run();
+        if (!label.startsWith("Couldn’t") && onStored != null) onStored.run();
+        Toast.makeText(activity, label, Toast.LENGTH_SHORT).show();
         lastPromptSignature = "";
         update();
         flush.run();
       });
     });
+  }
+
+  private void submitPromptAnswer(String day, String text) {
+    if (promptSubmitting) return;
+    promptSubmitting = true;
+    sendChange("/api/together", OfflineStore.json("action", "answerPrompt", "actor", actorId(),
+        "day", day, "text", text, "operationId", UUID.randomUUID().toString()),
+        null, () -> promptSubmitting = false);
   }
 
   void sendNudge(View anchor, String customText) {
@@ -1173,21 +1223,8 @@ final class HomeExtras {
       rain.emit(anchor);
     }
     final String text = (customText == null || customText.trim().isEmpty()) ? "Thinking of you right now 💫" : customText.trim();
-    Toast.makeText(activity, "💫 Nudged " + partner() + "!", Toast.LENGTH_SHORT).show();
-    heartWriter.execute(() -> {
-      try {
-        api.post("/api/together", OfflineStore.json(
-            "action", "sendNudge",
-            "from", from(),
-            "text", text,
-            "operationId", UUID.randomUUID().toString()));
-      } catch (Exception ignored) {
-      }
-      main.post(() -> {
-        update();
-        flush.run();
-      });
-    });
+    sendChange("/api/together", OfflineStore.json("action", "sendNudge", "from", from(),
+        "text", text, "operationId", UUID.randomUUID().toString()), null, null);
   }
 
   void openStatusNoteDialog() {
@@ -1228,37 +1265,29 @@ final class HomeExtras {
 
   private void saveStatusNote(String text) {
     final String clean = text == null ? "" : (text.length() > 80 ? text.substring(0, 80) : text);
-    heartWriter.execute(() -> {
-      try {
-        api.post("/api/together", OfflineStore.json(
-            "action", "setStatusNote",
-            "from", from(),
-            "text", clean,
-            "operationId", UUID.randomUUID().toString()));
-      } catch (Exception ignored) {
-      }
-      main.post(() -> {
-        Toast.makeText(activity, clean.isEmpty() ? "Cleared status line" : "Updated status: “" + clean + "” ♡", Toast.LENGTH_SHORT).show();
-        UniverseWidgets.updateAll(activity);
-        update();
-        flush.run();
-      });
-    });
+    sendChange("/api/together", OfflineStore.json("action", "setStatusNote", "from", from(),
+        "text", clean, "operationId", UUID.randomUUID().toString()),
+        null, () -> UniverseWidgets.updateAll(activity));
   }
 
   private void renderDigest(JSONObject d) {
     if (digestSlot == null) return;
-    if (digestDismissed || d == null) {
+    if (d == null) {
+      lastDigestSignature = null;
       digestSlot.setVisibility(View.GONE);
       return;
     }
     String myActor = actorId(), otherActor = myActor.equals("asnat") ? "youssef" : "asnat";
+    ArrayList<String> events = new ArrayList<>();
     int unreadNotes = 0;
     JSONArray msgs = d.optJSONArray("messages");
     if (msgs != null) {
       for (int i = 0; i < msgs.length(); i++) {
         JSONObject m = msgs.optJSONObject(i);
-        if (m != null && myActor.equals(m.optString("to")) && m.isNull("closedAt")) unreadNotes++;
+        if (m != null && myActor.equals(m.optString("to")) && m.isNull("closedAt")) {
+          unreadNotes++;
+          events.add("note:" + m.optString("id"));
+        }
       }
     }
     int newVoices = 0;
@@ -1268,7 +1297,10 @@ final class HomeExtras {
         JSONObject v = voices.optJSONObject(i);
         if (v == null || !myActor.equals(v.optString("to"))) continue;
         JSONObject lb = v.optJSONObject("listenedBy");
-        if (lb == null || lb.optString(myActor, "").isEmpty()) newVoices++;
+        if (lb == null || lb.isNull(myActor) || lb.optString(myActor).isEmpty()) {
+          newVoices++;
+          events.add("voice:" + v.optString("id"));
+        }
       }
     }
     JSONObject prompt = d.optJSONObject("dailyPrompt");
@@ -1284,11 +1316,16 @@ final class HomeExtras {
         if (spinMs > 0 && System.currentTimeMillis() - spinMs < 36L * 3600L * 1000L) spinTitle = spin.optString("title");
       } catch (Exception ignored) {}
     }
-    String sig = unreadNotes + "|" + newVoices + "|" + partnerAnswered + "|" + spinTitle + "|" + myActor;
+    if (partnerAnswered) events.add("question:" + prompt.optString("day") + ":"
+        + ans.optJSONObject(otherActor).optString("answeredAt"));
+    if (!spinTitle.isEmpty()) events.add("spin:" + spin.optString("id") + ":" + spin.optString("pickedAt"));
+    Collections.sort(events);
+    String key = "digest-dismissed:" + myActor;
+    String sig = OfflineStore.hash(events.toString());
     if (sig.equals(lastDigestSignature)) return;
     lastDigestSignature = sig;
     digestSlot.removeAllViews();
-    if (unreadNotes == 0 && newVoices == 0 && !partnerAnswered && spinTitle.isEmpty()) {
+    if (events.isEmpty() || sig.equals(activity.getSharedPreferences("preferences", 0).getString(key, ""))) {
       digestSlot.setVisibility(View.GONE);
       return;
     }
@@ -1302,8 +1339,9 @@ final class HomeExtras {
     head.addView(u.label("SINCE YOU WERE LAST HERE"), new LinearLayout.LayoutParams(0, -2, 1));
     TextView dismissBtn = u.text("Caught up ✓", 11, Ui.PURPLE);
     Compat.font(dismissBtn, R.font.dm_sans, 600);
+    touchTarget(dismissBtn);
     dismissBtn.setOnClickListener(v -> {
-      digestDismissed = true;
+      activity.getSharedPreferences("preferences", 0).edit().putString(key, sig).apply();
       digestSlot.setVisibility(View.GONE);
     });
     head.addView(dismissBtn);
@@ -1332,6 +1370,11 @@ final class HomeExtras {
       Compat.font(chip, R.font.dm_sans, 600);
       chip.setPadding(u.dp(10), u.dp(5), u.dp(10), u.dp(5));
       chip.setBackground(u.shape(Color.WHITE, 100));
+      chip.setOnClickListener(v -> {
+        if (replyDraft != null) replyDraft.requestFocus();
+        if (promptSlot != null) promptSlot.requestRectangleOnScreen(
+            new Rect(0, 0, promptSlot.getWidth(), promptSlot.getHeight()), true);
+      });
       chips.addView(chip);
     }
     if (!spinTitle.isEmpty()) {
@@ -1339,8 +1382,10 @@ final class HomeExtras {
       Compat.font(chip, R.font.dm_sans, 600);
       chip.setPadding(u.dp(10), u.dp(5), u.dp(10), u.dp(5));
       chip.setBackground(u.shape(Color.WHITE, 100));
+      chip.setOnClickListener(v -> ((MainActivity) activity).openDateNight());
       chips.addView(chip);
     }
+    for (int i = 0; i < chips.getChildCount(); i++) touchTarget(chips.getChildAt(i));
     chipScroll.addView(chips);
     u.add(card, chipScroll, 8);
   }
@@ -1365,6 +1410,17 @@ final class HomeExtras {
     head.addView(u.label("OUR MONTH · " + recap.optString("label", "").toUpperCase(Locale.US)), new LinearLayout.LayoutParams(0, -2, 1));
     head.addView(u.text(recap.optInt("activeDays", 0) + " active days", 11, Ui.MUTED));
     card.addView(head);
+    Button toggle = u.textButton(recapExpanded ? "Hide recap" : "Show recap", null);
+    u.add(card, toggle, 2);
+    LinearLayout details = u.column();
+    details.setVisibility(recapExpanded ? View.VISIBLE : View.GONE);
+    u.add(card, details, 0);
+    toggle.setOnClickListener(v -> {
+      recapExpanded = !recapExpanded;
+      Motion.layout(card);
+      details.setVisibility(recapExpanded ? View.VISIBLE : View.GONE);
+      toggle.setText(recapExpanded ? "Hide recap" : "Show recap");
+    });
     JSONObject h = recap.optJSONObject("hearts");
     long heartsTotal = h == null ? 0 : h.optLong("total", 0);
     int qDays = recap.optInt("promptDays", 0);
@@ -1391,10 +1447,10 @@ final class HomeExtras {
       u.add(tile, lbl, 2);
       grid.addView(tile, new LinearLayout.LayoutParams(0, -2, 1));
     }
-    u.add(card, grid, 8);
+    u.add(details, grid, 8);
     JSONObject best = recap.optJSONObject("bestDay");
     if (best != null && !best.optString("day").isEmpty()) {
-      u.add(card, u.text("Biggest day: " + best.optString("day") + " · " + String.format(Locale.US, "%,d", best.optLong("total", 0)) + " ♡", 11, Ui.MUTED), 7);
+      u.add(details, u.text("Biggest day: " + best.optString("day") + " · " + String.format(Locale.US, "%,d", best.optLong("total", 0)) + " ♡", 11, Ui.MUTED), 7);
     }
   }
 
@@ -1417,30 +1473,22 @@ final class HomeExtras {
     LinearLayout form = u.card(body, Color.WHITE);
     ((LinearLayout.LayoutParams) form.getLayoutParams()).topMargin = 0;
     form.addView(u.label("ASK A CUSTOM QUESTION"));
+    u.add(form, u.text("A new day starts at midnight Eastern. We keep up to 60 days with answers and 30 queued questions.", 13, Ui.MUTED), 6);
     EditText qInput = u.input("Write a question for both of us to answer…", "", 240, true);
     CheckBox todayBox = new CheckBox(activity);
     todayBox.setText("Use for today right now (if unanswered)");
     todayBox.setTextColor(Ui.INK);
-    Button addBtn = u.button("Add custom question ♡", true, () -> {
+    Button addBtn = u.button("Add custom question ♡", true, null);
+    addBtn.setOnClickListener(v -> {
       String qText = qInput.getText().toString().trim();
-      if (qText.isEmpty()) return;
-      heartWriter.execute(() -> {
-        try {
-          api.post("/api/together", OfflineStore.json(
-              "action", "addCustomPrompt",
-              "actor", actorId(),
-              "text", qText,
-              "forToday", todayBox.isChecked(),
-              "operationId", UUID.randomUUID().toString()));
-        } catch (Exception ignored) {}
-        main.post(() -> {
-          Toast.makeText(activity, "Custom question added ♡", Toast.LENGTH_SHORT).show();
-          lastPromptSignature = "";
-          update();
-          flush.run();
-          dialog.dismiss();
-        });
-      });
+      if (qText.length() < 3) {
+        qInput.setError("Use at least three characters.");
+        return;
+      }
+      addBtn.setEnabled(false);
+      sendChange("/api/together", OfflineStore.json("action", "addCustomPrompt", "actor", actorId(),
+          "text", qText, "forToday", todayBox.isChecked(), "operationId", UUID.randomUUID().toString()),
+          dialog::dismiss, () -> addBtn.setEnabled(true));
     });
     u.add(form, qInput, 8);
     u.add(form, todayBox, 6);
@@ -1458,20 +1506,9 @@ final class HomeExtras {
         qLeft.addView(u.text("Asked by " + SocialFeed.nameOf(q.optString("by")), 11, Ui.PURPLE));
         u.add(qLeft, u.text(q.optString("text"), 14, Ui.INK), 4);
         qRow.addView(qLeft, new LinearLayout.LayoutParams(0, -2, 1));
-        qRow.addView(u.textButton("Remove", () -> heartWriter.execute(() -> {
-          try {
-            api.post("/api/together", OfflineStore.json(
-                "action", "removeCustomPrompt",
-                "actor", actorId(),
-                "id", qId,
-                "operationId", UUID.randomUUID().toString()));
-          } catch (Exception ignored) {}
-          main.post(() -> {
-            lastPromptSignature = "";
-            update();
-            dialog.dismiss();
-          });
-        })));
+        qRow.addView(u.textButton("Remove", () -> sendChange("/api/together",
+            OfflineStore.json("action", "removeCustomPrompt", "actor", actorId(), "id", qId,
+                "operationId", UUID.randomUUID().toString()), dialog::dismiss, null)));
         qCard.addView(qRow);
       }
     }
@@ -1509,24 +1546,13 @@ final class HomeExtras {
   private void savePromptToQuotes(String day, String question, String myText, String partnerText) {
     String you = actorId().equals("youssef") ? "Youssef" : "Asnat";
     String body = question + "\n" + you + ": “" + myText + "”\n" + partner() + ": “" + partnerText + "”";
-    heartWriter.execute(() -> {
-      try {
-        api.post("/api/memories", OfflineStore.json(
-            "action", "addQuote",
-            "text", body,
-            "note", "Daily question · " + day,
-            "date", day,
-            "author", actorId(),
-            "operationId", UUID.randomUUID().toString()));
-        activity.getSharedPreferences("preferences", 0).edit().putBoolean("prompt-saved:" + day, true).apply();
-      } catch (Exception ignored) {
-      }
-      main.post(() -> {
-        Toast.makeText(activity, "Saved both answers to Quotes ♡", Toast.LENGTH_SHORT).show();
-        lastPromptSignature = "";
-        update();
-      });
-    });
+    if (savingQuote) return;
+    savingQuote = true;
+    sendChange("/api/memories", OfflineStore.json("action", "addQuote", "text", body,
+        "note", "Daily question · " + day, "date", day, "author", actorId(),
+        "operationId", UUID.randomUUID().toString()),
+        () -> activity.getSharedPreferences("preferences", 0).edit()
+            .putBoolean("prompt-saved:" + day, true).apply(), () -> savingQuote = false);
   }
 
   private void renderLoveJar(JSONObject d) {

@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "node serve.mjs",
     "preview": "node serve.mjs",
+    "test:browser": "node scripts/check-browser.mjs",
     "test": "node --test tests/*.test.mjs",
     "studio": "node publisher/gui.mjs",
     "studio:terminal": "node publisher/studio.mjs",
@@ -22,6 +23,7 @@
     "ws": "8.23.0"
   },
   "devDependencies": {
+    "playwright-core": "1.66.1",
     "wrangler": "^4.170.0"
   }
 }

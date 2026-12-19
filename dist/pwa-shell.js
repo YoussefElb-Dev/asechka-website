@@ -1,3 +1,4 @@
+import { buildSearchIndex } from './search-index.js';
 /**
  * Shared production web shell:
  * - Service Worker registration (PWA offline shell + Web Push)
@@ -43,6 +44,10 @@ document.addEventListener('submit', event => {
   const form = event.target;
   if (form instanceof HTMLFormElement && form.action && form.action.includes('/api/logout')) {
     clearPrivateLocalStorage();
+    try {
+      for (const key of Object.keys(sessionStorage)) if (key.startsWith('asechka-search-')) sessionStorage.removeItem(key);
+    } catch {}
+    searchDialog?.remove(); searchDialog = null; searchIndex = null;
   }
 });
 
@@ -57,81 +62,25 @@ let searchIndex = null;
 let searchLoadedAt = 0;
 let searchLoading = false;
 
-async function safeJson(url) {
-  try {
-    const res = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
-    if (!res.ok) return null;
-    return await res.json();
-  } catch { return null; }
-}
-
+let unavailable = [];
+const sources = ['memories', 'together', 'music', 'keepsakes', 'journal', 'camera'];
 async function loadSearchIndex(force = false) {
-  if (!force && searchIndex && (Date.now() - searchLoadedAt) < 30_000) return searchIndex;
-  if (searchLoading) return searchIndex || [];
-  searchLoading = true;
-  try {
-    const [memories, together, music, keepsakes, journal, camera] = await Promise.all([
-      safeJson('/api/memories'),
-      safeJson('/api/together'),
-      safeJson('/api/music'),
-      safeJson('/api/keepsakes'),
-      safeJson('/api/journal'),
-      safeJson('/api/camera'),
-    ]);
-    const items = [];
-    for (const q of memories?.quotes || []) {
-      const text = typeof q === 'string' ? q : q.text || '';
-      items.push({ kind: 'Quote', title: text, sub: [q.date, q.note].filter(Boolean).join(' · '), href: '/quotes.html' });
-    }
-    for (const p of memories?.photos || []) {
-      items.push({ kind: p.collection === 'photography' ? 'Photography' : 'Photo', title: p.caption || 'Photo memory', sub: p.date || '', href: '/pictures.html' });
-    }
-    for (const w of together?.bucketList || []) {
-      items.push({ kind: w.completed ? 'Done Wish' : 'Bucket List', title: w.title || '', sub: [w.place, w.note].filter(Boolean).join(' · '), href: '/together.html' });
-    }
-    for (const d of together?.dateIdeas || []) {
-      items.push({ kind: d.done ? 'Date Done' : 'Date Night', title: d.title || '', sub: [d.category, d.note].filter(Boolean).join(' · '), href: '/together.html#date-night' });
-    }
-    for (const m of together?.messages || []) {
-      if (m.text || m.preview) {
-        items.push({ kind: 'Love Jar', title: m.text || m.preview, sub: `From ${m.from === 'asnat' ? 'Asnat' : 'Youssef'} · ${m.day || ''}`, href: '/together.html' });
-      }
-    }
-    for (const v of together?.voiceNotes || []) {
-      items.push({ kind: 'Voice Note', title: v.caption || `${v.durationSec}s voice note`, sub: `From ${v.from === 'asnat' ? 'Asnat' : 'Youssef'}`, href: '/together.html' });
-    }
-    for (const h of together?.dailyPrompt?.history || []) {
-      const ans = [h.asnat ? `Asnat: ${h.asnat}` : '', h.youssef ? `Youssef: ${h.youssef}` : ''].filter(Boolean).join(' · ');
-      items.push({ kind: 'Daily Prompt', title: h.prompt || '', sub: `${h.day || ''}${ans ? ' · ' + ans : ''}`, href: '/index.html#daily-prompt' });
-    }
-    for (const t of music?.tracks || []) {
-      items.push({ kind: 'Music', title: `${t.title} — ${t.artist}`, sub: t.note || t.album || '', href: '/music.html' });
-    }
-    for (const l of keepsakes?.letters || []) {
-      items.push({ kind: 'Open When', title: l.title || '', sub: l.body?.slice(0, 110) || '', href: '/us.html' });
-    }
-    for (const lt of keepsakes?.littleThings || []) {
-      const txt = typeof lt === 'string' ? lt : lt.text || '';
-      items.push({ kind: 'Little Thing', title: txt, sub: '', href: '/us.html#little-things' });
-    }
-    for (const j of journal?.jokes || []) {
-      items.push({ kind: 'Secret Vocab', title: j.title || j.phrase || '', sub: [j.meaning, j.story || j.origin].filter(Boolean).join(' · '), href: '/journal.html#jokes' });
-    }
-    for (const v of journal?.victories || []) {
-      items.push({ kind: 'Tiny Victory', title: v.title || '', sub: [v.date, v.note].filter(Boolean).join(' · '), href: '/journal.html#victories' });
-    }
-    for (const r of journal?.recipes || []) {
-      items.push({ kind: r.tried ? 'Tried Recipe' : 'Recipe', title: r.title || '', sub: [r.ingredients, r.note].filter(Boolean).join(' · '), href: '/journal.html#recipes' });
-    }
-    for (const roll of (camera?.rolls || []).filter(r => r && r.developedAt)) {
-      items.push({ kind: 'Film Roll', title: roll.name || roll.title || 'Developed roll', sub: `${roll.shots?.length || 0} shots`, href: '/camera.html' });
-    }
-    searchIndex = items;
+  if (!force && searchIndex && Date.now() - searchLoadedAt < 30_000) return;
+  if (searchLoading) return searchLoading;
+  searchLoading = Promise.all(sources.map(async source => {
+    try {
+      const res = await fetch(`/api/${source}`, { credentials: 'same-origin', cache: 'no-store',
+        headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(12000) });
+      if (res.ok && !res.redirected) return await res.json();
+    } catch { /* Report this collection, not a misleading empty index. */ }
+    return null;
+  })).then(results => {
+    unavailable = sources.filter((name, i) => !results[i]);
+    searchIndex = buildSearchIndex(Object.fromEntries(sources.map((name, i) => [name, results[i]])));
     searchLoadedAt = Date.now();
-    return items;
-  } finally {
-    searchLoading = false;
-  }
+  }).finally(() => { searchLoading = null; });
+  searchDialog?.renderResults();
+  return searchLoading;
 }
 
 function ensureSearchDialog() {
@@ -151,6 +100,7 @@ function ensureSearchDialog() {
   refreshBtn.className = 'shell-chip';
   refreshBtn.textContent = '↻';
   refreshBtn.title = 'Refresh search index';
+  refreshBtn.setAttribute('aria-label', refreshBtn.title);
   refreshBtn.addEventListener('click', async () => {
     refreshBtn.disabled = true;
     await loadSearchIndex(true);
@@ -166,12 +116,18 @@ function ensureSearchDialog() {
 
   const body = document.createElement('div');
   body.className = 'asechka-search-body';
-  dialog.append(head, body);
+  const status = document.createElement('p');
+  status.className = 'asechka-search-status asechka-search-sub';
+  status.setAttribute('role', 'status');
+  dialog.append(head, status, body);
   document.body.append(dialog);
 
   const render = () => {
     const q = input.value.trim().toLowerCase();
     body.replaceChildren();
+    status.textContent = [searchLoading && searchIndex ? 'Refreshing · Results may be out of date.' : '',
+      unavailable.length ? `Unavailable: ${unavailable.join(', ')}. Refresh to retry.` : '',
+      'Web journal: secret vocab only. Sealed notes and undeveloped film stay private.'].filter(Boolean).join(' ');
     if (!searchIndex) {
       const p = document.createElement('p');
       p.className = 'asechka-search-sub';
@@ -185,17 +141,23 @@ function ensureSearchDialog() {
     if (!matches.length) {
       const p = document.createElement('p');
       p.className = 'asechka-search-sub';
-      p.textContent = q ? `Nothing matched “${input.value.trim()}” yet.` : 'Start typing to search across our universe.';
+      p.textContent = q ? `No matches in available collections for “${input.value.trim()}”. Try another word or refresh.` : 'Start typing to search across our universe.';
       body.append(p);
       return;
     }
     for (const item of matches) {
       const link = document.createElement('a');
       link.className = 'asechka-search-item';
-      const [baseHref, hashPart] = item.href.split('#');
-      const needle = encodeURIComponent((item.title || '').slice(0, 60));
-      link.href = `${baseHref}?highlight=${needle}${hashPart ? '#' + hashPart : ''}`;
-      link.addEventListener('click', () => { if (dialog.open) dialog.close(); });
+      link.href = item.href; // ?highlight= uses a typed stable ID, not private text.
+      link.addEventListener('click', event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        try {
+          const key = crypto.randomUUID();
+          sessionStorage.setItem('asechka-search-' + key, input.value);
+          history.replaceState({ ...history.state, asechkaSearch: key }, '');
+        } catch { /* Navigation works even without session storage. */ }
+        dialog.close();
+      });
       const badge = document.createElement('span');
       badge.className = 'asechka-search-badge';
       badge.textContent = item.kind;
@@ -214,6 +176,21 @@ function ensureSearchDialog() {
   };
 
   input.addEventListener('input', render);
+  dialog.addEventListener('close', () => dialog.opener?.focus({ preventScroll: true }));
+  dialog.addEventListener('keydown', event => {
+    if (event.isComposing) return;
+    const links = [...body.querySelectorAll('a')];
+    if (event.target === input && event.key === 'Enter' && links.length) {
+      event.preventDefault(); links[0].click(); return;
+    }
+    const index = links.indexOf(event.target);
+    if (event.target !== input && index < 0) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const next = event.key === 'ArrowDown' ? index + 1 : index < 0 ? links.length - 1 : index - 1;
+      (links[next] || input).focus();
+    }
+  });
   dialog.addEventListener('click', event => {
     const r = dialog.getBoundingClientRect();
     if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) dialog.close();
@@ -226,7 +203,10 @@ function ensureSearchDialog() {
 
 async function openGlobalSearch() {
   const dialog = ensureSearchDialog();
-  if (!dialog.open) dialog.showModal();
+  if (!dialog.open) {
+    dialog.opener = document.activeElement;
+    dialog.showModal();
+  }
   dialog.searchInput.focus();
   dialog.renderResults();
   if (!searchIndex || (Date.now() - searchLoadedAt) >= 30_000) {
@@ -243,7 +223,7 @@ window.addEventListener('keydown', event => {
 });
 
 function mountShellControls() {
-  const actionsHost = document.querySelector('.home-heading-actions') || document.querySelector('.footer-controls') || document.querySelector('.site-header');
+  const actionsHost = document.querySelector('.home-heading-actions') || document.querySelector('.footer-controls') || document.querySelector('.site-header') || document.querySelector('body > header');
   if (!actionsHost || actionsHost.querySelector('[data-theme-toggle]')) return;
 
   const bar = document.createElement('div');
@@ -297,25 +277,19 @@ if (document.readyState === 'loading') {
   mountShellControls();
 }
 
-// Deep-link scroll & soft highlight for Global Search results (?highlight=...)
-(() => {
-  const params = new URLSearchParams(window.location.search);
-  const highlight = (params.get('highlight') || '').trim().toLowerCase();
-  if (!highlight || highlight.length < 2) return;
-  let attempts = 0;
-  const tryFind = () => {
-    attempts++;
-    const candidates = document.querySelectorAll('article, .quote-card, .photo-card, .bucket-item, .date-idea-card, .journal-card, .letter-card, .song-card, .hub-card, li');
-    for (const el of candidates) {
-      if ((el.textContent || '').toLowerCase().includes(highlight)) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        el.style.outline = '2px solid var(--accent, #6b5cb5)';
-        el.style.outlineOffset = '4px';
-        setTimeout(() => { el.style.outline = ''; el.style.outlineOffset = ''; }, 3600);
-        return;
-      }
-    }
-    if (attempts < 12) setTimeout(tryFind, 300);
-  };
-  setTimeout(tryFind, 250);
-})();
+// Restore the search only on Back, never in a link or a persistent cross-tab history.
+window.addEventListener('pageshow', event => {
+  const previous = history.state?.asechkaSearch;
+  if (!previous || !(event.persisted || performance.getEntriesByType('navigation')[0]?.type === 'back_forward')) return;
+  const { asechkaSearch, ...state } = history.state;
+  history.replaceState(state, '');
+  try {
+    const key = 'asechka-search-' + previous;
+    const query = sessionStorage.getItem(key);
+    sessionStorage.removeItem(key);
+    if (query === null) return;
+    document.querySelector('[data-global-search]')?.focus({ preventScroll: true });
+    ensureSearchDialog().searchInput.value = query;
+    openGlobalSearch();
+  } catch { /* Storage is optional. */ }
+});

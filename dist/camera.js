@@ -1,3 +1,4 @@
+import { revealSearchHit } from './search-index.js';
 const $ = id => document.getElementById(id);
 let data = { rolls: [], rollSize: 8 }, actor = localStorage.getItem('camera-actor') || 'asnat', stream, cameraEpoch = 0, facing = 'environment', busy = false, pending, selected, frame = 0;
 const name = person => person === 'asnat' ? 'Asnat' : 'Youssef';
@@ -38,7 +39,7 @@ function render() {
   for (const button of document.querySelectorAll('[data-actor]')) { button.setAttribute('aria-pressed', String(button.dataset.actor === actor)); button.disabled = !!pending || busy; }
   $('sealed-frames').replaceChildren(...Array.from({ length: cap }, (_, i) => { const shot = roll?.shots[i], node = element('div', shot ? '♡' : String(i + 1).padStart(2, '0'), 'sealed-frame' + (shot ? ' used' : '')); node.title = shot ? `Frame ${i + 1} · ${name(shot.actor)} · sealed` : `Frame ${i + 1} · waiting`; return node; }));
   const albums = [...data.rolls].reverse().filter(roll => roll.developedAt);
-  $('albums').replaceChildren(...(albums.length ? albums.map(roll => { const card = element('article', undefined, 'album-card'), words = element('div'), n = roll.shots?.length || 0; words.append(element('h3', roll.title), element('p', `${n} ${n === 1 ? 'moment' : 'moments'} · developed ${new Date(roll.developedAt).toLocaleDateString()}`)); const button = element('button', 'Open our roll ↗'); button.onclick = () => { selected = roll.id; frame = 0; reveal(); $('reveal-dialog').showModal(); }; card.append(words, button); return card; }) : [element('p', 'Your first developed roll will live here. Until then, keep a little surprise.', 'camera-note')]));
+  $('albums').replaceChildren(...(albums.length ? albums.map(roll => { const card = element('article', undefined, 'album-card'), words = element('div'), n = roll.shots?.length || 0; words.append(element('h3', roll.title), element('p', `${n} ${n === 1 ? 'moment' : 'moments'} · developed ${new Date(roll.developedAt).toLocaleDateString()}`)); const button = element('button', 'Open our roll ↗'); button.onclick = () => { selected = roll.id; frame = 0; reveal(); $('reveal-dialog').showModal(); }; card.append(words, button); revealSearchHit(card, 'roll', roll.id); return card; }) : [element('p', 'Your first developed roll will live here. Until then, keep a little surprise.', 'camera-note')]));
 }
 
 async function refresh() { if (busy || document.hidden) return; try { data = await api(); render(); if ($('reveal-dialog').open) reveal(); status(data.writable ? 'Our camera is connected. Both of you share this 8-shot roll.' : 'The camera connection needs restoring before saving.'); } catch (error) { status(error.message); } }
