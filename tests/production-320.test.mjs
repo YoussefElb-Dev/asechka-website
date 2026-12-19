@@ -115,7 +115,8 @@ test('P0: widget endpoint rejects static header, accepts signed widgetToken, and
     assert.equal(legacyRes.status, 401);
 
     // Authenticated session receives signed widgetToken
-    const cookie = makeCookie(clock.now);
+    // Keep the snapshot date fixed; the request session uses wall time.
+    const cookie = makeCookie();
     const authedRes = await api(new Request('https://asechka.example/api/together?actor=asnat', {
       headers: { cookie, accept: 'application/json' },
     }));
@@ -274,7 +275,8 @@ test('P1: /api/health, /api/backup, configurable GEMINI_MODELS, and RFC 8291/829
     process.env.SESSION_SECRET = randomBytes(48).toString('hex');
     const clock = { now: Date.parse('2026-12-05T18:00:00Z') };
     const { client } = makeDoClient(clock);
-    const cookie = makeCookie(clock.now);
+    // Keep the snapshot date fixed; the request session uses wall time.
+    const cookie = makeCookie();
 
     // Health endpoint: unauthenticated minimal vs authenticated full checks
     const health = createHealthAPI({ kv: client, env: () => ({ SITE_PASSWORD: 'x', SESSION_SECRET: process.env.SESSION_SECRET, CLOUDFLARE_WORKERS: '1' }), now: () => clock.now });

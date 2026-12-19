@@ -3,6 +3,18 @@ import CryptoKit
 @testable import Asechka
 
 final class UniverseTests:XCTestCase {
+    @MainActor func testDateSpinRequiresAnOpenIdeaInTheCurrentFilter() throws {
+        let store = UniverseStore(previewFixture: true)
+        try store.saveDateIdea(title: "Movie night", category: "movie", note: "", done: true)
+        try store.saveDateIdea(title: "Cafe", category: "food", note: "", done: false)
+        let before = store.pending.count
+        XCTAssertThrowsError(try store.pickDateIdea(category: "movie"))
+        XCTAssertThrowsError(try store.pickDateIdea(category: "show"))
+        XCTAssertEqual(store.pending.count, before)
+        try store.pickDateIdea(category: "food")
+        try store.pickDateIdea()
+        XCTAssertEqual(store.pending.count, before + 2)
+    }
     @MainActor func testWidgetExtensionIsActuallyEmbedded()throws {
         XCTAssertTrue(WidgetBridge.extensionPresent,"The installed app must retain its actual WidgetKit extension, not just gallery previews")
         let plugins=try XCTUnwrap(Bundle.main.builtInPlugInsURL)

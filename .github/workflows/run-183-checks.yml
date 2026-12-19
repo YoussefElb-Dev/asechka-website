@@ -1,0 +1,80 @@
+name: Run 183 native checks
+on:
+  push:
+    branches: [qa/run-183-polish]
+permissions:
+  contents: read
+jobs:
+  date-android:
+    name: Android interaction checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Exercise the real Date Night controls
+        working-directory: mobile/android
+        run: |
+          bash gradlew --no-daemon testDebugUnitTest --tests '*DateNightSectionTest' 2>&1 | tee test.log
+        shell: bash --noprofile --norc -eo pipefail {0}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Android-interaction-checks
+          path: |
+            mobile/android/app/build/test-results/testDebugUnitTest/*.xml
+            mobile/android/test.log
+          retention-days: 2
+  simulator:
+    name: iPhone 16 · iOS 18.5 checks
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    defaults:
+      run:
+        working-directory: mobile/ios
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select simulator and generate project
+        run: |
+          mkdir -p qa
+          xcodebuild -version | tee qa/environment.txt
+          xcrun simctl list runtimes -j > qa/runtimes.json
+          device=$(xcrun simctl create 'QA iPhone 16' com.apple.CoreSimulator.SimDeviceType.iPhone-16 com.apple.CoreSimulator.SimRuntime.iOS-18-5)
+          echo "iPhone 16 · iOS 18.5 · $device" | tee -a qa/environment.txt
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+          xcrun simctl boot "$device"
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+          xcodegen generate
+      - name: Run native tests
+        shell: bash --noprofile --norc -eo pipefail {0}
+        run: |
+          xcodebuild -project Asechka.xcodeproj -scheme Asechka -destination "platform=iOS Simulator,id=$DEVICE" \
+            -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
+            -maximum-test-execution-time-allowance 180 -derivedDataPath build-test -resultBundlePath Results.xcresult \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- \
+            -only-testing:AsechkaTests/UniverseTests/testDateSpinRequiresAnOpenIdeaInTheCurrentFilter \
+            -only-testing:AsechkaUITests/DateNightJourneyTests test 2>&1 | tee qa/test.log
+      - name: Collect test results
+        if: always()
+        run: |
+          if [ -d Results.xcresult ]; then
+            xcrun xcresulttool get test-results summary --path Results.xcresult > qa/summary.json
+            xcrun xcresulttool get test-results tests --path Results.xcresult > qa/tests.json
+            xcrun xcresulttool export attachments --path Results.xcresult --output-path qa/screens
+            find qa/screens -type f ! -name '*.png' ! -name '*.json' -delete
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iPhone-native-checks
+          path: mobile/ios/qa/
+          retention-days: 2
