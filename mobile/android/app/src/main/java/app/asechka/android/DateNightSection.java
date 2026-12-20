@@ -36,12 +36,13 @@ final class DateNightSection {
     u.add(titles, u.title("Tonight’s spinner & list", 20), 2);
     header.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
     Button spinBtn = u.pillButton("🎲 Spin", true, () -> {
+      String category = selectedCategory;
       work.execute(() -> {
         try {
           api.post("/api/together", OfflineStore.json(
               "action", "pickDateIdea",
               "actor", actor,
-              "category", selectedCategory,
+              "category", category,
               "operationId", UUID.randomUUID().toString()));
           main.post(() -> {
             Motion.haptic(parent, true);
@@ -52,7 +53,6 @@ final class DateNightSection {
         }
       });
     });
-    spinBtn.setEnabled(writable);
     Button addBtn = u.pillButton("＋ Idea", false, () -> openEditor(activity, u, api, actor, null, onMutated));
     addBtn.setEnabled(writable);
     header.addView(spinBtn);
@@ -71,22 +71,39 @@ final class DateNightSection {
     HorizontalScrollView filterScroll = new HorizontalScrollView(activity);
     filterScroll.setHorizontalScrollBarEnabled(false);
     LinearLayout filterRow = u.row(6);
-    for (final String[] cat : CATEGORIES) {
-      boolean active = selectedCategory.equals(cat[0]);
-      TextView chip = u.text(cat[1], 12, active ? Color.WHITE : Ui.INK);
-      Compat.font(chip, R.font.dm_sans, active ? 700 : 500);
+    filterScroll.addView(filterRow);
+    u.add(parent, filterScroll, 12);
+    LinearLayout list = u.column();
+    u.add(parent, list, 0);
+    JSONArray raw = together == null ? null : together.optJSONArray("dateIdeas");
+    // Filtering cached ideas is local. Keep the chip strip and its scroll position intact.
+    Runnable update = () -> {
+      for (int i = 0; i < CATEGORIES.length; i++) {
+        TextView chip = (TextView) filterRow.getChildAt(i);
+        boolean active = selectedCategory.equals(CATEGORIES[i][0]);
+        chip.setSelected(active);
+        chip.setTextColor(active ? Color.WHITE : Ui.INK);
+        Compat.font(chip, R.font.dm_sans, active ? 700 : 500);
+        chip.setBackground(u.shape(active ? Ui.PURPLE : Color.WHITE, 100, 0x226b5cb5));
+      }
+      list.removeAllViews();
+      renderIdeas(activity, u, list, api, raw, actor, writable, onMutated, spinBtn);
+    };
+    for (String[] cat : CATEGORIES) {
+      TextView chip = u.text(cat[1], 12, Ui.INK);
       chip.setPadding(u.dp(12), u.dp(6), u.dp(12), u.dp(6));
-      chip.setBackground(u.shape(active ? Ui.PURPLE : Color.WHITE, 100, 0x226b5cb5));
       chip.setOnClickListener(v -> {
+        if (selectedCategory.equals(cat[0])) return;
         selectedCategory = cat[0];
-        onMutated.run();
+        update.run();
       });
       filterRow.addView(chip);
     }
-    filterScroll.addView(filterRow);
-    u.add(parent, filterScroll, 12);
+    update.run();
+  }
 
-    JSONArray raw = together == null ? null : together.optJSONArray("dateIdeas");
+  private void renderIdeas(Activity activity, Ui u, LinearLayout parent, ApiClient api, JSONArray raw,
+      String actor, boolean writable, Runnable onMutated, Button spinBtn) {
     ArrayList<JSONObject> items = new ArrayList<>();
     if (raw != null) {
       for (int i = 0; i < raw.length(); i++) {
@@ -96,6 +113,8 @@ final class DateNightSection {
       }
     }
     Collections.sort(items, (a, b) -> Boolean.compare(a.optBoolean("done"), b.optBoolean("done")));
+    // Open ideas are sorted first. Only allow a spin when one is visible.
+    spinBtn.setEnabled(writable && !items.isEmpty() && !items.get(0).optBoolean("done"));
     if (items.isEmpty()) {
       LinearLayout emptyCard = u.card(parent, Color.WHITE);
       emptyCard.addView(u.text("Add movies, shows, food spots, or cozy date nights and tap Spin for tonight! ♡", 13, Ui.MUTED));
@@ -157,9 +176,8 @@ final class DateNightSection {
     String[] catIds = {"movie", "show", "date", "food", "cozy"};
     String[] catLabels = {"Movie", "Show", "Date", "Food", "Cozy"};
     int initialCat = 2;
-    if (original != null) {
-      for (int i = 0; i < catIds.length; i++) if (catIds[i].equals(original.optString("category"))) initialCat = i;
-    }
+    String category = original == null ? selectedCategory : original.optString("category");
+    for (int i = 0; i < catIds.length; i++) if (catIds[i].equals(category)) initialCat = i;
     Spinner catSpin = u.spinner(catLabels, initialCat, Color.WHITE, 0x226b5cb5);
     EditText noteIn = u.input("Optional note or vibe…", original == null ? "" : original.optString("note"), 400, true);
     CheckBox doneBox = new CheckBox(activity);
@@ -170,16 +188,23 @@ final class DateNightSection {
     u.add(box, catSpin, 10);
     u.add(box, noteIn, 10);
     u.add(box, doneBox, 8);
-    new AlertDialog.Builder(activity)
+    AlertDialog dialog = new AlertDialog.Builder(activity)
         .setTitle(original == null ? "Add date or watch idea" : "Edit date idea")
         .setView(box)
         .setNegativeButton("Cancel", null)
-        .setPositiveButton("Save ♡", (d, w) -> {
-          String t = titleIn.getText().toString().trim();
-          if (t.isEmpty()) return;
-          save(activity, api, actor, original == null ? null : original.optString("id"), t, catIds[catSpin.getSelectedItemPosition()], noteIn.getText().toString().trim(), doneBox.isChecked(), null, onMutated);
-        })
+        .setPositiveButton("Save ♡", null)
         .show();
+    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+      String title = titleIn.getText().toString().trim();
+      if (title.isEmpty()) {
+        titleIn.setError("Give your idea a title.");
+        titleIn.requestFocus();
+        return;
+      }
+      save(activity, api, actor, original == null ? null : original.optString("id"), title,
+          catIds[catSpin.getSelectedItemPosition()], noteIn.getText().toString().trim(), doneBox.isChecked(), null, onMutated);
+      dialog.dismiss();
+    });
   }
 
   private void save(Activity activity, ApiClient api, String actor, String id, String title, String category, String note, boolean done, JSONObject ratings, Runnable onMutated) {
