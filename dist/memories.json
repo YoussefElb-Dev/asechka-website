@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-23T23:32:15.077Z",
+  "updatedAt": "2026-12-23T23:32:54.352Z",
   "quotes": [
     {
       "id": "3745774f-430b-4e5b-aaf5-6c51d122c325",
@@ -1490,6 +1490,13 @@
       "createdAt": "2026-12-23T23:32:15.077Z",
       "author": "youssef",
       "text": "You’re the best part of my day—every single day, without even trying. Just talking to you is enough to turn my whole mood around."
+    },
+    {
+      "id": "3f238f5e-3b26-4361-828a-d562df4db8c9",
+      "date": "2026-12-21",
+      "createdAt": "2026-12-23T23:32:54.352Z",
+      "author": "youssef",
+      "text": "There are a million things I love about you, but my favorite is the way you make even the most ordinary moments feel like something I want to remember forever. You have a way of turning a regular day into my favorite part of the week."
     }
   ],
   "photos": [
