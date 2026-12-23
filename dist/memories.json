@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-23T23:31:24.730Z",
+  "updatedAt": "2026-12-23T23:31:46.825Z",
   "quotes": [
     {
       "id": "3745774f-430b-4e5b-aaf5-6c51d122c325",
@@ -1476,6 +1476,13 @@
       "createdAt": "2026-12-23T23:31:24.730Z",
       "author": "youssef",
       "text": "I didn't know how much peace a person could actually feel until I found it in you. Being with you feels like coming home after the longest day."
+    },
+    {
+      "id": "bf8fcaa7-52d1-4e37-aef7-7a3669e897dd",
+      "date": "2026-12-19",
+      "createdAt": "2026-12-23T23:31:46.825Z",
+      "author": "youssef",
+      "text": "No matter how loud or stressful the day gets, the thought of you always brings me back to quiet. You have this effortless way of making everything feel okay."
     }
   ],
   "photos": [
