@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-23T23:30:57.306Z",
+  "updatedAt": "2026-12-23T23:31:24.730Z",
   "quotes": [
     {
       "id": "3745774f-430b-4e5b-aaf5-6c51d122c325",
@@ -1469,6 +1469,13 @@
       "createdAt": "2026-12-23T23:30:57.306Z",
       "author": "youssef",
       "text": "In a world that moves way too fast and asks for way too much, you are my favorite place to slow down, breathe, and just be myself."
+    },
+    {
+      "id": "934b4e08-7a5a-4dd5-b508-0d33295de5a8",
+      "date": "2026-12-18",
+      "createdAt": "2026-12-23T23:31:24.730Z",
+      "author": "youssef",
+      "text": "I didn't know how much peace a person could actually feel until I found it in you. Being with you feels like coming home after the longest day."
     }
   ],
   "photos": [
