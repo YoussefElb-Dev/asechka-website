@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-19T14:36:02.689Z",
+  "updatedAt": "2026-12-23T23:25:59.343Z",
   "quotes": [
     {
       "id": "3745774f-430b-4e5b-aaf5-6c51d122c325",
@@ -1420,6 +1420,13 @@
           }
         ]
       }
+    },
+    {
+      "id": "4fd1efba-90cf-4606-868e-d4cf1af126e8",
+      "date": "2026-12-11",
+      "createdAt": "2026-12-23T23:25:59.343Z",
+      "author": "youssef",
+      "text": "Even if life takes us through seasons we never expected, even if the road gets difficult and the world changes around us, one thing will never be uncertain: you will never have to compete for a place in my heart. There's no looking for something better, no wondering what comes next. When it comes to you, the choice has already been made, and it will keep being made, every single day."
     }
   ],
   "photos": [
