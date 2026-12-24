@@ -4560,15 +4560,16 @@ public class MainActivity extends Activity implements SocialFeed.Host {
       // Show the new words on this phone straight away; the encrypted outbox write and the
       // shared sync happen after the dialog is already gone.
       final JSONObject pristine = memories == null ? null : OfflineStore.copy(memories);
-      JSONObject projected = pristine == null ? null : OfflineStore.copy(pristine);
-      if (projected != null) {
+      JSONObject working = pristine == null ? null : OfflineStore.copy(pristine);
+      if (working != null) {
         try {
-          MemoryProjection.apply(projected, request, System.currentTimeMillis());
-          memories = projected;
+          MemoryProjection.apply(working, request, System.currentTimeMillis());
+          memories = working;
         } catch (Exception ignored) {
-          projected = null;
+          working = null;
         }
       }
+      final JSONObject projected = working;
       committed = true;
       dialog.dismiss();
       if (projected != null) {
