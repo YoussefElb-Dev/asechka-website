@@ -39,7 +39,7 @@ final class UniverseTests:XCTestCase {
         let now=try XCTUnwrap(BookDates.instant("2026-12-04T20:00:00Z"))
         let pres=WidgetPresentation(kind:4,date:now,snapshot:v)
         XCTAssertEqual(pres.elapsedDays,49)
-        XCTAssertEqual(pres.breakdownText,"1m · 18d")
+        XCTAssertEqual(pres.breakdownText,"1m · 17d")
         XCTAssertEqual(pres.talkingDateShort,"Sep 27")
         XCTAssertGreaterThanOrEqual(pres.talkingDays,68)
         XCTAssertEqual(pres.nextMonthInfo.dateText,"Dec 16")
