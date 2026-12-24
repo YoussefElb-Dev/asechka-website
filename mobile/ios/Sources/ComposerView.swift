@@ -448,8 +448,13 @@ struct ComposerView:View {
         if let post=request.post{body["id"]=post.id;body["expectedVersion"]=post.editVersion ?? ""}
         if photo,let bytes=draft.photo{body["photo"]="data:image/jpeg;base64,"+bytes.base64EncodedString()}
         if photo{body["collection"]=(draft.collection ?? request.post?.photoCollection ?? request.collection).rawValue}
-        do{try universe.enqueue("/api/memories",body);committed=true;universe.vault.remove(draftKey);Touch.tap(true);universe.showToast(request.post==nil ? "Saved for both of us ♡" : "Changes saved ♡");dismiss()}
-        catch{failure=error.localizedDescription}
+        committed=true
+        do{try universe.enqueue("/api/memories",body)}catch{failure=error.localizedDescription;committed=false;return}
+        universe.vault.remove(draftKey)
+        WidgetBridge.refresh(universe)
+        Touch.tap(true)
+        universe.showToast(request.post==nil ? "Saved for both of us ♡" : "Changes saved ♡")
+        dismiss()
     }
     static func preparePhoto(_ data:Data)throws->Data {
         guard let source=CGImageSourceCreateWithData(data as CFData,nil),let image=CGImageSourceCreateThumbnailAtIndex(source,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceThumbnailMaxPixelSize:1600,kCGImageSourceCreateThumbnailWithTransform:true] as CFDictionary)else{throw ServerError(message:"This picture couldn’t be read. Try another photo.",status:400)}

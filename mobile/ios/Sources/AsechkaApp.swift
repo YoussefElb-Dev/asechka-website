@@ -71,14 +71,10 @@ final class ForegroundNotificationDelegate:NSObject,UNUserNotificationCenterDele
 }
 @main struct AsechkaApp:App {
     @StateObject private var universe=UniverseStore()
-    @AppStorage("appearance") private var appearance="system"
     init(){
         UNUserNotificationCenter.current().delegate=ForegroundNotificationDelegate.shared
     }
-    private var colorScheme:ColorScheme? {
-        appearance=="dark" ? .dark : appearance=="light" ? .light : nil
-    }
-    var body:some Scene {WindowGroup{RootView().autocorrectionDisabled(false).environmentObject(universe).tint(Palette.purple).preferredColorScheme(colorScheme).buttonStyle(SoftPress())}}
+    var body:some Scene {WindowGroup{RootView().autocorrectionDisabled(false).environmentObject(universe).tint(Palette.purple).preferredColorScheme(.light).buttonStyle(SoftPress())}}
 }
 struct ComposeRequest:Identifiable {let id=UUID();var photo:Bool;var post:Post?;var collection:PhotoCollection = .memories}
 struct PostSelection:Identifiable {var post:Post;var id:String{post.key}}
@@ -102,7 +98,14 @@ struct RootView:View {
     @State private var keyboardOpen=false
     @State private var dockWidth:CGFloat=0
     @State private var safeBottom:CGFloat = UIApplication.shared.connectedScenes.compactMap{$0 as? UIWindowScene}.flatMap{$0.windows}.first{$0.isKeyWindow}?.safeAreaInsets.bottom ?? 0
-    private let tabs=[("house","house.fill","Home"),("photo.on.rectangle","photo.on.rectangle.fill","Memories"),("sparkles","sparkles","Our days"),("character.bubble","character.bubble.fill","Words"),("gamecontroller","gamecontroller.fill","Games")]
+    private let baseTabs:[(String,String,String)]=[("house","house.fill","Home"),("photo.on.rectangle","photo.on.rectangle.fill","Memories"),("sparkles","sparkles","Our days"),("character.bubble","character.bubble.fill","Words"),("gamecontroller","gamecontroller.fill","Games")]
+    private var tabs:[(String,String,String)]{
+        guard memoryTab==2 else{return baseTabs}
+        var list=baseTabs
+        // Quotes reads as words, never as another gallery of pictures.
+        list[1]=("text.quote","text.quote","Quotes")
+        return list
+    }
     var body:some View {
         Group {
             if universe.storageUnavailable {VStack(spacing:20){Image(systemName:"lock.shield").font(.largeTitle);Text("Your saved space is temporarily unavailable.").font(.title2);Text("Restart the app to try again.").foregroundColor(Palette.muted)}.multilineTextAlignment(.center).padding(32)}

@@ -35,6 +35,15 @@ struct FeedView:View {
             return true
         }
     }
+    private var memoriesSwitcher:some View{
+        Picker("Memories",selection:$memoryTab){
+            Label("All",systemImage:"days").tag(0)
+            Label("Photos",systemImage:"photo.on.rectangle").tag(1)
+            Label("Quotes",systemImage:"text.quote").tag(2)
+            Label("Music",systemImage:"music.note").tag(3)
+        }.pickerStyle(.segmented).accessibilityIdentifier("memories.section.filter")
+    }
+
     private func quoteBackgrounds(for list:[Post])->[String:Int]{
         var result:[String:Int]=[:],previous = -1
         for post in list where !post.isPhoto {let index=QuoteBackgrounds.next(post.id.isEmpty ? post.text ?? "":post.id,after:previous);result[post.key]=index;previous=index}
@@ -97,12 +106,7 @@ struct FeedView:View {
                 Text(savedOnly ? "SAVED FOR US":mode==1 ? (memoryTab==3 ? "OUR SOUNDTRACK":memoryTab==2 ? "WORDS WORTH KEEPING":"MOMENTS WORTH KEEPING"):"OUR LITTLE US").font(.system(size:10,weight:.bold)).tracking(2).foregroundColor(Palette.purple)
                 Text(savedOnly ? "Kept close.":mode==1 ? (memoryTab==3 ? "Music.":memoryTab==2 ? "Quotes.":memoryTab==1 ? (photoSection == .photography ? "Photography.":"Photos."):"Our memories."):"Our little us.").font(.custom("Manrope-Bold",size:28))
                 if mode==1 {
-                    Picker("Memories",selection:$memoryTab){
-                        Text("All").tag(0)
-                        Text("Photos").tag(1)
-                        Text("Quotes").tag(2)
-                        Text("Music").tag(3)
-                    }.pickerStyle(.segmented).accessibilityIdentifier("memories.section.filter")
+                    memoriesSwitcher
                     if memoryTab==1 {
                         Picker("Photo collection",selection:$photoSection){ForEach(PhotoSection.allCases){Text($0.title).tag($0)}}.pickerStyle(.segmented).accessibilityIdentifier("photos.collection.filter")
                     }

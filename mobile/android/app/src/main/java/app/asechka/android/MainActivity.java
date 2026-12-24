@@ -1858,6 +1858,7 @@ public class MainActivity extends Activity implements SocialFeed.Host {
     bar.setBackground(u.shape(Ui.PALE, 100, 0x186b5cb5));
     bar.setPadding(u.dp(3), u.dp(3), u.dp(3), u.dp(3));
     String[] names = {"All", "Photos", "Quotes", "Music"};
+    String[] symbols = {"days", "photos", "quote", "music"};
     for (int i = 0; i < names.length; i++) {
       final int idx = i;
       boolean selected = active == i;
@@ -1880,7 +1881,9 @@ public class MainActivity extends Activity implements SocialFeed.Host {
       Compat.font(btn, R.font.dm_sans, selected ? 700 : 600);
       btn.setMinHeight(u.dp(32));
       btn.setMinimumHeight(u.dp(32));
+      Glyph.leading(btn, symbols[i], selected ? 0xff6c5ce7 : Ui.MUTED, 13, 5);
       btn.setPadding(u.dp(4), 0, u.dp(4), 0);
+      btn.setContentDescription(names[i] + " in our memories");
       btn.setBackground(u.shape(selected ? Color.WHITE : Color.TRANSPARENT, 100, selected ? 0x186b5cb5 : 0));
       btn.setSelected(selected);
       bar.addView(btn, new LinearLayout.LayoutParams(0, u.dp(32), 1));
@@ -4553,28 +4556,72 @@ public class MainActivity extends Activity implements SocialFeed.Host {
       share.setEnabled(false);
       dialog.setCancelable(false);
       status.setText("Keeping this little moment…");
-      request(
+      final JSONObject request = body;
+      // Show the new words on this phone straight away; the encrypted outbox write and the
+      // shared sync happen after the dialog is already gone.
+      final JSONObject pristine = memories == null ? null : OfflineStore.copy(memories);
+      JSONObject projected = pristine == null ? null : OfflineStore.copy(pristine);
+      if (projected != null) {
+        try {
+          MemoryProjection.apply(projected, request, System.currentTimeMillis());
+          memories = projected;
+        } catch (Exception ignored) {
+          projected = null;
+        }
+      }
+      committed = true;
+      dialog.dismiss();
+      if (projected != null) {
+        clearFeedCache(1);
+        render(original != null);
+        UniverseWidgets.updateAll(MainActivity.this);
+        Motion.haptic(root, true);
+      }
+      work.execute(
           () -> {
-            api.store.enqueue("/api/memories", body);
-            api.store.write(draftKey, new JSONObject());
-            return api.cached("/memories.json", true);
-          },
-          saved -> {
-            memories = saved;
-            mutating = false;
-            committed = true;
-            dialog.dismiss();
-            render(original != null);
-            updateConnection("");
-            Motion.haptic(root, true);
-            toast("Saved on your phone · sharing with both of us ♡");
-            refresh(false);
-          },
-          error -> {
-            mutating = false;
-            dialog.setCancelable(true);
-            share.setEnabled(true);
-            status.setText(message(error));
+            JSONObject saved = null;
+            Exception failure = null;
+            try {
+              api.store.enqueue("/api/memories", request);
+              api.store.write(draftKey, new JSONObject());
+              saved = api.cached("/memories.json", true);
+            } catch (Exception error) {
+              failure = error;
+            }
+            final JSONObject confirmed = saved;
+            final Exception problem = failure;
+            main.post(
+                () -> {
+                  mutating = false;
+                  if (problem != null) {
+                    memories = pristine;
+                    clearFeedCache(1);
+                    render(false);
+                    toast(message(problem));
+                    return;
+                  }
+                  if (confirmed != null) memories = confirmed;
+                  if (projected == null) {
+                    clearFeedCache(1);
+                    render(original != null);
+                    UniverseWidgets.updateAll(MainActivity.this);
+                    Motion.haptic(root, true);
+                  }
+                  toast("Saved on your phone · sharing with both of us ♡");
+                  socialWrites.execute(
+                      () -> {
+                        try {
+                          api.syncPending();
+                        } catch (Exception ignored) {
+                        }
+                        main.post(
+                            () -> {
+                              if (homeExtras != null) homeExtras.update();
+                              UniverseWidgets.updateAll(MainActivity.this);
+                            });
+                      });
+                  refresh(false);
+                });
           });
     }
   }
