@@ -168,7 +168,7 @@ struct WidgetSnapshot: Codable {
                 if best == nil || cfg.revision > best!.revision { best = cfg }
             }
         }
-        if let data = UserDefaults.standard.data(forKey: "asechka.widget.style"),
+        if let data = sharedDefaults.data(forKey: "asechka.widget.style") ?? UserDefaults.standard.data(forKey: "asechka.widget.style"),
            let cfg = try? JSONDecoder().decode(WidgetStyleConfig.self, from: data) {
             if best == nil || cfg.revision > best!.revision { best = cfg }
         }
@@ -186,12 +186,17 @@ struct WidgetSnapshot: Codable {
         downloadedImages: [String: Data]
     ) -> WidgetStyleConfig {
         let kindSet = Set(kinds)
-        if !hasAll { UserDefaults.standard.removeObject(forKey: bgDefaultsKey(for: "all")) }
+        if !hasAll {
+            UserDefaults.standard.removeObject(forKey: bgDefaultsKey(for: "all"))
+            sharedDefaults.removeObject(forKey: bgDefaultsKey(for: "all"))
+        }
         for k in 0..<10 where !kindSet.contains(k) {
             UserDefaults.standard.removeObject(forKey: bgDefaultsKey(for: String(k)))
+            sharedDefaults.removeObject(forKey: bgDefaultsKey(for: String(k)))
         }
         for (targetKey, data) in downloadedImages where !data.isEmpty {
             UserDefaults.standard.set(data, forKey: bgDefaultsKey(for: targetKey))
+            sharedDefaults.set(data, forKey: bgDefaultsKey(for: targetKey))
         }
         for dir in assetDirectories {
             if !hasAll {
@@ -223,6 +228,7 @@ struct WidgetSnapshot: Codable {
         for (k, f) in next.frames { next.frames[k] = f.clamped }
         if let data = try? JSONEncoder().encode(next) {
             UserDefaults.standard.set(data, forKey: "asechka.widget.style")
+            sharedDefaults.set(data, forKey: "asechka.widget.style")
             for dir in assetDirectories {
                 let url = dir.appendingPathComponent("widget-style.json")
                 try? data.write(to: url, options: .atomic)
@@ -237,8 +243,10 @@ struct WidgetSnapshot: Codable {
         let defaultsKey = bgDefaultsKey(for: frameKey(for: kind))
         if let data, !data.isEmpty {
             UserDefaults.standard.set(data, forKey: defaultsKey)
+            sharedDefaults.set(data, forKey: defaultsKey)
         } else {
             UserDefaults.standard.removeObject(forKey: defaultsKey)
+            sharedDefaults.removeObject(forKey: defaultsKey)
         }
         for dir in assetDirectories {
             let url = dir.appendingPathComponent(name)
@@ -303,13 +311,13 @@ struct WidgetSnapshot: Codable {
             let url = dir.appendingPathComponent(specific)
             if let data = try? Data(contentsOf: url), !data.isEmpty { return data }
         }
-        if let data = UserDefaults.standard.data(forKey: bgDefaultsKey(for: String(kind))), !data.isEmpty { return data }
+        if let data = sharedDefaults.data(forKey: bgDefaultsKey(for: String(kind))), !data.isEmpty { return data }
         let sharedAll = backgroundFilename(for: nil)
         for dir in assetDirectories {
             let url = dir.appendingPathComponent(sharedAll)
             if let data = try? Data(contentsOf: url), !data.isEmpty { return data }
         }
-        if let data = UserDefaults.standard.data(forKey: bgDefaultsKey(for: "all")), !data.isEmpty { return data }
+        if let data = sharedDefaults.data(forKey: bgDefaultsKey(for: "all")), !data.isEmpty { return data }
         return nil
     }
 
@@ -319,8 +327,24 @@ struct WidgetSnapshot: Codable {
             let url = dir.appendingPathComponent(name)
             if let data = try? Data(contentsOf: url), !data.isEmpty { return data }
         }
-        if let data = UserDefaults.standard.data(forKey: bgDefaultsKey(for: frameKey(for: kind))), !data.isEmpty { return data }
+        if let data = sharedDefaults.data(forKey: bgDefaultsKey(for: frameKey(for: kind))), !data.isEmpty { return data }
+        // Nowhere to write a shared container (sideloaded build): the "all" backdrop still applies.
+        if kind != nil {
+            let shared = backgroundFilename(for: nil)
+            for dir in assetDirectories {
+                let url = dir.appendingPathComponent(shared)
+                if let data = try? Data(contentsOf: url), !data.isEmpty { return data }
+            }
+            if let data = sharedDefaults.data(forKey: bgDefaultsKey(for: "all")), !data.isEmpty { return data }
+        }
         return nil
+    }
+
+    /// UserDefaults the widget extension and the app both see. Falls back to the app's own
+    /// defaults when the shared group container was stripped by a sideload signer.
+    static var sharedDefaults: UserDefaults {
+        if sharedContainer != nil, let suite = UserDefaults(suiteName: group) { return suite }
+        return .standard
     }
 
     static func provisionedGroups(in data: Data) -> [String] {
@@ -397,6 +421,7 @@ struct WidgetSnapshot: Codable {
             return
         }
         UserDefaults.standard.set(trimmed, forKey: widgetTokenDefaultsKey)
+        sharedDefaults.set(trimmed, forKey: widgetTokenDefaultsKey)
         let data = Data(trimmed.utf8)
         for dir in assetDirectories {
             let url = dir.appendingPathComponent(widgetTokenFilename)
@@ -413,7 +438,7 @@ struct WidgetSnapshot: Codable {
                 return token
             }
         }
-        if let token = UserDefaults.standard.string(forKey: widgetTokenDefaultsKey)?.trimmingCharacters(in: .whitespacesAndNewlines),
+        if let token = (sharedDefaults.string(forKey: widgetTokenDefaultsKey) ?? UserDefaults.standard.string(forKey: widgetTokenDefaultsKey))?.trimmingCharacters(in: .whitespacesAndNewlines),
            !token.isEmpty {
             return token
         }
@@ -435,7 +460,7 @@ struct WidgetSnapshot: Codable {
             value.backgroundRevision = style.revision
             return value
         }
-        if let data = UserDefaults.standard.data(forKey: "asechka.widget.cached"), var value = try? JSONDecoder().decode(Self.self, from: data), value.saved > 0 {
+        if let data = sharedDefaults.data(forKey: "asechka.widget.cached") ?? UserDefaults.standard.data(forKey: "asechka.widget.cached"), var value = try? JSONDecoder().decode(Self.self, from: data), value.saved > 0 {
             value.backgroundDim = style.dim
             value.backgroundRevision = style.revision
             return value
@@ -449,6 +474,7 @@ struct WidgetSnapshot: Codable {
     static func saveLocalCache(_ value: Self) {
         if let data = try? JSONEncoder().encode(value) {
             UserDefaults.standard.set(data, forKey: "asechka.widget.cached")
+            sharedDefaults.set(data, forKey: "asechka.widget.cached")
         }
     }
 

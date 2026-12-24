@@ -206,6 +206,8 @@ jobs:
           # Preserve requested shared-data entitlements for the sideload signer to inspect.
           # These ad-hoc signatures still require Apple-ID signing before device installation.
           codesign --force --sign - --entitlements Widgets/Widgets.entitlements package/Payload/Asechka.app/PlugIns/AsechkaWidgets.appex
+          WATCH_APP=$(find package/Payload/Asechka.app -type d -name 'AsechkaWatch.app' | head -1)
+          if [ -n "$WATCH_APP" ]; then codesign --force --sign - "$WATCH_APP"; fi
           codesign --force --sign - --entitlements Asechka.entitlements package/Payload/Asechka.app
           codesign --verify --deep --strict package/Payload/Asechka.app
           cd package

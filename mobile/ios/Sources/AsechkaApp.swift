@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import UserNotifications
+import WatchConnectivity
 import WidgetKit
 
 enum Palette {
@@ -73,6 +74,7 @@ final class ForegroundNotificationDelegate:NSObject,UNUserNotificationCenterDele
     @StateObject private var universe=UniverseStore()
     init(){
         UNUserNotificationCenter.current().delegate=ForegroundNotificationDelegate.shared
+        WatchSession.activatePhone()
     }
     var body:some Scene {WindowGroup{RootView().autocorrectionDisabled(false).environmentObject(universe).tint(Palette.purple).preferredColorScheme(.light).buttonStyle(SoftPress())}}
 }

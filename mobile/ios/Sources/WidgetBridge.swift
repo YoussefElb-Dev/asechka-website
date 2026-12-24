@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import ImageIO
 import WidgetKit
+import WatchConnectivity
 
 @MainActor enum WidgetBridge {
     static var extensionPresent: Bool {
@@ -12,7 +13,26 @@ import WidgetKit
         }
     }
     static var sharedDataAvailable: Bool { WidgetSnapshot.storageURL != nil }
-    static func refresh(_ store: UniverseStore) { save(store, forceReload: true); WidgetCenter.shared.reloadAllTimelines() }
+    static func refresh(_ store: UniverseStore) { save(store, forceReload: true); WidgetCenter.shared.reloadAllTimelines(); pushToWatch(store) }
+
+    /// Keeps the watch companion current: the snapshot, plus the signed widget token so the
+    /// watch can send a quick heart on its own.
+    private static var watchSession: WCSession? {
+        WCSession.isSupported() ? WCSession.default : nil
+    }
+
+    private static func pushToWatch(_ store: UniverseStore) {
+        guard let session = watchSession, session.activationState == .activated else { return }
+        var payload: [String: Any] = [:]
+        if let data = try? JSONEncoder().encode(makeSnapshot(from: store)) {
+            payload["snapshot"] = data
+        }
+        if let token = WidgetSnapshot.loadWidgetToken(), !token.isEmpty {
+            payload["token"] = token
+        }
+        guard !payload.isEmpty else { return }
+        try? session.updateApplicationContext(payload)
+    }
     private static var previous: Data?
     private static var lastReload = Date.distantPast
     private static var reload: Task<Void, Never>?
