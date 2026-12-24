@@ -227,6 +227,7 @@ public final class SyncJob extends JobService {
                 syncPrefs.edit().putLong("bg-full-sync-at", nowMs).apply();
               }
               notifyPartnerUpdates(this, together);
+              UniverseWidgets.syncFromServer(this, api);
               UniverseWidgets.updateAll(this);
               retry = api.prefetchMedia() > 0;
             }

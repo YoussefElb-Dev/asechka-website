@@ -4891,6 +4891,8 @@ public class MainActivity extends Activity implements SocialFeed.Host {
                               : "Background photo set for “" + UniverseWidgets.TITLES[target] + "” ♡";
                       Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
                       if (cb != null) cb.run();
+                      work.execute(
+                          () -> UniverseWidgets.uploadBackground(this, api, target));
                     } else {
                       Toast.makeText(this, "Couldn’t read that photo. Try another.", Toast.LENGTH_SHORT).show();
                     }

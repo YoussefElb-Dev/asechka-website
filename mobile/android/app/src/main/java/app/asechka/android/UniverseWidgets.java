@@ -254,6 +254,7 @@ public class UniverseWidgets extends AppWidgetProvider {
           .putFloat("widget_bg_scale_" + key, 1f)
           .putFloat("widget_bg_ox_" + key, 0f)
           .putFloat("widget_bg_oy_" + key, 0f)
+          .putString("widget_bg_owner_" + key, "local")
           .putInt("widget_bg_rev", rev)
           .apply();
       previous = "";
@@ -274,6 +275,7 @@ public class UniverseWidgets extends AppWidgetProvider {
         .remove("widget_bg_scale_" + key)
         .remove("widget_bg_ox_" + key)
         .remove("widget_bg_oy_" + key)
+        .remove("widget_bg_owner_" + key)
         .putInt("widget_bg_rev", rev)
         .apply();
     previous = "";
@@ -292,6 +294,146 @@ public class UniverseWidgets extends AppWidgetProvider {
     File file = bgFile(c, kind);
     if (!file.exists() || file.length() == 0) return null;
     return BitmapFactory.decodeFile(file.getPath());
+  }
+
+  // MARK: - Server sync so a picked backdrop follows us to the other phone
+
+  private static String targetKey(int kind) {
+    return kind < 0 ? "all" : String.valueOf(kind);
+  }
+
+  private static JSONObject framePayload(Context c, int kind) throws JSONException {
+    float[] frame = getExactFrame(c, kind);
+    return new JSONObject()
+        .put("scale", frame[0])
+        .put("offsetX", frame[1])
+        .put("offsetY", frame[2]);
+  }
+
+  private static int dimValue(Context c) {
+    return getDimMode(c) == 0 ? 24 : getDimMode(c) == 2 ? 58 : 42;
+  }
+
+  /** Uploads one backdrop (or its removal) so widgets on both phones stay identical. */
+  static void uploadBackground(Context c, ApiClient api, int kind) {
+    if (api == null || !api.canOpen() || !api.signedIn() || !api.connected()) return;
+    try {
+      JSONObject body =
+          new JSONObject()
+              .put("action", "setWidgetStyle")
+              .put("actor", prefs(c).getString("person", "asnat"))
+              .put("target", targetKey(kind))
+              .put("dim", dimValue(c) / 100d);
+      File file = bgFile(c, kind);
+      if (file.exists() && file.length() > 0) {
+        byte[] bytes = readFile(file);
+        if (bytes != null && bytes.length > 20 && bytes.length <= 240000) {
+          body.put("imageBase64", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP));
+          body.put("frame", framePayload(c, kind));
+        }
+      } else {
+        body.put("clear", true);
+      }
+      api.post("/api/together", body);
+    } catch (Exception ignored) {
+    }
+  }
+
+  /** Applies the style saved by the other phone without discarding a photo picked here. */
+  static void syncFromServer(Context c, ApiClient api) {
+    if (api == null || !api.canOpen() || !api.signedIn() || !api.connected()) return;
+    try {
+      JSONObject data = api.cached("/api/together", false);
+      JSONObject style = data == null ? null : data.optJSONObject("widgetStyle");
+      if (style == null) return;
+      int remoteRevision = style.optInt("revision", 0);
+      SharedPreferences prefs = prefs(c);
+      if (remoteRevision <= 0 || remoteRevision <= prefs.getInt("widget_style_remote_rev", 0)) return;
+      String remoteActor = style.optString("actor", "");
+      prefs.edit().putInt("widget_style_remote_rev", remoteRevision).apply();
+      if (!remoteActor.isEmpty() && remoteActor.equals(prefs.getString("person", "asnat"))) return;
+      double dim = style.optDouble("dim", 0.42);
+      int dimMode = dim <= 0.31 ? 0 : dim >= 0.5 ? 2 : 1;
+      prefs.edit().putInt("widget_bg_dim", dimMode).apply();
+      boolean hasAll = style.optBoolean("hasAll", false);
+      JSONArray kinds = style.optJSONArray("kinds");
+      JSONObject frames = style.optJSONObject("frames");
+      int rev = prefs.getInt("widget_bg_rev", 0) + 1;
+      SharedPreferences.Editor editor = prefs.edit();
+      if (!hasAll) {
+        File shared = bgFile(c, -1);
+        if (shared.exists() && !"local".equals(prefs.getString("widget_bg_owner_all", ""))) shared.delete();
+        editor.remove("widget_bg_scale_all").remove("widget_bg_ox_all").remove("widget_bg_oy_all");
+      }
+      for (int kind = 0; kind < TYPES.length; kind++) {
+        boolean present = kinds != null && containsInt(kinds, kind);
+        if (!present) {
+          File specific = bgFile(c, kind);
+          if (specific.exists() && !"local".equals(prefs.getString("widget_bg_owner_" + kind, ""))) specific.delete();
+        }
+      }
+      for (int kind = -1; kind < TYPES.length; kind++) {
+        String target = targetKey(kind);
+        boolean present = kind < 0 ? hasAll : (kinds != null && containsInt(kinds, kind));
+        if (!present) continue;
+        if ("local".equals(prefs.getString("widget_bg_owner_" + target, ""))) continue;
+        byte[] downloaded = downloadBackground(api, remoteActor, target);
+        if (downloaded == null || downloaded.length < 20) continue;
+        File dest = bgFile(c, kind);
+        File tmp = new File(c.getFilesDir(), dest.getName() + ".tmp");
+        try (FileOutputStream out = new FileOutputStream(tmp)) {
+          out.write(downloaded);
+        }
+        if (dest.exists()) dest.delete();
+        if (!tmp.renameTo(dest)) continue;
+        JSONObject frame = frames == null ? null : frames.optJSONObject(target);
+        if (frame != null) {
+          editor
+              .putFloat("widget_bg_scale_" + target, (float) frame.optDouble("scale", 1))
+              .putFloat("widget_bg_ox_" + target, (float) frame.optDouble("offsetX", 0))
+              .putFloat("widget_bg_oy_" + target, (float) frame.optDouble("offsetY", 0));
+        }
+      }
+      editor.putInt("widget_bg_rev", rev).apply();
+      previous = "";
+      updateAll(c);
+    } catch (Exception ignored) {
+    }
+  }
+
+  private static boolean containsInt(JSONArray list, int value) {
+    for (int i = 0; i < list.length(); i++) {
+      if (list.optInt(i, Integer.MIN_VALUE) == value) return true;
+      String raw = list.optString(i, "");
+      if (!raw.isEmpty() && String.valueOf(value).equals(raw)) return true;
+    }
+    return false;
+  }
+
+  private static byte[] downloadBackground(ApiClient api, String actor, String target)
+      throws Exception {
+    String who = actor.isEmpty() ? "asnat" : actor;
+    return api.image(
+        "/api/together?actor="
+            + java.net.URLEncoder.encode(who, "UTF-8")
+            + "&actorKnown=1&widgetBg="
+            + java.net.URLEncoder.encode(target, "UTF-8"));
+  }
+
+  private static byte[] readFile(File file) {
+    try (FileInputStream input = new FileInputStream(file)) {
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      byte[] buffer = new byte[8192];
+      int count;
+      while ((count = input.read(buffer)) != -1) out.write(buffer, 0, count);
+      return out.toByteArray();
+    } catch (Exception ignored) {
+      return null;
+    }
+  }
+
+  private static SharedPreferences prefs(Context c) {
+    return c.getSharedPreferences("preferences", Context.MODE_PRIVATE);
   }
 
   /** Renders a rounded photo + zoom/pan + adaptive dark readability scrim. */
