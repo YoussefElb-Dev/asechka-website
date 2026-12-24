@@ -53,7 +53,7 @@ final class NativeJourneyTests:XCTestCase {
         XCTAssertTrue(editor.waitForExistence(timeout:5))
         editor.tap();editor.typeText("A little native moment, saved offline.")
         capture("03-iPhone-composer")
-        app.buttons["Share"].tap()
+        app.navigationBars["New quote"].buttons["Share"].tap()
         XCTAssertTrue(app.buttons["Create post"].waitForExistence(timeout:5))
         app.buttons["Home"].firstMatch.tap()
         let like=app.buttons["Like post"].firstMatch
@@ -95,10 +95,11 @@ final class NativeJourneyTests:XCTestCase {
     private func reveal(_ element:XCUIElement,in app:XCUIApplication) {
         let scroll=app.scrollViews.firstMatch
         for _ in 0..<16 {
-            let frame=element.frame,viewport=scroll.frame
+            let exists=element.exists
+            let frame=exists ? element.frame : .zero,viewport=scroll.frame
             let top=viewport.minY+8,bottom=min(viewport.maxY-8,app.buttons["Home"].firstMatch.frame.minY-12)
-            if element.isHittable && frame.minY>=top && frame.maxY<=bottom{return}
-            let below=frame.isEmpty || frame.maxY>bottom
+            if exists && element.isHittable && frame.minY>=top && frame.maxY<=bottom{return}
+            let below = !exists || frame.isEmpty || frame.maxY>bottom
             let start=scroll.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:below ? 0.78:0.28))
             let end=scroll.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:below ? 0.38:0.68))
             start.press(forDuration:0.02,thenDragTo:end)
@@ -107,9 +108,9 @@ final class NativeJourneyTests:XCTestCase {
     func testSecretVocabAndSinceUsAreNativeAndEditableOffline() {
         let app=XCUIApplication();app.launchArguments=["--preview-fixture"];app.launch()
         XCTAssertTrue(app.buttons["Our days"].firstMatch.waitForExistence(timeout:15));app.buttons["Our days"].firstMatch.tap()
-        app.buttons["Secret vocab"].tap()
+        app.buttons.matching(NSPredicate(format:"label CONTAINS %@","Secret vocab")).firstMatch.tap()
         XCTAssertTrue(app.textFields["Find one of our inside jokes…"].waitForExistence(timeout:5))
-        app.buttons["Done"].tap();app.buttons["Since us · letters & little things"].tap()
+        app.buttons["Done"].tap();app.buttons.matching(NSPredicate(format:"label CONTAINS %@","Since us · letters & little things")).firstMatch.tap()
         XCTAssertTrue(app.staticTexts["March 12, 2024"].waitForExistence(timeout:5));capture("09-iPhone-since-us")
         app.buttons["Open when…"].tap();capture("10-iPhone-open-when-letters")
         let letter=app.buttons.matching(NSPredicate(format:"label CONTAINS %@","Open with love")).firstMatch

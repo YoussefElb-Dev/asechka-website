@@ -72,8 +72,13 @@ final class WidgetRegistrationTests: XCTestCase {
         let deadline=Date().addingTimeInterval(60)
         repeat {
             dismissKeyboardIntroduction(home)
+            let cell=home.collectionViews["add-sheet-collection-view"].cells["Asechka"].firstMatch
+            if cell.waitForExistence(timeout:5) {
+                if cell.isHittable {return cell}
+                continue
+            }
             let result=home.staticTexts["Asechka"].firstMatch
-            if result.waitForExistence(timeout:5) && result.isHittable {return result}
+            if result.exists && result.isHittable {return result}
             let clear=search.buttons["Clear text"]
             if clear.exists && clear.isHittable {
                 clear.tap()

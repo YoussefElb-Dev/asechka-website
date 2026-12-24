@@ -52,7 +52,9 @@ final class GamesJourneyTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--preview-fixture"]
         app.launch()
-        XCTAssertTrue(app.buttons["Photos"].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Memories"].firstMatch.waitForExistence(timeout: 15))
+        app.buttons["Memories"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Photos"].firstMatch.waitForExistence(timeout: 8))
         app.buttons["Photos"].firstMatch.tap()
         let photography = app.segmentedControls["photos.collection.filter"].buttons["Photography"]
         XCTAssertTrue(photography.waitForExistence(timeout: 5))
