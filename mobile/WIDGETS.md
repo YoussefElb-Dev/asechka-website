@@ -33,7 +33,7 @@ IPA packaging verifies the embedded arm64 executable, WidgetKit extension metada
 
 ## Manual builds and runner use
 
-The **Native Android and iPhone apps** workflow only runs when manually started. Source pushes do not start it. Choose `iphone`, `android`, or `both`; the default is iPhone only. Compilation, signing checks, and package validation always run for the selected platform. The optional **full_checks** input also runs the backend suite and, when iPhone is selected, the simulator suite including the real Home Screen test. It is off by default to avoid repeating simulator runs for packaging-only changes. Each native job has a 15-minute limit. Test screenshots/logs are kept for three days; duplicate result archives, recordings, and the extra delivery-mirroring job have been removed.
+The **Native Android and iPhone apps** workflow runs the shared backend tests and APK/IPA packaging. A push to the release candidate branch starts both package jobs. A manual dispatch can select `iphone`, `android`, or `both`. Pull requests run the backend job only. Simulator, emulator, and browser check jobs were removed from this workflow. Package artifacts and logs are kept for five days.
 
 Download completed packages directly from the run's **Artifacts** section. A failed or billing-blocked run is not a new release; do not use an old delivery-branch status as evidence that a build is still running. After the user requested public visibility and approved GitHub verification, the repository was made public and only the iPhone package job was manually started. Standard public runners do not consume the private-repository minute allowance. For a Mac build without GitHub runner use, see `ios/BUILDING.md`.
 

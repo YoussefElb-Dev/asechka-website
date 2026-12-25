@@ -23,9 +23,9 @@ For Android, optionally pass `--badging /path/to/aapt-output.txt` generated with
 
 ## GitHub Actions
 
-`Native Android and iPhone apps` remains manually dispatched. Select `android`, `iphone`, or `both`. Both build jobs depend on the shared-tests/source-verification job. `full_checks` enables simulator checks/previews; `ios_test_scope=all` retains the full suite including system widget registration, while `games` runs all unit tests and the Games/Photography UI journeys, including all six match sheets and preferences. Shared tests and Games verification run regardless of those options. Android also runs its local Gradle unit-test task before building. Final archive checks and checksums always run. Successful artifacts, logs, and workflow URLs are the build evidence; do not claim a remote build succeeded until a successful run and actual outputs exist.
+The workflow runs the shared backend tests and Games/source verification first, then packages the selected Android APK and/or iPhone IPA. A push to the release candidate branch starts both package jobs. A manual dispatch can select one platform or both. Pull requests run the backend job only. Simulator, emulator, and browser check jobs were removed from this workflow. Android also runs its local Gradle unit-test task before packaging. Final archive checks and checksums always run. Successful artifacts, logs, and workflow URLs are the build evidence. Do not claim a remote build succeeded until a successful run and actual outputs exist.
 
-The Games scope exports the screenshots already recorded by its UI journeys without reinstalling the Home fixture. Optional preview capture has a three-minute limit so a stalled simulator command cannot consume the remaining archive-build time.
+The packaging jobs verify the Games source and archive payloads. They do not claim simulator or emulator behavior.
 
 | Artifact | Signing / installation |
 | --- | --- |

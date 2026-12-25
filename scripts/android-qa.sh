@@ -18,7 +18,7 @@ adb install -r -t mobile/android/app/build/outputs/apk/androidTest/debug/app-deb
 status=0
 for suite in NativeTests GamesFeatureChecks; do
   report="$RUNNER_TEMP/$suite.log"
-  if ! timeout 540 adb shell am instrument -w "app.asechka.android.tests/app.asechka.android.$suite" | tr -d '\r' | tee "$report"; then
+  if ! timeout 540 adb shell am instrument -w -r "app.asechka.android.tests/app.asechka.android.$suite" | tr -d '\r' | tee "$report"; then
     status=1
   fi
   if ! grep -Fq 'PASS:' "$report" || ! grep -Fxq 'INSTRUMENTATION_CODE: -1' "$report"; then

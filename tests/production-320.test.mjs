@@ -376,7 +376,7 @@ test('P1: /api/health, /api/backup, configurable GEMINI_MODELS, and RFC 8291/829
   }
 });
 
-test('P2/P3/P4: PWA assets, Dark Lavender theme, Web Games, mobile hardening, and CHANGELOG release notes', async () => {
+test('P2/P3/P4: PWA assets, web shell, Web Games, mobile hardening, and CHANGELOG release notes', async () => {
   const manifest = JSON.parse(await readFile(new URL('../dist/manifest.webmanifest', import.meta.url), 'utf8'));
   assert.equal(manifest.display, 'standalone');
   const sw = await readFile(new URL('../dist/sw.js', import.meta.url), 'utf8');
@@ -385,7 +385,8 @@ test('P2/P3/P4: PWA assets, Dark Lavender theme, Web Games, mobile hardening, an
   assert.match(gamesHtml, /games\.js/);
   const iosPlist = await readFile(new URL('../mobile/ios/Info.plist', import.meta.url), 'utf8');
   assert.ok(!iosPlist.includes('UIFileSharingEnabled'), 'UIFileSharingEnabled must be removed from iOS Info.plist');
-  assert.ok(!iosPlist.includes('UIUserInterfaceStyle'), 'iOS Info.plist must allow system/dark appearance');
+  const iosApp = await readFile(new URL('../mobile/ios/Sources/AsechkaApp.swift', import.meta.url), 'utf8');
+  assert.ok(!iosApp.includes('"appearance"') && iosApp.includes('preferredColorScheme(.light)'), 'iOS app is light-only: no appearance setting, always the light palette');
   const iosWidgets = await readFile(new URL('../mobile/ios/Widgets/AsechkaWidgets.swift', import.meta.url), 'utf8');
   assert.ok(!iosWidgets.includes('asechka-ios-widget-v1'), 'Static widget key must be replaced with signed widget token');
   assert.ok(iosWidgets.includes('SendQuickHeartIntent'), 'Interactive widget heart intent present');

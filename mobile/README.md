@@ -1,6 +1,6 @@
-# Asechka native apps — 3.3.1 (64)
+# Asechka native apps — 3.3.1 (66)
 
-**Current QA candidate:** [3.3.1 (64) build and validation notes](../docs/CANDIDATE-331.md). Minimum iOS 17 or Android 6 (API 23). Earlier setup and release notes below are historical; do not assume GitHub visibility or bundled starter content.
+**Current QA candidate:** [3.3.1 (66) build and validation notes](../docs/CANDIDATE-331.md). Minimum iOS 17 or Android 6 (API 23). Earlier setup and release notes below are historical; do not assume GitHub visibility or bundled starter content.
 
 Six matching, horizontal Home Screen widgets show quotes, your hearts, both people's totals and last-sent times, today's hearts, together time, and streak/lives. See [widget setup and validation](WIDGETS.md), including the Sideloadly extension settings and the current iPhone test status.
 
@@ -12,7 +12,7 @@ The server persists the shared policy and computes status from its saved heart d
 
 The Home heart sender uses a compact white capsule, a rose heart icon, and dark, readable text on both Android and iPhone. The 48-point touch target, soft press feedback, floating hearts, and offline queue remain available.
 
-Two native applications share the existing private website services: Android Views (Android 6+) and SwiftUI (iOS 16+, iPhone/iPad). Neither app contains a WebView. Home is a scrolling social feed; Photos and Quotes have their own feeds. Music, Our days, Words, the letter, personal corner, birthdays, and profile choices remain available.
+Two native applications share the existing private website services: Android Views (Android 6+) and SwiftUI (iOS 17+, iPhone/iPad). Neither app contains a WebView. Home is a scrolling social feed; Photos and Quotes have their own feeds. Music, Our days, Words, the letter, personal corner, birthdays, and profile choices remain available.
 
 ## Adaptive heart motion in 2.2.3
 
@@ -34,9 +34,8 @@ Open [Native Android and iPhone apps](https://github.com/YoussefElb-Dev/asechka-
 
 - **Asechka-Android-APK**: extract `Asechka-Android.apk`. This universal APK is signed with the original release key, so it updates the previous Android app while retaining its local data. Transfer the complete file and open it from Downloads or Files; an Instagram browser may not hand APK files to Android's installer correctly.
 - **Asechka-iPhone-IPA**: extract `Asechka-iPhone.ipa`, then sign and install it using your sideloading tool and Apple ID. This device build has preparation signatures and still needs Apple-ID signing before installation. Signing and periodic renewal are handled by your sideloading tool. Keep a consistent bundle identifier and signing identity when updating to retain local data. In Sideloadly retain **AsechkaWidgets** and leave **Remove App Extensions (Plug-ins)** unchecked.
-- **Native-iPhone-previews**: actual simulator screenshots, included when the optional full checks run.
 
-Builds are **manual only**. Choose the platform that needs rebuilding; iPhone is the default. Source pushes do not launch a runner. Optional `full_checks` runs backend tests and the iPhone simulator suite when that platform is selected. Package compilation and verification always run. Each native job is limited to 15 minutes. Packages are retained for 30 days and optional test screenshots/logs for three days; keep downloaded copies. Visibility of logs and artifacts follows GitHub's repository access rules. Android signing material lives in the encrypted `ANDROID_SIGNING` repository secret, never in source or the app. The iPhone build requires no Apple developer signing credentials in GitHub.
+Pushing the candidate branch runs the backend tests and both packaging jobs. A manual dispatch can select Android, iPhone, or both. Pull requests run the backend job only. Simulator, emulator, and browser check jobs were removed, so the workflow now produces the shared test result plus APK and/or IPA packages. Packages are retained for five days. Visibility of logs and artifacts follows GitHub's repository access rules. Android signing material lives in the encrypted ANDROID_SIGNING repository secret, never in source or the app. The iPhone build requires no Apple developer signing credentials in GitHub.
 
 ## Shared content and offline use
 
@@ -52,7 +51,7 @@ Asnat's birthday is August 5; Youssef's is January 25. Profiles set translation 
 
 Android: JDK 21, Android SDK 36, `mobile/android/gradlew assembleRelease` with the signing environment configured. The Windows portable builder and isolated instrumentation fixture are included under `android/`.
 
-iPhone: macOS with Xcode and XcodeGen. See [Mac build instructions](ios/BUILDING.md). The workflow builds the arm64 Release app, embeds the WidgetKit extension, and validates both before packaging `Payload/Asechka.app` as an IPA. Full simulator checks are an explicit option. Debug preview fixtures use isolated encrypted storage and never connect to production.
+iPhone: macOS with Xcode and XcodeGen. See Mac build instructions in ios/BUILDING.md. The workflow builds the arm64 Release app, embeds the WidgetKit extension, and validates both before packaging Payload/Asechka.app as an IPA. Simulator checks are outside this workflow. Debug preview fixtures use isolated encrypted storage and never connect to production.
 
 Shared backend tests run before deployment. Successful app writes, retry behavior, conflict handling, photo preparation, and social interactions are tested against isolated fixtures. Production validation uses reads and preserves personal content. Simulator checks cannot verify physical haptic hardware or every phone manufacturer's installer.
 

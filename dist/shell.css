@@ -1,0 +1,139 @@
+/* Shared shell styles: global-search dialog, utility chips, home-dashboard helpers,
+   focus rings, touch targets and reduced-motion rules. Loaded by every page. */
+/* Shared shell utility chips (global search, backup export) */
+.shell-utility-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.shell-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid #dcd7f0;
+  border-radius: 999px;
+  background: #fff;
+  color: #6b5cb5;
+  font: 600 11px 'DM Sans', sans-serif;
+  padding: 5px 11px;
+  min-height: 32px;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background .15s, border-color .15s;
+}
+
+.shell-chip:hover {
+  background: #f5f2ff;
+}
+
+/* Global search dialog */
+.asechka-search-dialog {
+  width: min(620px, calc(100vw - 24px));
+  max-height: 84dvh;
+  padding: 0;
+  border: 1px solid #d9e1f0;
+  border-radius: 22px;
+  background: #fff;
+  color: #263451;
+  overflow: hidden;
+  box-shadow: 0 24px 70px #161c3338;
+}
+
+.asechka-search-dialog::backdrop {
+  background: #10111280;
+  backdrop-filter: blur(6px);
+}
+
+.asechka-search-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line, #d9e1f0);
+}
+
+.asechka-search-input {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  font: 500 15px 'DM Sans', sans-serif;
+  color: inherit;
+  outline: none;
+  min-height: 36px;
+}
+
+.asechka-search-body {
+  padding: 12px 16px 18px;
+  max-height: 62dvh;
+  overflow-y: auto;
+  display: grid;
+  gap: 8px;
+}
+
+.asechka-search-item {
+  display: grid;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--line, #e4e1f0);
+  text-decoration: none;
+  color: inherit;
+  transition: background .15s;
+}
+
+.asechka-search-item:hover {
+  background: #f5f2ff;
+}
+
+.asechka-search-badge {
+  font: 700 10px 'DM Sans', sans-serif;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--purple, #6b5cb5);
+}
+
+.asechka-search-title {
+  font: 600 13.5px/1.4 'DM Sans', sans-serif;
+}
+
+.asechka-search-sub {
+  font: 400 12px/1.4 'DM Sans', sans-serif;
+  color: var(--muted, #64708b);
+}
+/* Daily essentials stay above the map and secondary collections. */
+.home-dashboard .home-shared-days { padding-block-start: 0; }
+.home-dashboard .home-choices { margin-block: 12px; }
+.home-dashboard .home-hub-grid { align-items: start; }
+.home-dashboard .monthly-recap-card { display: block; grid-column: 1 / -1; }
+.monthly-recap-card summary { cursor: pointer; min-height: 44px; }
+.monthly-recap-card summary::after { content: '+'; font-size: 1.25rem; }
+.monthly-recap-card[open] summary::after { content: '−'; }
+.monthly-recap-card .hub-card-heading { margin-block: 8px; }
+.home-heading .sync-status-pill span { font: inherit; color: inherit; }
+.home-dashboard .hub-card-top { flex-wrap: wrap; }
+:where(.site-header, .shell-utility-bar, dialog, .home-shared-days, .games-page) :focus-visible {
+  outline: 3px solid var(--purple, #6b5cb5); outline-offset: 2px;
+}
+.site-header nav a[aria-current="page"] { text-decoration: underline; text-underline-offset: .35em; }
+@media (pointer: coarse) {
+  :is(.shell-chip, .quiet-link, .hub-action-btn, .star-btn, .orbit-action, .games-controls button, .heart-vibe-chip) { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html:focus-within, html, body, dialog, .asechka-search-body { scroll-behavior: auto !important; }
+  *, *::before, *::after { transition-duration: 0s !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+}
+
+.home-dashboard .heart-extras { flex: 1 0 100%; min-width: 0; }
+.heart-extras summary { cursor: pointer; font-size: .85rem; font-weight: 600; padding-block: .55rem; }
+.home-dashboard .shared-streak { margin-block: 0; }
+.home-dashboard .home-shared-days { margin-top: .5rem; }
+.home-dashboard .shared-notice { margin-block: 0 .3rem; }
+
+.asechka-search-input, .asechka-search-item { min-width: 0; overflow-wrap: anywhere; }
+.asechka-search-status { margin: 0; padding: .6rem 1rem 0; }
+.asechka-search-dialog[open] { display: flex; flex-direction: column; overflow-y: auto; }
+.asechka-search-body { min-height: 5rem; }
+.asechka-search-head .shell-chip { flex-shrink: 0; min-width: 44px; justify-content: center; }
+[data-search-hit] { outline: 3px solid var(--purple, #6b5cb5) !important; outline-offset: 3px; scroll-margin: 1rem; }

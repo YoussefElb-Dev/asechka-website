@@ -2,39 +2,16 @@ import { buildSearchIndex } from './search-index.js';
 /**
  * Shared production web shell:
  * - Service Worker registration (PWA offline shell + Web Push)
- * - Light / Dark Lavender theme toggle (persisted + synced with meta theme-color)
  * - Clears all asechka-* localStorage keys when locking the door (/api/logout)
  * - Global Search modal (Cmd/Ctrl+K) across Quotes, Photos, Songs, Bucket List, Love Jar, Vocab & Keepsakes
  * - One-click Keepsake Backup export (/api/backup)
  */
-const THEME_KEY = 'asechka-theme';
-
-function resolveTheme(mode) {
-  if (mode === 'dark' || mode === 'light') return mode;
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-}
-
-function applyTheme(mode) {
-  const effective = resolveTheme(mode);
-  document.documentElement.dataset.theme = effective;
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', effective === 'dark' ? '#101112' : '#edf2ff');
-  document.querySelectorAll('[data-theme-toggle]').forEach(btn => {
-    btn.setAttribute('aria-pressed', String(effective === 'dark'));
-    btn.textContent = effective === 'dark' ? '☀ Light' : '☾ Dark';
-  });
-}
-
-let savedTheme = 'light';
-try { savedTheme = localStorage.getItem(THEME_KEY) || 'light'; } catch {}
-applyTheme(savedTheme);
-
 function clearPrivateLocalStorage() {
   try {
     const toDelete = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k && k.startsWith('asechka-') && k !== THEME_KEY) toDelete.push(k);
+      if (k && k.startsWith('asechka-')) toDelete.push(k);
     }
     for (const k of toDelete) localStorage.removeItem(k);
   } catch {}
@@ -224,7 +201,7 @@ window.addEventListener('keydown', event => {
 
 function mountShellControls() {
   const actionsHost = document.querySelector('.home-heading-actions') || document.querySelector('.footer-controls') || document.querySelector('.site-header') || document.querySelector('body > header');
-  if (!actionsHost || actionsHost.querySelector('[data-theme-toggle]')) return;
+  if (!actionsHost || actionsHost.querySelector('[data-global-search]')) return;
 
   const bar = document.createElement('div');
   bar.className = 'shell-utility-bar';
@@ -237,20 +214,8 @@ function mountShellControls() {
   searchBtn.title = 'Search everything (Ctrl/⌘K)';
   searchBtn.addEventListener('click', openGlobalSearch);
 
-  const themeBtn = document.createElement('button');
-  themeBtn.type = 'button';
-  themeBtn.className = 'shell-chip';
-  themeBtn.dataset.themeToggle = '1';
-  themeBtn.addEventListener('click', () => {
-    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-    savedTheme = next;
-    try { localStorage.setItem(THEME_KEY, next); } catch {}
-    applyTheme(next);
-  });
-
-  bar.append(searchBtn, themeBtn);
+  bar.append(searchBtn);
   actionsHost.append(bar);
-  applyTheme(savedTheme);
 
   const footerControls = document.querySelector('.footer-controls');
   if (footerControls && !footerControls.querySelector('[data-backup-export]')) {

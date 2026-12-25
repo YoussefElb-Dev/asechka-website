@@ -69,7 +69,10 @@ export function createTogetherAPI({
     );
 
     if (!signedWidget && !legacyWidgetAllowed) {
-      if (hasWidgetAttemptHeader && !request.headers.get('cookie')) {
+      // A signed widget token is a complete credential for read-only widget traffic
+      // (GET snapshot / widget background bytes). It never grants write access:
+      // writes still require the x-asechka-together quick-heart scope checked below.
+      if (hasWidgetAttemptHeader && !request.headers.get('cookie') && request.headers.get('x-asechka-widget-token')) {
         logWarn('widget.auth_rejected', { path: url.pathname, method: request.method });
         return json({ error: 'Widget authorization expired. Open Asechka to reconnect your widgets.' }, 401);
       }

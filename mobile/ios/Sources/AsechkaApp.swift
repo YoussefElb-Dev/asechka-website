@@ -5,18 +5,15 @@ import WatchConnectivity
 import WidgetKit
 
 enum Palette {
-    private static func dynamic(light:UIColor,dark:UIColor)->Color {
-        Color(UIColor { traits in traits.userInterfaceStyle == .dark ? dark : light })
-    }
-    static let ink=dynamic(light:UIColor(red:38/255,green:52/255,blue:81/255,alpha:1),dark:UIColor(red:244/255,green:242/255,blue:247/255,alpha:1))
-    static let muted=dynamic(light:UIColor(red:100/255,green:112/255,blue:139/255,alpha:1),dark:UIColor(red:164/255,green:163/255,blue:173/255,alpha:1))
-    static let purple=dynamic(light:UIColor(red:107/255,green:92/255,blue:181/255,alpha:1),dark:UIColor(red:185/255,green:168/255,blue:237/255,alpha:1))
-    static let violet=dynamic(light:UIColor(red:108/255,green:92/255,blue:231/255,alpha:1),dark:UIColor(red:162/255,green:142/255,blue:242/255,alpha:1))
-    static let background=dynamic(light:UIColor(red:247/255,green:249/255,blue:1,alpha:1),dark:UIColor(red:16/255,green:17/255,blue:18/255,alpha:1))
-    static let surface=dynamic(light:UIColor.white,dark:UIColor(red:25/255,green:26/255,blue:30/255,alpha:1))
-    static let border=dynamic(light:UIColor(red:238/255,green:235/255,blue:248/255,alpha:1),dark:UIColor(red:48/255,green:49/255,blue:55/255,alpha:1))
-    static let lavender=dynamic(light:UIColor(red:238/255,green:235/255,blue:248/255,alpha:1),dark:UIColor(red:34/255,green:35/255,blue:41/255,alpha:1))
-    static let blue=dynamic(light:UIColor(red:234/255,green:241/255,blue:252/255,alpha:1),dark:UIColor(red:30/255,green:32/255,blue:42/255,alpha:1))
+    static let ink=Color(red:38/255,green:52/255,blue:81/255)
+    static let muted=Color(red:100/255,green:112/255,blue:139/255)
+    static let purple=Color(red:107/255,green:92/255,blue:181/255)
+    static let violet=Color(red:108/255,green:92/255,blue:231/255)
+    static let background=Color(red:247/255,green:249/255,blue:1)
+    static let surface=Color.white
+    static let border=Color(red:238/255,green:235/255,blue:248/255)
+    static let lavender=Color(red:238/255,green:235/255,blue:248/255)
+    static let blue=Color(red:234/255,green:241/255,blue:252/255)
     static let gradient=LinearGradient(colors:[lavender,blue],startPoint:.topLeading,endPoint:.bottomTrailing)
 }
 enum Touch {

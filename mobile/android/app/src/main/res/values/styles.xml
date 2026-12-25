@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:forceDarkAllowed">false</item>
         <item name="android:fontFamily">sans-serif</item>
         <item name="android:colorAccent">#6B5CB5</item>
         <item name="android:windowLightStatusBar">true</item>

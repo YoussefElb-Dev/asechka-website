@@ -14,4 +14,4 @@ Incoming messages appear automatically while the recipient uses the app (foregro
 
 The photo feed reuses decoded image memory, remembers aspect ratios, suspends decorative panning during active Android scrolling, and defers incoming list updates until scrolling stops. Existing photos and new additions still fit their own aspect ratio.
 
-Android continues to support API 23+ with the original update-signing certificate. iPhone remains iOS 16+ and requires sideload signing. Normal app reopening has no password screen; optional biometric locking remains available.
+Android continues to support API 23+ with the original update-signing certificate. iPhone remains iOS 17+ and requires sideload signing. Normal app reopening has no password screen; optional biometric locking remains available.

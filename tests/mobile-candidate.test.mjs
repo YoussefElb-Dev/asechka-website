@@ -5,11 +5,14 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 const workflow=await readFile(new URL('../.github/workflows/mobile-builds.yml',import.meta.url),'utf8');
 
-test('QA branch packages independently of simulator runs and never pushes Android updates',()=>{
+test('QA branch packages APK and IPA after shared tests and never pushes Android updates',()=>{
   assert.match(workflow,/branches: \[main, 'release\/asechka-3\.3\.1-b64'\]/);
-  assert.match(workflow,/^  iphone_checks:/m);
-  assert.match(workflow,/^  android_checks:/m);
-  assert.match(workflow,/^  browser_checks:/m);
+  // Packaging only: simulator, emulator and browser check jobs were removed to cut run time.
+  assert.doesNotMatch(workflow,/^  iphone_checks:|^  android_checks:|^  browser_checks:/m);
+  assert.doesNotMatch(workflow,/full_checks|ios_test_scope/);
+  assert.match(workflow,/^  backend:/m);
+  assert.match(workflow,/^  android:/m);
+  assert.match(workflow,/^  iphone:/m);
   assert.match(workflow,/name: Asechka-iPhone-IPA/);
   assert.match(workflow,/name: Asechka-Android-/);
   assert.doesNotMatch(workflow,/git push|contents: write|publish-android-update\.mjs/);

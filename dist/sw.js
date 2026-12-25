@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'asechka-shell-v331';
+const SHELL_CACHE = 'asechka-shell-v333';
 const STATIC_ASSETS = [
   '/manifest.webmanifest',
   '/assets/favicon.svg',
@@ -7,7 +7,7 @@ const STATIC_ASSETS = [
   '/styles.css',
   '/release-layout.css',
   '/home-dashboard.css',
-  '/dark-lavender.css',
+  '/shell.css',
   '/pwa-shell.js',
 ];
 const OFFLINE_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Asechka — Offline</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,-apple-system,sans-serif;background:#edf2ff;color:#1b1f30;padding:24px}main{max-width:420px;background:#fff;border:1px solid #d9e1f0;border-radius:24px;padding:28px;text-align:center;box-shadow:0 12px 32px rgba(32,42,74,.08)}h1{margin:0 0 10px;font-size:1.5rem}p{margin:0 0 18px;color:#5b647d;line-height:1.55}button{border:0;border-radius:999px;background:#6b4fe0;color:#fff;font-weight:700;padding:11px 22px;cursor:pointer}</style></head><body><main><h1>You’re offline for a moment ♡</h1><p>Our little universe needs a signal to load fresh memories. Once you’re back online, tap below to reconnect.</p><button onclick="location.reload()">Try again</button></main></body></html>`;

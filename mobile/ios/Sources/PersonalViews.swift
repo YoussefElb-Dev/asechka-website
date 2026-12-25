@@ -6,7 +6,6 @@ struct SettingsView:View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("haptics") private var haptics=true
     @AppStorage("motion-paused") private var paused=false
-    @AppStorage("appearance") private var appearance="system"
     @State private var reconnect=false
     @State private var code=""
     @State private var updateStatus:String?
@@ -20,7 +19,7 @@ struct SettingsView:View {
             "Online: \(universe.online ? "yes" : "no") · Live WS: \(universe.liveConnected ? "connected" : "idle")",
             "Pending outbox: \(universe.pending.count) · \(universe.lastSyncedLabel)",
             "Widget extension: \(WidgetBridge.extensionPresent ? "yes" : "no") · App Group: \(WidgetBridge.sharedDataAvailable ? "yes" : "no") · Widget token: \(WidgetSnapshot.loadWidgetToken() != nil ? "ready" : "missing")",
-            "Appearance: \(appearance) · Alerts: \(universe.alertsEnabled ? "on" : "off")"
+            "Alerts: \(universe.alertsEnabled ? "on" : "off")"
         ]
         UIPasteboard.general.string=lines.joined(separator:"\n")
         Touch.tap(true)
@@ -30,11 +29,6 @@ struct SettingsView:View {
         NavigationStack{List{
             Section{HStack(spacing:14){Avatar(actor:universe.actor,size:50);VStack(alignment:.leading){Text(universe.name).font(.headline);Text("Our little universe").foregroundColor(Palette.muted)}}}
             Section("Feel a little more"){
-                Picker("Appearance",selection:$appearance){
-                    Text("System").tag("system")
-                    Text("Light").tag("light")
-                    Text("Dark Lavender").tag("dark")
-                }
                 Toggle("Haptic feedback",isOn:$haptics)
                 Toggle("Pause gentle animations",isOn:$paused)
                 Toggle("Partner heart & Love Jar alerts",isOn:Binding(get:{universe.alertsEnabled},set:{enabled in Task{await universe.setAlerts(enabled)}}))

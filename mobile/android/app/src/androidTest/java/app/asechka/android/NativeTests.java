@@ -385,14 +385,15 @@ public final class NativeTests extends Instrumentation {
     TextView target = null;
     for (TextView v : views(decor(), TextView.class)) {
       if (v.getContentDescription() != null
-          && ("Photo collection: " + text).equals(v.getContentDescription().toString())) {
+          && (text.equals(v.getContentDescription().toString())
+              || ("Photo collection: " + text).equals(v.getContentDescription().toString()))) {
         target = v;
         break;
       }
     }
     if (target == null) {
       for (TextView v : views(decor(), TextView.class)) {
-        if (v.getText().toString().equals(text) && (v.isClickable() || v instanceof Button)) {
+        if (v.getText().toString().trim().equals(text) && (v.isClickable() || v instanceof Button)) {
           target = v;
           break;
         }

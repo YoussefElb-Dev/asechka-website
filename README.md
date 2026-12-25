@@ -1,13 +1,13 @@
 # For Asechka
 
-**Current QA candidate:** [3.3.1 (64) build and validation notes](docs/CANDIDATE-331.md). Minimum iOS 17 or Android 6 (API 23). Earlier setup and release notes below are historical; do not assume GitHub visibility or bundled starter content.
+**Current QA candidate:** [3.3.1 (66) build and validation notes](docs/CANDIDATE-331.md). Minimum iOS 17 or Android 6 (API 23). Earlier setup and release notes below are historical; do not assume GitHub visibility or bundled starter content.
 
 ## Production & free-tier architecture · 3.2.0
 
 Everything runs 100% free on Cloudflare Workers + Durable Objects (`wrangler.jsonc`, including an isolated `staging` environment via `npm run cf:deploy:staging`), your private GitHub repository, Google AI Studio free Gemini tier, and zero-dependency self-hosted Web Push (VAPID).
 
 - **Security & keys**: Separate `DATA_ENCRYPTION_KEY` (with zero-downtime `DATA_ENCRYPTION_KEY_PREVIOUS` rotation and automatic `SESSION_SECRET` fallback), signed revocable 90-day `X-Asechka-Widget-Token` credentials for widgets, atomic Durable Object rate limiting, sliding session renewal, optional per-person passwords (`SITE_PASSWORD_ASNAT` / `SITE_PASSWORD_YOUSSEF`), and strict CSP/HSTS/Permissions-Policy headers.
-- **Web PWA & parity**: Installable PWA (`manifest.webmanifest` + `sw.js`), Dark Lavender theme toggle, Cmd/Ctrl+K Global Search, real-time Web Games (`/games.html`), Keepsake JSON backup export (`/api/backup`), Web Push alerts (`/api/push`, generate keys with `npm run vapid:generate`), and health diagnostics (`/api/health`).
+- **Web PWA & parity**: Installable PWA (`manifest.webmanifest` + `sw.js`), one fixed soft blue/lavender light theme, Cmd/Ctrl+K Global Search, real-time Web Games (`/games.html`), Keepsake JSON backup export (`/api/backup`), Web Push alerts (`/api/push`, generate keys with `npm run vapid:generate`), and health diagnostics (`/api/health`).
 - **Configurable AI**: Override the Gemini model fallback chain at any time via `GEMINI_MODELS` without code changes.
 
 ## Our shared disposable camera · weekly 8-frame roll
