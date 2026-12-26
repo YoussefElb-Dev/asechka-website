@@ -28,6 +28,7 @@ struct SettingsView:View {
     var body:some View {
         NavigationStack{List{
             Section{HStack(spacing:14){Avatar(actor:universe.actor,size:50);VStack(alignment:.leading){Text(universe.name).font(.headline);Text("Our little universe").foregroundColor(Palette.muted)}}}
+            WatchSetupSection()
             Section("Feel a little more"){
                 Toggle("Haptic feedback",isOn:$haptics)
                 Toggle("Pause gentle animations",isOn:$paused)
@@ -57,6 +58,26 @@ struct SettingsView:View {
         }
     }
 }
+private struct WatchSetupSection: View {
+    @EnvironmentObject private var universe: UniverseStore
+    @ObservedObject private var watch = WatchSession.shared
+
+    var body: some View {
+        Section("Apple Watch") {
+            Label(watch.installation, systemImage: "applewatch")
+                .accessibilityIdentifier("watch-installation-status")
+            if !watch.guidance.isEmpty {
+                Text(watch.guidance).font(.footnote).foregroundColor(Palette.muted)
+            }
+            Button("Check Watch & refresh") {
+                watch.checkInstallation()
+                if universe.canShareWithWatch { WidgetBridge.refresh(universe) }
+            }
+        }
+        .onAppear { watch.checkInstallation() }
+    }
+}
+
 struct CornerView:View {
     @EnvironmentObject private var universe:UniverseStore
     @Environment(\.dismiss) private var dismiss

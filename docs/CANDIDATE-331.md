@@ -1,10 +1,10 @@
-# Asechka 3.3.1 (69) · QA candidate
+# Asechka 3.3.1 (70) · QA candidate
 
 The website lives in `dist/`; it is authored source, not a disposable build output. Use Node 22, install with `npm ci --ignore-scripts`, run `npm test` and `npm run test:browser` with local Chrome. Set `ASECHKA_PLAYWRIGHT_CORE=playwright-core` for the extra interactive tests. A local web server is not the complete Worker environment. Never test writes against production data. Use a dedicated disposable Redis database for `GAMES_TEST_REDIS_URL`.
 
 ## Packaging and checks
 
-Build 69 includes the watchOS 9+ companion at `Watch/AsechkaWatch.app`. Keep the Watch app and AsechkaWidgets embedded. Provision and sign all three targets, preserving the matching phone identifier in the Watch Info.plist. Open the phone app, sign in and choose your profile, then open the companion and refresh. Check daily counts, heart delivery and sign-out on a paired device. Transfers can wait until the devices reconnect.
+Build 70 includes the watchOS 9+ companion at `Watch/AsechkaWatch.app`. Keep the Watch app and AsechkaWidgets embedded. Provision and sign all three targets, preserving the matching phone identifier in the Watch Info.plist. Open the phone app, sign in and choose your profile, then open the companion and refresh. Check daily counts, heart delivery and sign-out on a paired device. Transfers can wait until the devices reconnect.
 
 - A push to the named candidate branch or a manual dispatch runs the shared backend tests and then the selected APK and/or IPA packaging job. Pull requests run the backend job only. The workflow has read-only repository permissions and no publishing step. Never merge to publish implicitly.
 - Android: min SDK 23, platform 36, build tools 36.0.0 and JDK 21 in Actions. Test-only debug clients use a localhost fixture on the emulator. Check whether the actual artifact is release-signed before updating an existing installation. Never uninstall to resolve a signing mismatch without preserving drafts.

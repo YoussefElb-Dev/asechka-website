@@ -92,7 +92,7 @@ struct FeedView:View {
     private var header:some View {
         VStack(alignment:.leading,spacing:home ? 8:14){
             if home {
-                HStack(spacing:10){story("Create","plus"){create(true)};story("Our corner","heart",action:corner);story("Saved","bookmark"){savedOnly.toggle()}}.padding(.horizontal,16)
+                HStack(spacing:6){story("Create","plus"){create(true)};story("Our corner","heart",action:corner);story("Saved","bookmark"){savedOnly.toggle()}}.padding(.horizontal,16)
             } else {
                 HStack(spacing:8){
                     story("Create","plus"){create(memoryTab != 2)}
@@ -125,7 +125,7 @@ struct FeedView:View {
                     Button{create(memoryTab != 2)}label:{HStack(spacing:12){Avatar(actor:universe.actor);Text("Something to share, \(universe.name)?").font(.subheadline).foregroundColor(Palette.muted);Spacer();Image(systemName:"plus").foregroundColor(Palette.purple)}.padding(14).background(.white,in:RoundedRectangle(cornerRadius:22)).overlay(RoundedRectangle(cornerRadius:22).stroke(Palette.lavender,lineWidth:1))}
                 }
             }.padding(.horizontal,22)}
-        }.padding(.top,home ? 10:12).padding(.bottom,home ? 0:6)
+        }.padding(.top,mode==0 ? 2:12).padding(.bottom,home ? 0:6)
     }
     private func story(_ text:String,_ symbol:String,action:@escaping()->Void)->some View {
         let activeSaved = (text == "Saved" || text == "All posts") && savedOnly
@@ -134,7 +134,7 @@ struct FeedView:View {
                 .font(.system(size:12,weight:.semibold))
                 .lineLimit(1)
                 .padding(.horizontal,6)
-                .frame(maxWidth:.infinity,minHeight:42)
+                .frame(maxWidth:.infinity,minHeight:44)
                 .background(activeSaved ? Palette.purple:.white,in:Capsule())
                 .foregroundColor(activeSaved ? .white:Palette.ink)
                 .overlay(Capsule().stroke(activeSaved ? Palette.purple:Palette.lavender,lineWidth:1))

@@ -14,6 +14,28 @@ import WidgetKit
     static var sharedDataAvailable: Bool { WidgetSnapshot.storageURL != nil }
     static func refresh(_ store: UniverseStore) { save(store, forceReload: true) }
 
+    static var setupIssue: String? {
+        guard extensionPresent else { return "Keep AsechkaWidgets when signing the app." }
+        guard sharedDataAvailable else {
+            return "The iPhone app and AsechkaWidgets need the same App Group when signed. The in-app preview works without it."
+        }
+        return nil
+    }
+
+    // Re-publish even when the content hash is unchanged, including after a re-sign.
+    static func refreshBackgrounds(_ store: UniverseStore) -> String? {
+        guard store.unlocked, !store.requiresCode, !store.isFixture else { return "Unlock Asechka first." }
+        guard let groupURL = WidgetSnapshot.sharedContainer else { return setupIssue }
+        do {
+            try WidgetSnapshot.publishBackgrounds(to: groupURL, style: WidgetSnapshot.loadStyleConfig(),
+                                                read: WidgetSnapshot.loadExactBackgroundData(for:))
+        } catch {
+            return "Couldn’t copy the background to shared storage. Check available space and retry."
+        }
+        refresh(store)
+        return setupIssue
+    }
+
     private static var previous: Data?
     private static var lastReload = Date.distantPast
     private static var reload: Task<Void, Never>?
@@ -89,7 +111,7 @@ import WidgetKit
         let style = WidgetSnapshot.loadStyleConfig()
         let hasLocalBg = WidgetSnapshot.hasCustomBackground(for: nil) || (0..<10).contains { WidgetSnapshot.hasCustomBackground(for: $0) }
         let needsStyleUpload = hasLocalBg && syncedLocalStyleForActor != activeActor && (style.remoteRevision == 0 || style.remoteActor != activeActor)
-        if activeActor != lastSyncedActor || needsStyleUpload {
+        if !forceReload && (activeActor != lastSyncedActor || needsStyleUpload) {
             if !syncInFlight {
                 Task { _ = await syncAllLocalStylesToServer(store: store, force: needsStyleUpload) }
             }
@@ -105,6 +127,7 @@ import WidgetKit
         WidgetSnapshot.saveLocalCache(value)
         if let url = WidgetSnapshot.storageURL, let data = try? encoder.encode(value) { try? data.write(to: url, options: .atomic) }
         if forceReload || Date().timeIntervalSince(lastReload) >= 30 {
+            reload?.cancel(); reload = nil
             lastReload = Date()
             WidgetCenter.shared.reloadAllTimelines()
         } else if reload == nil {
@@ -160,20 +183,16 @@ import WidgetKit
         throw ServerError(message: "This picture couldn’t be prepared. Try another photo.", status: 400)
     }
 
-    private static func normalizedUploadImage(_ raw: Data?, for target: Int?) -> Data? {
+    private static func normalizedUploadImage(_ raw: Data?) -> Data? {
         guard let raw, !raw.isEmpty else { return nil }
         if raw.count <= 180_000 && raw.count >= 20 && raw[raw.startIndex] == 0xFF && raw[raw.index(after: raw.startIndex)] == 0xD8 {
             return raw
         }
-        if let prepared = try? prepareBackgroundPhoto(raw) {
-            _ = WidgetSnapshot.saveBackgroundImage(prepared, for: target)
-            return prepared
-        }
-        return raw
+        // Re-encoding for upload must not reset the crop selected by the user.
+        return try? prepareBackgroundPhoto(raw)
     }
 
-    /// Syncs widget background photo, framing, and tint to the private edge store so Home Screen widgets
-    /// always receive customizations even on sideloaded builds without shared App Groups.
+    /// A server copy is optional. The extension still needs a shared container to receive its token.
     private static func syncStyleToServer(
         store: UniverseStore,
         target: Int?,
@@ -199,9 +218,8 @@ import WidgetKit
                 if clear {
                     payload["clear"] = true
                 } else {
-                    if let normalized = normalizedUploadImage(imageData, for: target) {
-                        payload["imageBase64"] = normalized.base64EncodedString()
-                    }
+                    guard let normalized = normalizedUploadImage(imageData) else { return "Choose the photo again to sync it." }
+                    payload["imageBase64"] = normalized.base64EncodedString()
                     if let frame {
                         let c = frame.clamped
                         payload["frame"] = ["scale": c.scale, "offsetX": c.offsetX, "offsetY": c.offsetY]
@@ -212,8 +230,8 @@ import WidgetKit
         guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return "Could not encode widget style." }
         do {
             let resp = try await store.request("/api/together", body: body)
-            if let json = (try? JSONSerialization.jsonObject(with: resp)) as? [String: Any] {
-                guard store.canShareWithWatch, store.actor == activeActor else { return nil }
+            guard store.canShareWithWatch, store.actor == activeActor else { return "Reopen your profile and retry." }
+            if let json = (try? JSONSerialization.jsonObject(with: resp)) as? [String: Any], json["ok"] as? Bool == true {
                 if let token = json["widgetToken"] as? String, WatchSnapshot.matches(token, actor: activeActor) {
                     WidgetSnapshot.saveWidgetToken(token)
                     WatchSession.pushSnapshot(makeSnapshot(from: store), token: token)
@@ -225,7 +243,7 @@ import WidgetKit
                     local.remoteActor = activeActor
                     WidgetSnapshot.saveStyleConfig(local)
                 }
-            }
+            } else { return "The server did not confirm the widget update." }
             lastSyncedActor = activeActor
             if !touchActorOnly { syncedLocalStyleForActor = activeActor }
             WidgetCenter.shared.reloadAllTimelines()
@@ -235,12 +253,11 @@ import WidgetKit
         }
     }
 
-    /// Uploads any existing local background photos (including photos picked in earlier app versions)
-    /// so Home Screen widgets always receive them on sideloaded installs.
+    /// Include photos from earlier installs during an explicit refresh.
     @discardableResult
     static func syncAllLocalStylesToServer(store: UniverseStore, force: Bool = false) async -> String? {
         guard store.unlocked else { return nil }
-        if syncInFlight && !force { return nil }
+        if syncInFlight { return force ? "Another sync is running. Retry in a moment." : nil }
         syncInFlight = true
         defer { syncInFlight = false }
         let activeActor = store.actor.isEmpty ? "asnat" : store.actor
@@ -262,6 +279,7 @@ import WidgetKit
         }
         var firstError: String? = nil
         for target in targets {
+            guard store.canShareWithWatch, store.actor == activeActor else { return "Reopen your profile and retry." }
             let data = WidgetSnapshot.loadExactBackgroundData(for: target)
             let frame = WidgetSnapshot.exactPhotoFrame(for: target)
             if let err = await syncStyleToServer(

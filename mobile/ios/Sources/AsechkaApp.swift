@@ -182,7 +182,7 @@ struct RootView:View {
     }
     private var topBar:some View {
         HStack(spacing:10){
-            VStack(alignment:.leading,spacing:2){
+            VStack(alignment:.leading,spacing:tab==0 ? -10:2){
                 HStack(spacing:7){
                     Text("asechka.").font(.custom("Manrope-Bold",size:24)).foregroundColor(Palette.ink)
                     if tab > 0 {
@@ -207,7 +207,10 @@ struct RootView:View {
                     .padding(.horizontal,8).padding(.vertical,3)
                     .background(Color.white.opacity(0.85),in:Capsule())
                     .overlay(Capsule().stroke(Palette.purple.opacity(0.12),lineWidth:1))
-                }.buttonStyle(.plain).frame(minHeight:44).contentShape(Rectangle())
+                    .padding(.bottom,tab==0 ? 4:0)
+                    .frame(minHeight:44, alignment:tab==0 ? .bottom : .center)
+                    .contentShape(Rectangle())
+                }.buttonStyle(.plain)
                 .accessibilityLabel("Connection and saved changes").accessibilityValue(universe.message)
             }
             Spacer(minLength:4)
@@ -239,7 +242,7 @@ struct RootView:View {
             .background(Color.white.opacity(0.65),in:Capsule())
             .overlay(Capsule().stroke(Palette.purple.opacity(0.12),lineWidth:1))
         }
-        .padding(.horizontal,18).padding(.top,8).padding(.bottom,10)
+        .padding(.horizontal,18).padding(.top,8).padding(.bottom,tab==0 ? 2:10)
     }
     private var tabContent:some View {
         ZStack{

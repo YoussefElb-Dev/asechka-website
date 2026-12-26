@@ -1,10 +1,38 @@
 import Foundation
 import WatchConnectivity
+import Combine
 
 /// Hold the latest change through asynchronous activation and Watch installation.
 @MainActor
-final class WatchSession: NSObject, WCSessionDelegate {
-    private static let shared = WatchSession()
+final class WatchSession: NSObject, ObservableObject, WCSessionDelegate {
+    static let shared = WatchSession()
+    @Published private(set) var installation = "Checking Apple Watch…"
+    @Published private(set) var guidance = ""
+
+    func checkInstallation() {
+        guard WCSession.isSupported() else {
+            installation = "Watch pairing unavailable"
+            guidance = "Check this on the iPhone paired with your Apple Watch."
+            return
+        }
+        let session = WCSession.default
+        guard session.activationState == .activated else {
+            installation = "Checking Apple Watch…"
+            guidance = "Keep your paired iPhone and Watch nearby."
+            Self.activatePhone()
+            return
+        }
+        if !session.isPaired {
+            installation = "No paired Apple Watch"
+            guidance = "Pair your Watch with this iPhone in the Watch app first."
+        } else if !session.isWatchAppInstalled {
+            installation = "Paired · Asechka isn’t installed"
+            guidance = "Open Watch → My Watch → Apps → Available Apps and tap Install next to Asechka. If missing, check that the signer kept and provisioned the Watch companion."
+        } else {
+            installation = "Asechka is installed on Apple Watch"
+            guidance = "Open Asechka on the Watch and tap refresh. Updates may take a moment."
+        }
+    }
     private var latest: [String: Any]?
 
     static func activatePhone() {
@@ -41,10 +69,21 @@ final class WatchSession: NSObject, WCSessionDelegate {
     }
 
     nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
-        if activationState == .activated { Task { @MainActor in self.publish() } }
+        Task { @MainActor in
+            if activationState == .activated {
+                self.checkInstallation()
+                self.publish()
+            } else {
+                self.installation = "Couldn’t check Apple Watch"
+                self.guidance = "Bring the paired Watch nearby and check again."
+            }
+        }
     }
     nonisolated func sessionWatchStateDidChange(_ session: WCSession) {
-        Task { @MainActor in self.publish() }
+        Task { @MainActor in
+            self.checkInstallation()
+            self.publish()
+        }
     }
     nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
         if session.isReachable { Task { @MainActor in self.publish() } }

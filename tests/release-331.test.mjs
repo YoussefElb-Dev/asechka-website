@@ -30,12 +30,12 @@ test('Lock-screen previews do not disclose a private note by default',async()=>{
   assert.equal(w.notices.length,1);assert.doesNotMatch(JSON.stringify(w.notices),/Personal message text|A personal title/);
   assert.equal(w.notices[0].body.data.url,'/together.html');
 });
-test('3.3.1 native targets, alternate Android build and health agree on release 69',async()=>{
+test('3.3.1 native targets, alternate Android build and health agree on release 70',async()=>{
   const [ios,android,win]=await Promise.all(['mobile/ios/project.yml','mobile/android/app/build.gradle','mobile/android/build.ps1'].map(text));
   assert.equal(APP_VERSION,'3.3.1');assert.equal(ios.match(/MARKETING_VERSION:\s*'([^']+)'/)[1],APP_VERSION);
-  assert.equal(ios.match(/CURRENT_PROJECT_VERSION:\s*'(\d+)'/)[1],'69');
-  assert.equal(android.match(/versionName\s+'([^']+)'/)[1],APP_VERSION);assert.equal(android.match(/versionCode\s+(\d+)/)[1],'69');
-  assert.ok(win.includes("'--version-code','69','--version-name','3.3.1'"));
+  assert.equal(ios.match(/CURRENT_PROJECT_VERSION:\s*'(\d+)'/)[1],'70');
+  assert.equal(android.match(/versionName\s+'([^']+)'/)[1],APP_VERSION);assert.equal(android.match(/versionCode\s+(\d+)/)[1],'70');
+  assert.ok(win.includes("'--version-code','70','--version-name','3.3.1'"));
 });
 test('Apple Watch companion is embedded and retains the classic heart action',async()=>{
   const [project,app,root,link]=await Promise.all([

@@ -101,18 +101,21 @@ struct UniverseProvider: AppIntentTimelineProvider {
             snap.partnerName = forced == "asnat" ? "Youssef" : "Asnat"
             snap.partnerMoodId = ""; snap.partnerMoodSymbol = ""; snap.partnerMoodLabel = ""; snap.partnerMoodSentAt = ""; snap.partnerVibe = ""; snap.partnerStatus = ""
         }
-        return UniverseEntry(
-            date: Date(),
-            value: snap,
-            backgroundData: WidgetSnapshot.loadBackgroundData(for: kind),
-            photoFrame: WidgetSnapshot.photoFrame(for: kind)
-        )
+        let background = WidgetSnapshot.backdrop(for: kind)
+        snap.backgroundDim = background.dim
+        return UniverseEntry(date: Date(), value: snap, backgroundData: background.data, photoFrame: background.frame)
     }
 
     func timeline(for configuration: AsechkaWidgetIntent, in context: Context) async -> Timeline<UniverseEntry> {
         let initial = WidgetSnapshot.load()
         let resolved = await Self.fetchRemoteSnapshot(kind: kind, viewer: configuration.viewer, fallback: initial)
         let snapshot = resolved.snapshot
+        if !context.isPreview, snapshot.saved > 0, let bytes = resolved.backgroundData,
+           UIImage(data: bytes) != nil, WidgetSnapshot.sharedContainer != nil,
+           WidgetSnapshot.loadStyleConfig().revision == snapshot.backgroundRevision,
+           WidgetSnapshot.loadBackgroundData(for: kind) == bytes {
+            WidgetSnapshot.recordPhotoRead(kind: kind, revision: snapshot.backgroundRevision)
+        }
         let now = Date()
         var dates = (0..<9).map { now.addingTimeInterval(Double($0) * 3600) }
         var eastern = Calendar(identifier: .gregorian)
@@ -132,7 +135,6 @@ struct UniverseProvider: AppIntentTimelineProvider {
     private static func fetchRemoteSnapshot(kind: Int, viewer: WidgetViewerProfile, fallback: WidgetSnapshot) async -> (snapshot: WidgetSnapshot, backgroundData: Data?, photoFrame: WidgetPhotoFrame) {
         let explicitActor = viewer.actorCode
         let actorQuery = explicitActor ?? (fallback.actor == "youssef" ? "youssef" : "asnat")
-        let actorKnown = (explicitActor != nil || WidgetSnapshot.storageURL != nil) ? "1" : "0"
         let offlineFallback: () -> (WidgetSnapshot, Data?, WidgetPhotoFrame) = {
             var offline = fallback
             if let forced = explicitActor, forced != offline.actor {
@@ -141,12 +143,14 @@ struct UniverseProvider: AppIntentTimelineProvider {
                 offline.partnerName = forced == "asnat" ? "Youssef" : "Asnat"
                 offline.partnerMoodId = ""; offline.partnerMoodSymbol = ""; offline.partnerMoodLabel = ""; offline.partnerMoodSentAt = ""; offline.partnerVibe = ""; offline.partnerStatus = ""
             }
-            return (offline, WidgetSnapshot.loadBackgroundData(for: kind), WidgetSnapshot.photoFrame(for: kind))
+            let background = WidgetSnapshot.backdrop(for: kind)
+            offline.backgroundDim = background.dim
+            return (offline, background.data, background.frame)
         }
         guard let widgetToken = WidgetSnapshot.loadWidgetToken(), !widgetToken.isEmpty else {
             return offlineFallback()
         }
-        guard let url = URL(string: "https://asechka-website.youssef-elboraei-2010.workers.dev/api/together?actor=\(actorQuery)&actorKnown=\(actorKnown)") else {
+        guard let url = URL(string: "https://asechka-website.youssef-elboraei-2010.workers.dev/api/together?actor=\(actorQuery)&actorKnown=1") else {
             return offlineFallback()
         }
         var req = URLRequest(url: url)
@@ -231,11 +235,13 @@ struct UniverseProvider: AppIntentTimelineProvider {
         if updated.since <= 0 { updated.since = 1792184460 }
         if updated.startedTalkingAt.isEmpty { updated.startedTalkingAt = "2026-09-27" }
 
-        let localStyle = WidgetSnapshot.loadStyleConfig()
-        var directBgData: Data? = nil
-        var directFrame: WidgetPhotoFrame? = nil
-        if let ws = json["widgetStyle"] as? [String: Any] {
-            let styleActor = (ws["actor"] as? String)?.isEmpty == false ? (ws["actor"] as! String) : updated.actor
+        // Resolve the phone's actual selection first. WidgetKit may refresh before
+        // its upload finishes. Remote metadata must never mutate the shared files.
+        var background = WidgetSnapshot.backdrop(for: kind)
+        if background.data == nil, WidgetSnapshot.loadStyleConfig().revision == 0,
+           let ws = json["widgetStyle"] as? [String: Any],
+           (ws["actor"] as? String ?? updated.actor) == updated.actor {
+            let styleActor = updated.actor
             let remoteRev = (ws["revision"] as? Int) ?? ((ws["revision"] as? NSNumber)?.intValue ?? 0)
             let dim = (ws["dim"] as? Double) ?? ((ws["dim"] as? NSNumber)?.doubleValue ?? 0.42)
             let hasAll = (ws["hasAll"] as? Bool) ?? ((ws["hasAll"] as? NSNumber)?.boolValue ?? false)
@@ -263,62 +269,29 @@ struct UniverseProvider: AppIntentTimelineProvider {
                 }
             }
             let preferredTarget: String? = kinds.contains(kind) ? String(kind) : (hasAll ? "all" : nil)
-            let cachedTargetData: Data? = preferredTarget.flatMap { target in
-                target == "all" ? WidgetSnapshot.loadExactBackgroundData(for: nil) : Int(target).flatMap { WidgetSnapshot.loadExactBackgroundData(for: $0) }
-            }
-            let targetMissingLocally = preferredTarget != nil && cachedTargetData == nil
-            let needsSync = remoteRev != localStyle.remoteRevision || styleActor != localStyle.remoteActor || targetMissingLocally
-            if needsSync {
-                var imgs: [String: Data] = [:]
-                if let target = preferredTarget,
-                   let bgURL = URL(string: "https://asechka-website.youssef-elboraei-2010.workers.dev/api/together?actor=\(styleActor)&actorKnown=1&widgetBg=\(target)&rev=\(remoteRev)") {
-                    var bgReq = URLRequest(url: bgURL)
-                    bgReq.timeoutInterval = 8
-                    bgReq.cachePolicy = .reloadIgnoringLocalCacheData
-                    bgReq.setValue(widgetToken, forHTTPHeaderField: "X-Asechka-Widget-Token")
-                    if let (bgData, bgResp) = try? await URLSession.shared.data(for: bgReq),
-                       !bgData.isEmpty,
-                       let bgHttp = bgResp as? HTTPURLResponse,
-                       (200..<300).contains(bgHttp.statusCode) {
-                        imgs[target] = bgData
-                        directBgData = bgData
-                    }
+            if let target = preferredTarget,
+               let bgURL = URL(string: "https://asechka-website.youssef-elboraei-2010.workers.dev/api/together?actor=\(styleActor)&actorKnown=1&widgetBg=\(target)&rev=\(remoteRev)") {
+                var bgReq = URLRequest(url: bgURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+                bgReq.setValue(widgetToken, forHTTPHeaderField: "X-Asechka-Widget-Token")
+                if let (bytes, response) = try? await URLSession.shared.data(for: bgReq),
+                   (response as? HTTPURLResponse)?.statusCode == 200,
+                   bytes.count <= 240_000, UIImage(data: bytes) != nil {
+                    background = WidgetSnapshot.Backdrop(data: bytes, frame: parsedFrames[target] ?? WidgetPhotoFrame(), dim: dim)
                 }
-                _ = WidgetSnapshot.applyRemoteStyle(
-                    actor: styleActor,
-                    dim: dim,
-                    remoteRevision: (preferredTarget != nil && imgs.isEmpty) ? localStyle.remoteRevision : remoteRev,
-                    frames: parsedFrames,
-                    hasAll: hasAll,
-                    kinds: kinds,
-                    downloadedImages: imgs
-                )
-            } else {
-                directBgData = cachedTargetData
             }
-            if let target = preferredTarget {
-                directFrame = parsedFrames[target] ?? WidgetPhotoFrame()
-            }
-        } else if (!localStyle.remoteActor.isEmpty && localStyle.remoteActor != updated.actor) || (WidgetSnapshot.storageURL == nil && localStyle.remoteRevision > 0) {
-            _ = WidgetSnapshot.applyRemoteStyle(
-                actor: updated.actor,
-                dim: 0.42,
-                remoteRevision: 0,
-                frames: [:],
-                hasAll: false,
-                kinds: [],
-                downloadedImages: [:]
-            )
         }
-
+        // Do not publish a stale response over a profile switch or a new photo.
+        guard WidgetSnapshot.loadWidgetToken() == widgetToken else {
+            let latest = WidgetSnapshot.load()
+            let photo = WidgetSnapshot.backdrop(for: kind)
+            return (latest, photo.data, photo.frame)
+        }
         let style = WidgetSnapshot.loadStyleConfig()
-        updated.backgroundDim = style.dim
+        if style.revision > 0 { background = WidgetSnapshot.backdrop(for: kind) }
+        updated.backgroundDim = background.dim
         updated.backgroundRevision = style.revision
         updated.saved = Date().timeIntervalSince1970
-        WidgetSnapshot.saveLocalCache(updated)
-        let resolvedBg = directBgData ?? WidgetSnapshot.loadBackgroundData(for: kind)
-        let resolvedFrame = directFrame ?? WidgetSnapshot.photoFrame(for: kind)
-        return (updated, resolvedBg, resolvedFrame)
+        return (updated, background.data, background.frame)
     }
 }
 
@@ -585,8 +558,9 @@ struct UniverseWidgetCard: View {
     var dimOverride: Double? = nil
 
     var body: some View {
-        let photo = photoOverride ?? WidgetSnapshot.loadBackgroundData(for: kind).flatMap { UIImage(data: $0) }
-        let activeFrame = frameOverride ?? WidgetSnapshot.photoFrame(for: kind)
+        let selected = WidgetSnapshot.backdrop(for: kind)
+        let photo = photoOverride ?? selected.data.flatMap { UIImage(data: $0) }
+        let activeFrame = frameOverride ?? selected.frame
         let activeDim = dimOverride ?? entry.value.backgroundDim
         let bakedSize: CGSize? = frameOverride == nil ? widgetTargetSize(for: previewFamily) : nil
         UniverseWidgetView(entry: entry, kind: kind, forcedFamily: previewFamily, hasPhotoOverride: photo != nil)
@@ -1200,7 +1174,7 @@ struct UniverseWidgetView: View {
         VStack(alignment: .leading, spacing: isSmall ? 6 : 8) {
             headerBar(trailingPill: content.subtitle)
             Group {
-                if kind == 0 {
+                if kind == 0 && content.connected {
                     VStack(alignment: .leading, spacing: isSmall ? 4 : 6) {
                         HStack(alignment: .top, spacing: isSmall ? 4 : 10) {
                             if !isSmall {
@@ -1429,23 +1403,12 @@ private struct UniverseWidgetRoot: View {
     let kind: Int
 
     var body: some View {
-        let photoData = entry.backgroundData ?? WidgetSnapshot.loadBackgroundData(for: kind)
-        let photo = photoData.flatMap { UIImage(data: $0) }
-        let frame = entry.backgroundData != nil ? entry.photoFrame : WidgetSnapshot.photoFrame(for: kind)
-        let targetSize = widgetTargetSize(for: family)
+        let photo = entry.backgroundData.flatMap { UIImage(data: $0) }
         UniverseWidgetView(entry: entry, kind: kind, hasPhotoOverride: photo != nil)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background {
-                UniverseWidgetBackdrop(kind: kind, backgroundImage: photo, dim: entry.value.backgroundDim, frame: frame, prebakedSize: targetSize)
-                    .ignoresSafeArea()
-            }
-            .environment(\.colorScheme, photo != nil ? .dark : .light)
             .containerBackground(for: .widget) {
-                if photo != nil {
-                    Color.black
-                } else {
-                    WidgetTheme.forKind(kind).mid
-                }
+                UniverseWidgetBackdrop(kind: kind, backgroundImage: photo, dim: entry.value.backgroundDim,
+                                       frame: entry.photoFrame, prebakedSize: widgetTargetSize(for: family))
             }
     }
 }
@@ -1457,6 +1420,7 @@ private func makeUniverseConfiguration(kind: Int) -> some WidgetConfiguration {
     .configurationDisplayName(WidgetPresentation.titles[kind])
     .description(widgetDescription(for: kind))
     .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+    .containerBackgroundRemovable(false)
     .contentMarginsDisabled()
 }
 

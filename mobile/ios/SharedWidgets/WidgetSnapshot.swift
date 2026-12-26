@@ -104,7 +104,8 @@ struct WidgetSnapshot: Codable {
         backgroundDim = try c.decodeIfPresent(Double.self, forKey: .backgroundDim) ?? 0.42
     }
 
-    static let sharedContainer: URL? = {
+    // Files and defaults must resolve to the SAME group after a signer renames it.
+    private static let sharing: (name: String, url: URL)? = {
         var groups = [group]
         // Sideload signers may rename the requested group. Read only this bundle's profile;
         // iOS still decides which containers the signed app/extension may access.
@@ -115,11 +116,14 @@ struct WidgetSnapshot: Codable {
         for name in groups {
             if let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: name),
                FileManager.default.isWritableFile(atPath: url.path) {
-                return url
+                return (name, url)
             }
         }
         return nil
     }()
+
+    static var sharedContainer: URL? { sharing?.url }
+    static var sharedGroupName: String? { sharing?.name }
 
     private static var localFallbackDirectory: URL? {
         guard let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
@@ -136,6 +140,10 @@ struct WidgetSnapshot: Codable {
     }
 
     private static var assetDirectories: [URL] {
+        #if WIDGET_EXTENSION
+        // Never let an extension-private copy shadow a change or a removal by the phone.
+        if let shared = sharedContainer { return [shared] }
+        #endif
         var dirs: [URL] = []
         if let shared = sharedContainer { dirs.append(shared) }
         if let local = localFallbackDirectory, !dirs.contains(local) { dirs.append(local) }
@@ -168,57 +176,72 @@ struct WidgetSnapshot: Codable {
                 if best == nil || cfg.revision > best!.revision { best = cfg }
             }
         }
-        if let data = sharedDefaults.data(forKey: "asechka.widget.style") ?? UserDefaults.standard.data(forKey: "asechka.widget.style"),
+        if let data = sharedDefaults.data(forKey: "asechka.widget.style"),
            let cfg = try? JSONDecoder().decode(WidgetStyleConfig.self, from: data) {
             if best == nil || cfg.revision > best!.revision { best = cfg }
         }
         return best ?? WidgetStyleConfig()
     }
 
-    @discardableResult
-    static func applyRemoteStyle(
-        actor: String,
-        dim: Double,
-        remoteRevision: Int,
-        frames: [String: WidgetPhotoFrame],
-        hasAll: Bool,
-        kinds: [Int],
-        downloadedImages: [String: Data]
-    ) -> WidgetStyleConfig {
-        let kindSet = Set(kinds)
-        if !hasAll {
-            UserDefaults.standard.removeObject(forKey: bgDefaultsKey(for: "all"))
-            sharedDefaults.removeObject(forKey: bgDefaultsKey(for: "all"))
+    // A server response is a fallback for this entry only. The phone owns the
+    // shared selection, so a slow GET cannot remove or replace a local edit.
+    struct Backdrop {
+        let data: Data?
+        let frame: WidgetPhotoFrame
+        let dim: Double
+    }
+
+    static func resolveBackdrop(kind: Int, style: WidgetStyleConfig, read: (Int?) -> Data?) -> Backdrop {
+        if let data = read(kind), !data.isEmpty {
+            return Backdrop(data: data, frame: (style.frames[String(kind)] ?? WidgetPhotoFrame()).clamped, dim: style.dim)
         }
-        for k in 0..<10 where !kindSet.contains(k) {
-            UserDefaults.standard.removeObject(forKey: bgDefaultsKey(for: String(k)))
-            sharedDefaults.removeObject(forKey: bgDefaultsKey(for: String(k)))
+        if let data = read(nil), !data.isEmpty {
+            return Backdrop(data: data, frame: (style.frames["all"] ?? WidgetPhotoFrame()).clamped, dim: style.dim)
         }
-        for (targetKey, data) in downloadedImages where !data.isEmpty {
-            UserDefaults.standard.set(data, forKey: bgDefaultsKey(for: targetKey))
-            sharedDefaults.set(data, forKey: bgDefaultsKey(for: targetKey))
-        }
-        for dir in assetDirectories {
-            if !hasAll {
-                try? FileManager.default.removeItem(at: dir.appendingPathComponent(backgroundFilename(for: nil)))
+        return Backdrop(data: nil, frame: WidgetPhotoFrame(), dim: style.dim)
+    }
+
+    static func backdrop(for kind: Int) -> Backdrop {
+        resolveBackdrop(kind: kind, style: loadStyleConfig(), read: loadExactBackgroundData(for:))
+    }
+
+    // Written by the extension only after it decodes a matching shared photo.
+    // A receipt confirms delivery to WidgetKit, not when iOS renders the timeline.
+    static func photoReceipt(kind: Int, revision: Int, build: String) -> String {
+        "widget-photo-read-" + String(kind) + "-" + build + "-" + String(revision)
+    }
+
+    static func photoReadKey(for kind: Int, revision: Int) -> String {
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
+        return photoReceipt(kind: kind, revision: revision, build: build)
+    }
+
+    static func recordPhotoRead(kind: Int, revision: Int) {
+        guard sharedContainer != nil else { return }
+        let key = "asechka.widget.last-photo." + String(kind)
+        let value = photoReadKey(for: kind, revision: revision)
+        if sharedDefaults.string(forKey: key) != value { sharedDefaults.set(value, forKey: key) }
+    }
+
+    static func didReadPhoto(kind: Int, revision: Int) -> Bool {
+        guard sharedContainer != nil else { return false }
+        return sharedDefaults.string(forKey: "asechka.widget.last-photo." + String(kind)) == photoReadKey(for: kind, revision: revision)
+    }
+
+    /// Re-export choices made before the signer granted the shared container.
+    /// Copy image bytes before publishing the framing metadata or requesting a reload.
+    static func publishBackgrounds(to directory: URL, style: WidgetStyleConfig, read: (Int?) -> Data?) throws {
+        let targets: [Int?] = [nil] + (0..<10).map { Optional($0) }
+        for target in targets {
+            let url = directory.appendingPathComponent(backgroundFilename(for: target))
+            if let bytes = read(target), !bytes.isEmpty {
+                if (try? Data(contentsOf: url)) != bytes { try bytes.write(to: url, options: .atomic) }
+            } else if FileManager.default.fileExists(atPath: url.path) {
+                try FileManager.default.removeItem(at: url)
             }
-            for k in 0..<10 where !kindSet.contains(k) {
-                try? FileManager.default.removeItem(at: dir.appendingPathComponent(backgroundFilename(for: k)))
-            }
-            for (targetKey, data) in downloadedImages where !data.isEmpty {
-                let fileName = targetKey == "all" ? backgroundFilename(for: nil) : "widget-bg-\(targetKey).jpg"
-                try? data.write(to: dir.appendingPathComponent(fileName), options: .atomic)
-            }
         }
-        let current = loadStyleConfig()
-        let merged = WidgetStyleConfig(
-            dim: dim,
-            revision: max(current.revision + 1, remoteRevision),
-            frames: frames,
-            remoteRevision: remoteRevision,
-            remoteActor: actor
-        )
-        return saveStyleConfig(merged)
+        let encoded = try JSONEncoder().encode(style)
+        try encoded.write(to: directory.appendingPathComponent("widget-style.json"), options: .atomic)
     }
 
     @discardableResult
@@ -282,68 +305,30 @@ struct WidgetSnapshot: Codable {
         return (style.frames[frameKey(for: kind)] ?? WidgetPhotoFrame()).clamped
     }
 
-    static func photoFrame(for kind: Int) -> WidgetPhotoFrame {
-        let style = loadStyleConfig()
-        if hasCustomBackground(for: kind), let own = style.frames[String(kind)] {
-            return own.clamped
-        }
-        if hasCustomBackground(for: nil), let shared = style.frames["all"] {
-            return shared.clamped
-        }
-        return WidgetPhotoFrame()
-    }
+    static func photoFrame(for kind: Int) -> WidgetPhotoFrame { backdrop(for: kind).frame }
 
-    static func hasCustomBackground(for kind: Int?) -> Bool {
-        let name = backgroundFilename(for: kind)
-        for dir in assetDirectories {
-            let url = dir.appendingPathComponent(name)
-            if FileManager.default.fileExists(atPath: url.path) { return true }
-        }
-        if let data = UserDefaults.standard.data(forKey: bgDefaultsKey(for: frameKey(for: kind))), !data.isEmpty {
-            return true
-        }
-        return false
-    }
+    static func hasCustomBackground(for kind: Int?) -> Bool { loadExactBackgroundData(for: kind) != nil }
 
-    static func loadBackgroundData(for kind: Int) -> Data? {
-        let specific = backgroundFilename(for: kind)
-        for dir in assetDirectories {
-            let url = dir.appendingPathComponent(specific)
-            if let data = try? Data(contentsOf: url), !data.isEmpty { return data }
-        }
-        if let data = sharedDefaults.data(forKey: bgDefaultsKey(for: String(kind))), !data.isEmpty { return data }
-        let sharedAll = backgroundFilename(for: nil)
-        for dir in assetDirectories {
-            let url = dir.appendingPathComponent(sharedAll)
-            if let data = try? Data(contentsOf: url), !data.isEmpty { return data }
-        }
-        if let data = sharedDefaults.data(forKey: bgDefaultsKey(for: "all")), !data.isEmpty { return data }
-        return nil
-    }
+    static func loadBackgroundData(for kind: Int) -> Data? { backdrop(for: kind).data }
 
+    /// Exact means only this slot. A shared photo is never uploaded as a custom override.
     static func loadExactBackgroundData(for kind: Int?) -> Data? {
         let name = backgroundFilename(for: kind)
         for dir in assetDirectories {
-            let url = dir.appendingPathComponent(name)
-            if let data = try? Data(contentsOf: url), !data.isEmpty { return data }
+            if let data = try? Data(contentsOf: dir.appendingPathComponent(name)), !data.isEmpty { return data }
         }
-        if let data = sharedDefaults.data(forKey: bgDefaultsKey(for: frameKey(for: kind))), !data.isEmpty { return data }
-        // Nowhere to write a shared container (sideloaded build): the "all" backdrop still applies.
-        if kind != nil {
-            let shared = backgroundFilename(for: nil)
-            for dir in assetDirectories {
-                let url = dir.appendingPathComponent(shared)
-                if let data = try? Data(contentsOf: url), !data.isEmpty { return data }
-            }
-            if let data = sharedDefaults.data(forKey: bgDefaultsKey(for: "all")), !data.isEmpty { return data }
-        }
+        let key = bgDefaultsKey(for: frameKey(for: kind))
+        if let data = sharedDefaults.data(forKey: key), !data.isEmpty { return data }
+        #if !WIDGET_EXTENSION
+        if let data = UserDefaults.standard.data(forKey: key), !data.isEmpty { return data }
+        #endif
         return nil
     }
 
     /// UserDefaults the widget extension and the app both see. Falls back to the app's own
     /// defaults when the shared group container was stripped by a sideload signer.
     static var sharedDefaults: UserDefaults {
-        if sharedContainer != nil, let suite = UserDefaults(suiteName: group) { return suite }
+        if let name = sharedGroupName, let suite = UserDefaults(suiteName: name) { return suite }
         return .standard
     }
 
@@ -385,32 +370,6 @@ struct WidgetSnapshot: Codable {
         return v
     }
 
-    static var seededDefault: Self {
-        var v = Self()
-        v.quotes = [
-            "Every ordinary day feels a little brighter with you.",
-            "You are my favorite notification and my favorite quiet place.",
-            "A little life, a lot of love — always us ♡"
-        ]
-        v.asnat = 12854; v.youssef = 42117
-        v.todayAsnat = 11; v.todayYoussef = 8
-        v.lastAsnat = "2026-12-02T01:50:16.293Z"; v.lastYoussef = "2026-12-02T01:45:33.645Z"
-        v.days = 50; v.lives = 2; v.todayComplete = true
-        v.policyStarted = "2026-10-12"; v.policySeed = "2026-11-30"; v.seedDays = 50
-        let today = SharedHeartStreak.day(Date())
-        v.day = today
-        v.ledger = [
-            "2026-11-29": ["me": 19, "asechka": 14],
-            "2026-11-30": ["me": 29, "asechka": 12],
-            "2026-12-01": ["me": 8, "asechka": 11],
-            today: ["me": 8, "asechka": 11]
-        ]
-        v.since = 1792184460
-        v.startedTalkingAt = "2026-09-27"
-        v.saved = Date().timeIntervalSince1970
-        return v
-    }
-
     private static let widgetTokenFilename = "widget-token.txt"
     private static let widgetTokenDefaultsKey = "asechka.widget.token"
 
@@ -438,7 +397,7 @@ struct WidgetSnapshot: Codable {
                 return token
             }
         }
-        if let token = (sharedDefaults.string(forKey: widgetTokenDefaultsKey) ?? UserDefaults.standard.string(forKey: widgetTokenDefaultsKey))?.trimmingCharacters(in: .whitespacesAndNewlines),
+        if let token = (sharedDefaults.string(forKey: widgetTokenDefaultsKey))?.trimmingCharacters(in: .whitespacesAndNewlines),
            !token.isEmpty {
             return token
         }
@@ -461,12 +420,12 @@ struct WidgetSnapshot: Codable {
             value.backgroundRevision = style.revision
             return value
         }
-        if let data = sharedDefaults.data(forKey: "asechka.widget.cached") ?? UserDefaults.standard.data(forKey: "asechka.widget.cached"), var value = try? JSONDecoder().decode(Self.self, from: data), value.saved > 0 {
+        if let data = sharedDefaults.data(forKey: "asechka.widget.cached"), var value = try? JSONDecoder().decode(Self.self, from: data), value.saved > 0 {
             value.backgroundDim = style.dim
             value.backgroundRevision = style.revision
             return value
         }
-        var fallback = seededDefault
+        var fallback = Self()
         fallback.backgroundDim = style.dim
         fallback.backgroundRevision = style.revision
         return fallback

@@ -272,7 +272,7 @@ struct WidgetGallery:View {
     @EnvironmentObject private var universe:UniverseStore
     @Environment(\.dismiss) private var dismiss
     @AppStorage("chosen-home-widgets") private var chosenWidgets="4"
-    @State private var refreshed=false
+    @State private var refreshingWidgets=false
     @State private var previewSize=1 // 0: Small, 1: Medium, 2: Large
     @State private var bgRevision=WidgetSnapshot.loadStyleConfig().revision
     @State private var bgDim=WidgetSnapshot.loadStyleConfig().dim
@@ -319,13 +319,15 @@ struct WidgetGallery:View {
                     return
                 }
                 let prepared = try await Task.detached(priority:.userInitiated) { try WidgetBridge.prepareBackgroundPhoto(raw) }.value
-                photoStatus = "Uploading photo to Home Screen widgets…"
+                photoStatus = "Saving photo…"
                 let syncErr = await WidgetBridge.setBackgroundImage(prepared, for:target, store:universe)
                 bgRevision = WidgetSnapshot.loadStyleConfig().revision
-                if let syncErr {
-                    photoStatus = "Saved in app, widget sync needs retry: \(syncErr)"
+                if let issue = WidgetBridge.setupIssue {
+                    photoStatus = issue
+                } else if let syncErr {
+                    photoStatus = "Saved locally. Widget sync needs a retry. " + syncErr
                 } else {
-                    photoStatus = target == nil ? "Background photo synced to Home Screen widgets ♡" : "Custom photo synced for “\(WidgetPresentation.titles[target!])” ♡"
+                    photoStatus = target == nil ? "Shared photo saved. Widget refresh requested." : "Custom photo saved for “\(WidgetPresentation.titles[target!])” ♡"
                 }
                 Touch.tap(true)
                 photoEditor = WidgetPhotoEditorTarget(kind: target)
@@ -362,9 +364,9 @@ struct WidgetGallery:View {
                 }
                 VStack(alignment:.leading,spacing:2){
                     Text("WIDGET BACKGROUND STUDIO").font(.system(size:10,weight:.bold)).tracking(1.6).foregroundColor(Palette.purple)
-                    Text(hasAllBg ? "Custom photo active on widgets" : "Add, resize & position a photo")
+                    Text(hasAllBg ? "Shared photo selected" : "Add, resize & position a photo")
                         .font(.subheadline.weight(.semibold)).foregroundColor(Palette.ink)
-                    Text("Pick one photo for all widgets, or customize any widget below.")
+                    Text("Individual photos below take priority. Clear a widget’s custom photo to use this one.")
                         .font(.caption).foregroundColor(Palette.muted)
                 }
             }
@@ -435,26 +437,32 @@ struct WidgetGallery:View {
         VStack(alignment:.leading,spacing:10){
             Label(WidgetBridge.extensionPresent ? "Widget extension included":"Widget extension missing",systemImage:WidgetBridge.extensionPresent ? "checkmark.circle":"exclamationmark.circle").font(.subheadline.weight(.semibold)).accessibilityIdentifier("widget-extension-status")
             if !WidgetBridge.extensionPresent{Text("In Sideloadly, leave Remove App Extensions (Plug-ins) unchecked, then reinstall this IPA using the same Apple ID.").font(.caption)}
-            Label(WidgetBridge.sharedDataAvailable ? "Shared widget data connected":"Live edge widget sync active",systemImage:"checkmark.circle").font(.subheadline).accessibilityIdentifier("widget-data-status")
-            HStack{
-                Button{
-                    Touch.tap()
-                    refreshed = false
-                    photoStatus = hasAnyBackground ? "Syncing background to Home Screen widgets…" : nil
-                    Task {
-                        WidgetBridge.refresh(universe)
-                        let err = await WidgetBridge.syncAllLocalStylesToServer(store: universe, force: true)
-                        bgRevision = WidgetSnapshot.loadStyleConfig().revision
-                        refreshed = true
-                        if let err {
-                            photoStatus = "Widget sync failed: \(err)"
-                        } else if hasAnyBackground {
-                            photoStatus = "Widgets & background photo synced to Home Screen ♡"
-                        }
-                    }
-                }label:{Label(refreshed ? "Widgets synced":"Refresh & sync widgets",systemImage:"arrow.clockwise")}.accessibilityIdentifier("refresh-widgets")
-                Spacer()
+            Label(WidgetBridge.sharedDataAvailable ? "Shared widget storage available" : "App Group unavailable",
+                  systemImage:WidgetBridge.sharedDataAvailable ? "checkmark.circle" : "exclamationmark.triangle")
+                .font(.subheadline).accessibilityIdentifier("widget-data-status")
+            if let issue = WidgetBridge.setupIssue {
+                Text(issue).font(.caption).foregroundColor(Palette.muted)
             }
+            Button {
+                Touch.tap()
+                refreshingWidgets = true
+                Task {
+                    defer { refreshingWidgets = false }
+                    if let issue = WidgetBridge.refreshBackgrounds(universe) {
+                        photoStatus = issue
+                        return
+                    }
+                    photoStatus = "Widget refresh requested."
+                    let err = await WidgetBridge.syncAllLocalStylesToServer(store: universe, force: true)
+                    bgRevision = WidgetSnapshot.loadStyleConfig().revision
+                    if let err { photoStatus = "Saved locally. " + err }
+                }
+            } label: {
+                Label(refreshingWidgets ? "Refreshing…" : "Refresh & sync widgets", systemImage:"arrow.clockwise")
+                    .frame(minHeight:44)
+            }
+            .disabled(refreshingWidgets || busyPhoto)
+            .accessibilityIdentifier("refresh-widgets")
             Picker("Preview size",selection:$previewSize){
                 Text("Small").tag(0)
                 Text("Medium").tag(1)
@@ -469,6 +477,10 @@ struct WidgetGallery:View {
                 HStack(spacing:6){
                     VStack(alignment:.leading,spacing:1){
                         Text(WidgetPresentation.titles[kind]).font(.system(size:13,weight:.bold)).foregroundColor(Palette.ink)
+                        if WidgetSnapshot.didReadPhoto(kind: kind, revision: bgRevision) {
+                            Label("Photo read by widget", systemImage: "checkmark.circle")
+                                .font(.caption2).foregroundColor(Palette.purple)
+                        }
                         if let sub = widgetSubtitle(kind) {
                             Text(sub).font(.system(size:10.5,weight:.medium)).foregroundColor(Palette.purple)
                         }
@@ -554,7 +566,7 @@ struct WidgetGallery:View {
     .sheet(item:$photoEditor){target in
         WidgetPhotoEditorSheet(targetKind:target.kind,snapshot:snapshot,bgDim:$bgDim){ err in
             bgRevision = WidgetSnapshot.loadStyleConfig().revision
-            photoStatus = err == nil ? "Saved & synced photo position & zoom ♡" : "Saved framing locally, sync error: \(err!)"
+            photoStatus = WidgetBridge.setupIssue ?? err.map { "Framing saved locally. " + $0 } ?? "Framing saved. Widget refresh requested."
         }
     }
     .onChange(of:allPhotoItem){newItem in
@@ -572,7 +584,6 @@ struct WidgetGallery:View {
         v.backgroundDim = bgDim
         v.backgroundRevision = bgRevision
         v.saved = Date().timeIntervalSince1970
-        WidgetSnapshot.saveLocalCache(v)
         return v
     }
 }
