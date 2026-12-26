@@ -4,20 +4,20 @@ import ImageIO
 import WidgetKit
 
 @MainActor enum WidgetBridge {
-    static var extensionPresent: Bool {
+    static let extensionPresent: Bool = {
         guard let folder = Bundle.main.builtInPlugInsURL, let urls = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return false }
         return urls.contains { url in
             guard url.pathExtension == "appex", let bundle = Bundle(url: url), let extensionInfo = bundle.object(forInfoDictionaryKey: "NSExtension") as? [String: Any] else { return false }
             return extensionInfo["NSExtensionPointIdentifier"] as? String == "com.apple.widgetkit-extension"
         }
-    }
-    static var sharedDataAvailable: Bool { WidgetSnapshot.storageURL != nil }
+    }()
+    static var sharedDataAvailable: Bool { extensionPresent && WidgetSnapshot.storageURL != nil }
     static func refresh(_ store: UniverseStore) { save(store, forceReload: true) }
 
     static var setupIssue: String? {
         guard extensionPresent else { return "Keep AsechkaWidgets when signing the app." }
         guard sharedDataAvailable else {
-            return "The iPhone app and AsechkaWidgets need the same App Group when signed. The in-app preview works without it."
+            return "Preview only. Re-sign Asechka and AsechkaWidgets with the same team and enable \(WidgetSnapshot.group) in both profiles."
         }
         return nil
     }
@@ -25,15 +25,19 @@ import WidgetKit
     // Re-publish even when the content hash is unchanged, including after a re-sign.
     static func refreshBackgrounds(_ store: UniverseStore) -> String? {
         guard store.unlocked, !store.requiresCode, !store.isFixture else { return "Unlock Asechka first." }
-        guard let groupURL = WidgetSnapshot.sharedContainer else { return setupIssue }
+        if let issue = setupIssue { return issue }
+        guard let groupURL = WidgetSnapshot.sharedContainer else { return "Shared widget storage is unavailable. Try again after unlocking your iPhone." }
         do {
             try WidgetSnapshot.publishBackgrounds(to: groupURL, style: WidgetSnapshot.loadStyleConfig(),
                                                 read: WidgetSnapshot.loadExactBackgroundData(for:))
         } catch {
             return "Couldn’t copy the background to shared storage. Check available space and retry."
         }
-        refresh(store)
-        return setupIssue
+        if store.canShareWithWatch, let token = WidgetSnapshot.loadWidgetToken(),
+           WatchSnapshot.matches(token, actor: store.actor) {
+            WidgetSnapshot.saveWidgetToken(token)
+        }
+        return save(store, forceReload: true)
     }
 
     private static var previous: Data?
@@ -105,8 +109,9 @@ import WidgetKit
         return value
     }
 
-    static func save(_ store: UniverseStore, forceReload: Bool = false) {
-        guard store.unlocked, !store.isFixture else { return }
+    @discardableResult
+    static func save(_ store: UniverseStore, forceReload: Bool = false) -> String? {
+        guard store.unlocked, !store.isFixture else { return nil }
         let activeActor = store.actor.isEmpty ? "asnat" : store.actor
         let style = WidgetSnapshot.loadStyleConfig()
         let hasLocalBg = WidgetSnapshot.hasCustomBackground(for: nil) || (0..<10).contains { WidgetSnapshot.hasCustomBackground(for: $0) }
@@ -118,14 +123,21 @@ import WidgetKit
         }
         var value = makeSnapshot(from: store)
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-        guard let comparison = try? encoder.encode(value), forceReload || comparison != previous else { return }
-        previous = comparison
+        guard let comparison = try? encoder.encode(value) else { return "Couldn’t prepare the widget data." }
+        guard forceReload || comparison != previous else { return nil }
         value.saved = Date().timeIntervalSince1970
         if store.canShareWithWatch {
             WatchSession.pushSnapshot(value, token: WidgetSnapshot.loadWidgetToken())
         }
         WidgetSnapshot.saveLocalCache(value)
-        if let url = WidgetSnapshot.storageURL, let data = try? encoder.encode(value) { try? data.write(to: url, options: .atomic) }
+        if let url = WidgetSnapshot.storageURL {
+            do {
+                try encoder.encode(value).write(to: url, options: .atomic)
+            } catch {
+                return "Couldn’t write the shared widget data. Check available space and retry."
+            }
+        }
+        previous = comparison
         if forceReload || Date().timeIntervalSince(lastReload) >= 30 {
             reload?.cancel(); reload = nil
             lastReload = Date()
@@ -138,6 +150,7 @@ import WidgetKit
                 reload = nil
             }
         }
+        return nil
     }
 
     static func clear() {

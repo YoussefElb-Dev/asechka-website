@@ -104,18 +104,38 @@ struct WidgetSnapshot: Codable {
         backgroundDim = try c.decodeIfPresent(Double.self, forKey: .backgroundDim) ?? 0.42
     }
 
-    // Files and defaults must resolve to the SAME group after a signer renames it.
-    private static let sharing: (name: String, url: URL)? = {
-        var groups = [group]
-        // Sideload signers may rename the requested group. Read only this bundle's profile;
-        // iOS still decides which containers the signed app/extension may access.
-        if let profile = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
-           let data = try? Data(contentsOf: profile) {
-            groups += provisionedGroups(in: data)
+    // A profile lists what the signer can request. Only iOS can grant a container.
+    // Both processes use the containing app ID, never the .widgets bundle ID.
+    static func groupCandidates(phoneID: String?, phone: [String]?, widget: [String]?) -> [String] {
+        var preferred = [group]
+        if let id = phoneID, !id.isEmpty, !id.contains("*") { preferred.append("group." + id) }
+        // Store installs and some signers omit embedded profiles. In that case
+        // the system container lookup still works for a known identifier.
+        guard let known = phone ?? widget else { return preferred }
+        let common = Set(known).intersection(widget ?? known)
+        let matches = common.filter { $0.hasPrefix("group.") && $0.contains(".app.asechka.") && !$0.contains("*") }
+        let first = (phone != nil && widget != nil) ? preferred.filter { common.contains($0) } : preferred
+        return first + matches.subtracting(preferred).sorted()
+    }
+
+    private static let candidates: [String] = {
+        let main = Bundle.main.bundleURL
+        let isWidget = main.pathExtension == "appex"
+        let app = isWidget ? main.deletingLastPathComponent().deletingLastPathComponent() : main
+        let widget = isWidget ? main : app.appendingPathComponent("PlugIns/AsechkaWidgets.appex")
+        func groups(_ bundle: URL) -> [String]? {
+            guard let data = try? Data(contentsOf: bundle.appendingPathComponent("embedded.mobileprovision")) else { return nil }
+            return profileGroups(in: data)
         }
-        for name in groups {
-            if let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: name),
-               FileManager.default.isWritableFile(atPath: url.path) {
+        return groupCandidates(phoneID: Bundle(url: app)?.bundleIdentifier,
+                               phone: groups(app), widget: groups(widget))
+    }()
+
+    // A failed directory permission preflight used to disable sharing for the
+    // lifetime of the process. Ask iOS for the URL and handle actual write errors.
+    private static let sharing: (name: String, url: URL)? = {
+        for name in candidates {
+            if let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: name) {
                 return (name, url)
             }
         }
@@ -332,7 +352,7 @@ struct WidgetSnapshot: Codable {
         return .standard
     }
 
-    static func provisionedGroups(in data: Data) -> [String] {
+    private static func profileGroups(in data: Data) -> [String]? {
         var payload = data
         if let start = data.range(of: Data("<plist".utf8)),
            let end = data.range(of: Data("</plist>".utf8)),
@@ -341,9 +361,13 @@ struct WidgetSnapshot: Codable {
         }
         guard let raw = try? PropertyListSerialization.propertyList(from: payload, options: [], format: nil),
               let profile = raw as? [String: Any],
-              let entitlements = profile["Entitlements"] as? [String: Any],
-              let groups = entitlements["com.apple.security.application-groups"] as? [String] else { return [] }
-        return Array(Set(groups.filter { $0.hasPrefix("group.") && $0.contains("app.asechka.") && !$0.contains("*") })).sorted()
+              let entitlements = profile["Entitlements"] as? [String: Any] else { return nil }
+        return entitlements["com.apple.security.application-groups"] as? [String] ?? []
+    }
+
+    static func provisionedGroups(in data: Data) -> [String] {
+        guard let groups = profileGroups(in: data) else { return [] }
+        return groupCandidates(phoneID: nil, phone: groups, widget: groups)
     }
 
     static var preview: Self {
@@ -431,7 +455,22 @@ struct WidgetSnapshot: Codable {
         return fallback
     }
 
+    // Only a real extension timeline can acknowledge a shared snapshot.
+    private static let readKey = "asechka.widget.snapshot-read-build"
+    private static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "" }
+    static var didReadSnapshot: Bool {
+        sharedContainer != nil && !build.isEmpty && sharedDefaults.string(forKey: readKey) == build
+    }
+
+    #if WIDGET_EXTENSION
+    static func recordSnapshotRead() {
+        guard sharedContainer != nil, !didReadSnapshot else { return }
+        sharedDefaults.set(build, forKey: readKey)
+    }
+    #endif
+
     static func clearLocalCache() {
+        sharedDefaults.removeObject(forKey: readKey)
         UserDefaults.standard.removeObject(forKey: "asechka.widget.cached")
         sharedDefaults.removeObject(forKey: "asechka.widget.cached")
     }

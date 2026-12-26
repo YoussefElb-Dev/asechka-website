@@ -183,7 +183,7 @@ jobs:
           cp -R build/Build/Products/Release-iphoneos/Asechka.app package/Payload/
           # Preserve requested shared-data entitlements for the sideload signer to inspect.
           # These ad-hoc signatures still require Apple-ID signing before device installation.
-          codesign --force --sign - --entitlements Widgets/Widgets.entitlements package/Payload/Asechka.app/PlugIns/AsechkaWidgets.appex
+          codesign --force --sign - --entitlements Asechka.entitlements package/Payload/Asechka.app/PlugIns/AsechkaWidgets.appex
           WATCH_APP=package/Payload/Asechka.app/Watch/AsechkaWatch.app
           test -d "$WATCH_APP"
           codesign --force --sign - "$WATCH_APP"
@@ -195,7 +195,8 @@ jobs:
           python3 ../../tools/verify-ipa.py Asechka-iPhone.ipa
           python3 ../../tools/verify-games.py --ipa Asechka-iPhone.ipa
           shasum -a 256 Asechka-iPhone.ipa > Asechka-iPhone.ipa.sha256
-          printf '%s\n' 'Native iOS 17+ device build prepared for sideload signing; the ad-hoc IPA is NOT device-installable until signed and provisioned by a sideload tool. In Sideloadly leave Remove App Extensions (Plug-ins) UNCHECKED and keep AsechkaWidgets. Keep Watch/AsechkaWatch.app. Sign and provision the iPhone app, widget and watchOS 9+ companion with a tool that supports all three. If the phone bundle ID changes, update WKCompanionAppBundleIdentifier to match. Install using the same Apple ID/bundle ID, then open Asechka once before searching Add Widget. Messages > Our home-screen widgets reports missing extensions or shared data. Both targets need the same provisioned App Group for personal counts. Signing capabilities depend on your Apple account/profile. This workflow does not upload to TestFlight.' > INSTALL.txt
+          cp ../../tools/verify-ipa.py .
+          cp ../INSTALL.txt .
           printf '%s\n' "$GITHUB_SHA" > SOURCE.txt
           cat INSTALL.txt >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
@@ -205,6 +206,7 @@ jobs:
             mobile/ios/package/*.ipa
             mobile/ios/package/*.sha256
             mobile/ios/package/INSTALL.txt
+            mobile/ios/package/verify-ipa.py
             mobile/ios/package/SOURCE.txt
           retention-days: 5
       - uses: actions/upload-artifact@v4

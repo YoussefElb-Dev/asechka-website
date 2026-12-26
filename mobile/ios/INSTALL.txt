@@ -1,0 +1,23 @@
+Asechka for iPhone (iOS 17+) • Signing and widget setup
+
+1. Sign the IPA with your Apple team before installing. For an update, keep
+   the same Apple account and bundle IDs. Keep AsechkaWidgets.appex and
+   Watch/AsechkaWatch.app. In Sideloadly leave Remove App Extensions (Plug-ins)
+   unchecked. If the phone bundle ID changes, its Watch companion must match.
+
+2. Both the phone and AsechkaWidgets need group.app.asechka.shared in their
+   signatures and provisioning profiles. A matching Asechka group renamed by
+   the signer also works. If the signer strips App Groups or gives each target
+   its own group, use Xcode with the same team and App Group on both targets.
+   The Watch app needs its own provisioning profile and uses WatchConnectivity.
+
+3. If your signer exports a signed IPA, check it locally with Python 3.
+   On Windows, run  py verify-ipa.py --signed "path-to-signed.ipa"
+   On macOS, run    python3 verify-ipa.py --signed "path-to-signed.ipa"
+   This checks metadata. The supplied IPA has preparation signatures and will
+   fail --signed until your Apple profiles have been applied.
+
+4. Install, sign in and select your profile. Add an Asechka Home Screen widget.
+   In Messages > Our home-screen widgets, tap Refresh & sync widgets. Reopen
+   that page after iOS updates the widget. Look for “Home Screen widget read
+   shared data”. The in-app preview works independently of App Groups.

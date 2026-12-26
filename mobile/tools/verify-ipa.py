@@ -1,8 +1,57 @@
 """Verify the phone, WidgetKit extension, and paired watchOS device app."""
 import argparse
+from datetime import datetime, timezone
 import plistlib
 import struct
 import zipfile
+
+GROUPS = "com.apple.security.application-groups"
+DEFAULT_GROUP = "group.app.asechka.shared"
+
+
+def profile_entitlements(archive, folder):
+    """Inspect the profile's plist for diagnostics. The device validates the CMS."""
+    path = folder + "embedded.mobileprovision"
+    if path not in archive.namelist():
+        raise ValueError(f"{folder} has no provisioning profile. Check the export after Apple signing.")
+    data = archive.read(path)
+    start = data.find(b"<plist")
+    end = data.find(b"</plist>", start)
+    if start >= 0 and end >= 0:
+        data = data[start:end + 8]
+    profile = plistlib.loads(data)
+    expires = profile.get("ExpirationDate")
+    if not expires or expires.replace(tzinfo=timezone.utc) <= datetime.now(timezone.utc):
+        raise ValueError(f"{folder} needs an unexpired provisioning profile")
+    return profile["Entitlements"]
+
+
+def signed_group(targets):
+    """Match both actual claims against their respective profile allowlists."""
+    teams = set()
+    groups = set()
+    for bundle, signed, allowed in targets:
+        team = signed.get("com.apple.developer.team-identifier")
+        if not team or team != allowed.get("com.apple.developer.team-identifier"):
+            raise ValueError(f"{bundle} has a missing or mismatched signing team")
+        teams.add(team)
+        identity = signed.get("application-identifier", "")
+        if identity.partition(".")[2] != bundle or identity != allowed.get("application-identifier"):
+            raise ValueError(f"{bundle} needs its own matching App ID and profile")
+        claimed = signed.get(GROUPS, [])
+        if not isinstance(claimed, list) or len(claimed) != 1:
+            raise ValueError(f"{bundle} must be signed with one shared Asechka App Group")
+        group = claimed[0]
+        if group not in allowed.get(GROUPS, []):
+            raise ValueError(f"{bundle} profile does not allow its signed App Group")
+        if not group.startswith("group.") or "*" in group or (
+            ".app.asechka." not in group and group != "group." + targets[0][0]
+        ):
+            raise ValueError(f"{bundle} uses an unrecognized widget group")
+        groups.add(group)
+    if len(teams) != 1 or len(groups) != 1:
+        raise ValueError("Sign Asechka and AsechkaWidgets with the same team and App Group")
+    return groups.pop()
 
 def entitlements(executable):
     """Read the XML entitlement slot from a prepared Mach-O code signature."""
@@ -54,11 +103,16 @@ def check_watch_binary(binary):
 
 parser = argparse.ArgumentParser()
 parser.add_argument("ipa")
+parser.add_argument("--signed", action="store_true", help="Require embedded Apple profiles for the phone and widget")
 args = parser.parse_args()
+if not __debug__:
+    parser.error("Run Python without -O so all archive checks are enabled")
 with zipfile.ZipFile(args.ipa) as archive:
     assert archive.testzip() is None, "Damaged IPA archive"
     app = "Payload/Asechka.app/"
     extension = app + "PlugIns/AsechkaWidgets.appex/"
+    if extension + "Info.plist" not in archive.namelist():
+        parser.error("Missing AsechkaWidgets.appex. Keep app extensions when signing.")
     parent = plistlib.loads(archive.read(app + "Info.plist"))
     widget = plistlib.loads(archive.read(extension + "Info.plist"))
     companion = app + "Watch/AsechkaWatch.app/"
@@ -74,12 +128,28 @@ with zipfile.ZipFile(args.ipa) as archive:
     for key in ("CFBundleVersion", "CFBundleShortVersionString"):
         assert widget[key] == parent[key], "App/extension versions must match"
         assert watch[key] == parent[key], "Watch and iPhone versions must match"
+    targets = []
     for folder, info in ((app, parent), (extension, widget)):
         assert info.get("CFBundleName") and info.get("CFBundleExecutable")
         executable = archive.read(folder + info["CFBundleExecutable"])
         magic, cpu, _, kind = struct.unpack_from("<4I", executable)
         assert magic == 0xFEEDFACF and cpu == 0x100000C and kind == 2, "Expected a real arm64 device executable"
         assert len(executable) > 16384, "Empty extension executable"
-        assert "group.app.asechka.shared" in entitlements(executable).get("com.apple.security.application-groups", []), "Shared-data permission missing from app or extension"
+        signed = entitlements(executable)
+        if args.signed:
+            try:
+                targets.append((info["CFBundleIdentifier"], signed, profile_entitlements(archive, folder)))
+            except (ValueError, KeyError, plistlib.InvalidFileException) as error:
+                parser.error(str(error))
+        elif signed.get(GROUPS) != [DEFAULT_GROUP]:
+            parser.error(f"{folder} must request {DEFAULT_GROUP} for packaging. For a re-signed export use --signed.")
+    if args.signed:
+        try:
+            group = signed_group(targets)
+        except ValueError as error:
+            parser.error(str(error))
+        print(f"Both signatures and profile allowlists agree on {group}. Device validation still required.")
+    else:
+        print(f"Both targets request {DEFAULT_GROUP}. Run --signed on the final export to check provisioning.")
     assert b"WidgetKit.framework" in archive.read(extension + widget["CFBundleExecutable"])
     print("Verified iPhone, WidgetKit and watchOS device binaries, matching versions and bundle IDs.")

@@ -25,6 +25,21 @@ import Foundation
             }
         }
         precondition(WidgetSnapshot.provisionedGroups(in:Data("invalid profile".utf8)).isEmpty)
+        let canonical = WidgetSnapshot.group
+        let phoneOnly = "group.app.asechka.aaa"
+        let widgetOnly = "group.app.asechka.ios.widgets.EXAMPLETEAM"
+        func candidates(_ phone: [String]?, _ widget: [String]?) -> [String] {
+            WidgetSnapshot.groupCandidates(phoneID: "app.asechka.ios.EXAMPLETEAM", phone: phone, widget: widget)
+        }
+        precondition(candidates(nil, nil) == [canonical, renamed])
+        precondition(candidates([canonical, renamed], [renamed, canonical]) == [canonical, renamed])
+        precondition(candidates([phoneOnly, renamed], [widgetOnly, renamed]) == [renamed])
+        precondition(candidates([canonical], [widgetOnly]).isEmpty)
+        precondition(candidates([canonical], []).isEmpty)
+        precondition(candidates(["group.unrelated"], ["group.unrelated"]).isEmpty)
+        precondition(candidates([renamed], nil).contains(renamed))
+        precondition(WidgetSnapshot.preview.saved > 0)
+        print("PASS paired profiles, stripped group, mismatched groups, missing profiles and local preview")
         try checkBackgrounds()
         print("PASS: \(checked+1) widget profile checks, including the renamed group observed on the iPhone.")
     }

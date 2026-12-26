@@ -442,6 +442,12 @@ struct WidgetGallery:View {
                 .font(.subheadline).accessibilityIdentifier("widget-data-status")
             if let issue = WidgetBridge.setupIssue {
                 Text(issue).font(.caption).foregroundColor(Palette.muted)
+            } else if WidgetSnapshot.didReadSnapshot {
+                Label("Home Screen widget read shared data", systemImage: "checkmark.circle")
+                    .font(.caption).foregroundColor(Palette.purple)
+            } else {
+                Text("Waiting for a Home Screen widget to read shared data. Add one, then reopen this page to check.")
+                    .font(.caption).foregroundColor(Palette.muted)
             }
             Button {
                 Touch.tap()

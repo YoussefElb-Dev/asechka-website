@@ -108,6 +108,9 @@ struct UniverseProvider: AppIntentTimelineProvider {
 
     func timeline(for configuration: AsechkaWidgetIntent, in context: Context) async -> Timeline<UniverseEntry> {
         let initial = WidgetSnapshot.load()
+        #if WIDGET_EXTENSION
+        if !context.isPreview, initial.saved > 0 { WidgetSnapshot.recordSnapshotRead() }
+        #endif
         let resolved = await Self.fetchRemoteSnapshot(kind: kind, viewer: configuration.viewer, fallback: initial)
         let snapshot = resolved.snapshot
         if !context.isPreview, snapshot.saved > 0, let bytes = resolved.backgroundData,
