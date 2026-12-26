@@ -233,7 +233,7 @@ final class HomeExtras {
     heart.setBackground(u.shape(Ui.PALE, 22, 0x1a6b5cb5));
     heart.setPadding(u.dp(14), u.dp(11), u.dp(14), u.dp(11));
     LinearLayout summary = u.column();
-    summary.setMinimumHeight(u.dp(48));
+    summary.setMinimumHeight(u.dp(32));
     summary.setGravity(Gravity.CENTER_HORIZONTAL);
     LinearLayout statsLine = u.row(8);
     statsLine.setGravity(Gravity.CENTER);
@@ -277,7 +277,7 @@ final class HomeExtras {
     send.setElevation(0);
     send.setContentDescription("Send a heart to " + partner());
     send.setOnClickListener(v -> send(v, ""));
-    LinearLayout.LayoutParams sendParams = new LinearLayout.LayoutParams(-1, -2);
+    LinearLayout.LayoutParams sendParams = new LinearLayout.LayoutParams(-1, u.dp(46));
     sendParams.setMargins(u.dp(4), u.dp(8), u.dp(4), 0);
     heart.addView(send, sendParams);
     sendState = u.text("", 12, Ui.PURPLE);

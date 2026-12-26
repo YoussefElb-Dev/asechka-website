@@ -5,6 +5,9 @@ import {readFile} from 'node:fs/promises';
 import {APP_VERSION} from '../server/health-api.js';
 const text = path=>readFile(new URL('../'+path,import.meta.url),'utf8');
 const sw = await text('dist/sw.js');
+const home = await text('dist/index.html');
+const iosHeart = await text('mobile/ios/Sources/HeartRain.swift');
+const androidHome = await text('mobile/android/app/src/main/java/app/asechka/android/HomeExtras.java');
 function worker() {
   const handlers={},removed=[],writes=[],notices=[];
   const caches={keys:async()=>['asechka-shell-v331','asechka-shell-v332','other-app','asechka-shell-v333'],delete:async k=>removed.push(k),open:async()=>({put:async r=>writes.push(r.url),match:async()=>null}),match:async()=>null};
@@ -27,10 +30,19 @@ test('Lock-screen previews do not disclose a private note by default',async()=>{
   assert.equal(w.notices.length,1);assert.doesNotMatch(JSON.stringify(w.notices),/Personal message text|A personal title/);
   assert.equal(w.notices[0].body.data.url,'/together.html');
 });
-test('3.3.1 native targets, alternate Android build and health agree on release 66',async()=>{
+test('3.3.1 native targets, alternate Android build and health agree on release 67',async()=>{
   const [ios,android,win]=await Promise.all(['mobile/ios/project.yml','mobile/android/app/build.gradle','mobile/android/build.ps1'].map(text));
   assert.equal(APP_VERSION,'3.3.1');assert.equal(ios.match(/MARKETING_VERSION:\s*'([^']+)'/)[1],APP_VERSION);
-  assert.equal(ios.match(/CURRENT_PROJECT_VERSION:\s*'(\d+)'/)[1],'66');
-  assert.equal(android.match(/versionName\s+'([^']+)'/)[1],APP_VERSION);assert.equal(android.match(/versionCode\s+(\d+)/)[1],'66');
-  assert.ok(win.includes("'--version-code','66','--version-name','3.3.1'"));
+  assert.equal(ios.match(/CURRENT_PROJECT_VERSION:\s*'(\d+)'/)[1],'67');
+  assert.equal(android.match(/versionName\s+'([^']+)'/)[1],APP_VERSION);assert.equal(android.match(/versionCode\s+(\d+)/)[1],'67');
+  assert.ok(win.includes("'--version-code','67','--version-name','3.3.1'"));
+});
+test('classic heart controls remain visible across web and native Home surfaces',async()=>{
+  assert.match(home,/class="thinking-heart"[^>]*data-send-heart/);
+  assert.match(home,/class="heart-vibes"[^>]*data-heart-vibes/);
+  assert.doesNotMatch(home,/class="heart-extras"/);
+  assert.ok(iosHeart.includes('HeartRain.shared.emit(at:anchor)'));
+  assert.ok(iosHeart.includes('Image(systemName:"heart.fill")'));
+  assert.ok(androidHome.includes('u.button("Send a heart"'));
+  assert.ok(androidHome.includes('new LinearLayout.LayoutParams(-1, u.dp(46))'));
 });

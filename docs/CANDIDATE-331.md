@@ -1,4 +1,4 @@
-# Asechka 3.3.1 (66) · QA candidate
+# Asechka 3.3.1 (67) · QA candidate
 
 The website lives in `dist/`; it is authored source, not a disposable build output. Use Node 22, install with `npm ci --ignore-scripts`, run `npm test` and `npm run test:browser` with local Chrome. Set `ASECHKA_PLAYWRIGHT_CORE=playwright-core` for the extra interactive tests. A local web server is not the complete Worker environment. Never test writes against production data. Use a dedicated disposable Redis database for `GAMES_TEST_REDIS_URL`.
 

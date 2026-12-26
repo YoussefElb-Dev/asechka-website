@@ -119,10 +119,8 @@ struct HomeHub:View {
             .padding(.horizontal,4)
             digestBanner
             heartCard
-            dailyPromptCard
             vibeRow
-            let cameraLayout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing:10)) : AnyLayout(HStackLayout(spacing:10))
-            cameraLayout {
+            HStack(spacing:10) {
                 Button { filmCamera=true;Touch.tap() } label: {
                     VStack(alignment:.leading,spacing:8){
                         HStack{
@@ -190,16 +188,17 @@ struct HomeHub:View {
             }
             .fixedSize(horizontal:false,vertical:true)
             pinnedJarCard
+            dailyPromptCard
             sinceCard
             monthlyRecapCard
             momentSongCard
             if !universe.throwbackText.isEmpty { throwbackCard }
             chosenWidgetsSection
-            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:7),count:textSize.isAccessibilitySize ? 1:2),spacing:7){ForEach(routes.indices,id:\.self){index in
+            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:7),count:2),spacing:7){ForEach(routes.indices,id:\.self){index in
                 let route=routes[index]
-                Button{Touch.tap();open(BookRoute(personal:route.3,chapter:route.4))}label:{Label(route.0,systemImage:route.2).font(.system(size:12,weight:.medium)).foregroundColor(Palette.purple).multilineTextAlignment(.center).frame(maxWidth:.infinity,minHeight:44).padding(.horizontal,5).background(Palette.surface,in:RoundedRectangle(cornerRadius:16,style:.continuous)).overlay(RoundedRectangle(cornerRadius:16,style:.continuous).stroke(Palette.purple.opacity(0.09),lineWidth:1))}.accessibilityLabel(route.0).accessibilityHint(route.1)
+                Button{Touch.tap();open(BookRoute(personal:route.3,chapter:route.4))}label:{Label(route.0,systemImage:route.2).font(.system(size:12,weight:.medium)).foregroundColor(Palette.purple).multilineTextAlignment(.center).frame(maxWidth:.infinity,minHeight:44).padding(.horizontal,5).background(.white,in:RoundedRectangle(cornerRadius:16,style:.continuous)).overlay(RoundedRectangle(cornerRadius:16,style:.continuous).stroke(Palette.purple.opacity(0.09),lineWidth:1))}.accessibilityLabel(route.0).accessibilityHint(route.1)
             }}
-            HomeLocationCard(model:universe.liveLocation,onNudge:{Touch.tap(true);do{try universe.sendNudge();universe.showToast(universe.online ? "Sending" : "Waiting for connection")}catch{universe.error=error.localizedDescription}})
+            HomeLocationCard(model:universe.liveLocation,onNudge:{Touch.tap(true);HeartRain.shared.burst(from:CGPoint(x:UIScreen.main.bounds.midX,y:220));do{try universe.sendNudge();universe.showToast("Nudge sent to \(universe.partner) 💫")}catch{universe.error=error.localizedDescription}})
         }
         .sheet(item:$bestDay) { day in
             NavigationStack {
