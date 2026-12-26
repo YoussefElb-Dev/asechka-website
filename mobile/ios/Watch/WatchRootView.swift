@@ -2,7 +2,7 @@ import SwiftUI
 
 struct WatchRootView: View {
     @StateObject private var link = WatchLink.shared
-    @Environment(.scenePhase) private var phase
+    @Environment(\.scenePhase) private var phase
     @State private var heartPulse = false
     private var streak: SharedHeartStreak { SharedHeartStreak.calculate(link.snapshot.ledger, today: link.snapshot.day.isEmpty ? SharedHeartStreak.day() : link.snapshot.day) }
     private var todayMine: Int { link.snapshot.actor == "asnat" ? link.snapshot.todayAsnat : link.snapshot.todayYoussef }
