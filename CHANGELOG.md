@@ -4,6 +4,7 @@ All notable releases for Asechka (Web, Cloudflare Worker, iPhone, and Android).
 
 ## [3.3.1] - Candidate
 
+- Expanded the embedded Apple Watch companion with the classic heart-led action, live heart and streak status, partner mood/status, pinned note, independent signed heart sending and clearer phone-link feedback.
 - Restored the earlier heart-led Home presentation across web, iPhone and Android, including the classic heart capsule, visible heart controls and floating heart feedback. Kept the newer sync, retry, accessibility, Date Night and backup behavior underneath the restored UI.
 - Removed dark mode everywhere: the web theme toggle and Dark Lavender stylesheet rules, the iOS Appearance setting (the app is always light), and Android forced-dark. One soft blue/lavender look on every screen.
 - Repair the Home letter and motion controls, phone-width layouts and search destinations. Keep pending changes visible and preserve the daily question across reconnects.

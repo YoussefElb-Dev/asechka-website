@@ -30,12 +30,24 @@ test('Lock-screen previews do not disclose a private note by default',async()=>{
   assert.equal(w.notices.length,1);assert.doesNotMatch(JSON.stringify(w.notices),/Personal message text|A personal title/);
   assert.equal(w.notices[0].body.data.url,'/together.html');
 });
-test('3.3.1 native targets, alternate Android build and health agree on release 67',async()=>{
+test('3.3.1 native targets, alternate Android build and health agree on release 68',async()=>{
   const [ios,android,win]=await Promise.all(['mobile/ios/project.yml','mobile/android/app/build.gradle','mobile/android/build.ps1'].map(text));
   assert.equal(APP_VERSION,'3.3.1');assert.equal(ios.match(/MARKETING_VERSION:\s*'([^']+)'/)[1],APP_VERSION);
-  assert.equal(ios.match(/CURRENT_PROJECT_VERSION:\s*'(\d+)'/)[1],'67');
-  assert.equal(android.match(/versionName\s+'([^']+)'/)[1],APP_VERSION);assert.equal(android.match(/versionCode\s+(\d+)/)[1],'67');
-  assert.ok(win.includes("'--version-code','67','--version-name','3.3.1'"));
+  assert.equal(ios.match(/CURRENT_PROJECT_VERSION:\s*'(\d+)'/)[1],'68');
+  assert.equal(android.match(/versionName\s+'([^']+)'/)[1],APP_VERSION);assert.equal(android.match(/versionCode\s+(\d+)/)[1],'68');
+  assert.ok(win.includes("'--version-code','68','--version-name','3.3.1'"));
+});
+test('Apple Watch companion is embedded and retains the classic heart action',async()=>{
+  const [project,app,root,link]=await Promise.all([
+    text('mobile/ios/project.yml'),text('mobile/ios/Watch/Info.plist'),
+    text('mobile/ios/Watch/WatchRootView.swift'),text('mobile/ios/Watch/WatchLink.swift')
+  ]);
+  assert.match(project,/target: AsechkaWatch/);
+  assert.ok(project.includes('target: AsechkaWatch'));
+  assert.match(app,/WKCompanionAppBundleIdentifier/);
+  assert.match(root,/Send a heart/);
+  assert.ok(link.includes('Heart link ready'));
+  assert.match(link,/X-Asechka-Widget-Token/);
 });
 test('classic heart controls remain visible across web and native Home surfaces',async()=>{
   assert.match(home,/class="thinking-heart"[^>]*data-send-heart/);

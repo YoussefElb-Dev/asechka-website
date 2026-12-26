@@ -1,6 +1,6 @@
 # For Asechka
 
-**Current QA candidate:** [3.3.1 (67) build and validation notes](docs/CANDIDATE-331.md). Minimum iOS 17 or Android 6 (API 23). Earlier setup and release notes below are historical; do not assume GitHub visibility or bundled starter content.
+**Current QA candidate:** [3.3.1 (68) build and validation notes](docs/CANDIDATE-331.md). Minimum iOS 17 or Android 6 (API 23). Earlier setup and release notes below are historical; do not assume GitHub visibility or bundled starter content.
 
 ## Production & free-tier architecture · 3.2.0
 

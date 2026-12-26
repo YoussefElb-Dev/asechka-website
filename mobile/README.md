@@ -1,6 +1,6 @@
-# Asechka native apps — 3.3.1 (67)
+# Asechka native apps — 3.3.1 (68)
 
-**Current QA candidate:** [3.3.1 (67) build and validation notes](../docs/CANDIDATE-331.md). Minimum iOS 17 or Android 6 (API 23). Earlier setup and release notes below are historical; do not assume GitHub visibility or bundled starter content.
+**Current QA candidate:** [3.3.1 (68) build and validation notes](../docs/CANDIDATE-331.md). Minimum iOS 17 or Android 6 (API 23). Earlier setup and release notes below are historical; do not assume GitHub visibility or bundled starter content.
 
 Six matching, horizontal Home Screen widgets show quotes, your hearts, both people's totals and last-sent times, today's hearts, together time, and streak/lives. See [widget setup and validation](WIDGETS.md), including the Sideloadly extension settings and the current iPhone test status.
 
