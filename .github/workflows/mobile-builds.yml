@@ -113,7 +113,7 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "output/$APK_NAME"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "output/$APK_NAME" > output/APK-info.txt
           if "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump resources "output/$APK_NAME" | grep -q 'type ?1'; then
-            echo 'Broken resources.arsc detected (type ?1) — aborting unparseable APK!' >&2
+            echo 'Broken resources.arsc detected (type ?1) â€” aborting unparseable APK!' >&2
             exit 1
           fi
           python3 mobile/tools/verify-games.py --apk "output/$APK_NAME" --badging output/APK-info.txt
@@ -168,9 +168,13 @@ jobs:
         run: |
           swiftc mobile/ios/SharedWidgets/WidgetSnapshot.swift mobile/ios/Sources/SharedHeartStreak.swift mobile/tools/WidgetProfileChecks.swift -o "$RUNNER_TEMP/widget-profile-checks"
           "$RUNNER_TEMP/widget-profile-checks"
+      - name: Check Watch snapshot and heart responses with fixtures
+        run: |
+          swiftc mobile/ios/SharedWatch/WatchSnapshot.swift mobile/tools/WatchSnapshotChecks.swift -o "$RUNNER_TEMP/watch-checks"
+          "$RUNNER_TEMP/watch-checks"
       - name: Build the iPhone app
         working-directory: mobile/ios
-        run: xcodebuild -project Asechka.xcodeproj -scheme Asechka -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log
+        run: xcodebuild -project Asechka.xcodeproj -scheme Asechka -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log
         shell: bash --noprofile --norc -e -o pipefail {0}
       - name: Package IPA for signing by a sideloading tool
         working-directory: mobile/ios
@@ -180,8 +184,10 @@ jobs:
           # Preserve requested shared-data entitlements for the sideload signer to inspect.
           # These ad-hoc signatures still require Apple-ID signing before device installation.
           codesign --force --sign - --entitlements Widgets/Widgets.entitlements package/Payload/Asechka.app/PlugIns/AsechkaWidgets.appex
-          WATCH_APP=$(find package/Payload/Asechka.app -type d -name 'AsechkaWatch.app' | head -1)
-          if [ -n "$WATCH_APP" ]; then codesign --force --sign - "$WATCH_APP"; fi
+          WATCH_APP=package/Payload/Asechka.app/Watch/AsechkaWatch.app
+          test -d "$WATCH_APP"
+          codesign --force --sign - "$WATCH_APP"
+          codesign --verify --strict "$WATCH_APP"
           codesign --force --sign - --entitlements Asechka.entitlements package/Payload/Asechka.app
           codesign --verify --deep --strict package/Payload/Asechka.app
           cd package
@@ -189,7 +195,7 @@ jobs:
           python3 ../../tools/verify-ipa.py Asechka-iPhone.ipa
           python3 ../../tools/verify-games.py --ipa Asechka-iPhone.ipa
           shasum -a 256 Asechka-iPhone.ipa > Asechka-iPhone.ipa.sha256
-          printf '%s\n' 'Native iOS 17+ device build prepared for sideload signing; the ad-hoc IPA is NOT device-installable until signed and provisioned by a sideload tool. In Sideloadly leave Remove App Extensions (Plug-ins) UNCHECKED and keep AsechkaWidgets. Sign both app and extension. Install using the same Apple ID/bundle ID, then open Asechka once before searching Add Widget. Messages > Our home-screen widgets reports missing extensions or shared data. Both targets need the same provisioned App Group for personal counts. Signing capabilities depend on your Apple account/profile. This workflow does not upload to TestFlight.' > INSTALL.txt
+          printf '%s\n' 'Native iOS 17+ device build prepared for sideload signing; the ad-hoc IPA is NOT device-installable until signed and provisioned by a sideload tool. In Sideloadly leave Remove App Extensions (Plug-ins) UNCHECKED and keep AsechkaWidgets. Keep Watch/AsechkaWatch.app. Sign and provision the iPhone app, widget and watchOS 9+ companion with a tool that supports all three. If the phone bundle ID changes, update WKCompanionAppBundleIdentifier to match. Install using the same Apple ID/bundle ID, then open Asechka once before searching Add Widget. Messages > Our home-screen widgets reports missing extensions or shared data. Both targets need the same provisioned App Group for personal counts. Signing capabilities depend on your Apple account/profile. This workflow does not upload to TestFlight.' > INSTALL.txt
           printf '%s\n' "$GITHUB_SHA" > SOURCE.txt
           cat INSTALL.txt >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4

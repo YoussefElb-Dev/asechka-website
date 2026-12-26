@@ -2,7 +2,6 @@ import Foundation
 import UIKit
 import ImageIO
 import WidgetKit
-import WatchConnectivity
 
 @MainActor enum WidgetBridge {
     static var extensionPresent: Bool {
@@ -13,26 +12,8 @@ import WatchConnectivity
         }
     }
     static var sharedDataAvailable: Bool { WidgetSnapshot.storageURL != nil }
-    static func refresh(_ store: UniverseStore) { save(store, forceReload: true); WidgetCenter.shared.reloadAllTimelines(); pushToWatch(store) }
+    static func refresh(_ store: UniverseStore) { save(store, forceReload: true) }
 
-    /// Keeps the watch companion current: the snapshot, plus the signed widget token so the
-    /// watch can send a quick heart on its own.
-    private static var watchSession: WCSession? {
-        WCSession.isSupported() ? WCSession.default : nil
-    }
-
-    private static func pushToWatch(_ store: UniverseStore) {
-        guard let session = watchSession, session.activationState == .activated else { return }
-        var payload: [String: Any] = [:]
-        if let data = try? JSONEncoder().encode(makeSnapshot(from: store)) {
-            payload["snapshot"] = data
-        }
-        if let token = WidgetSnapshot.loadWidgetToken(), !token.isEmpty {
-            payload["token"] = token
-        }
-        guard !payload.isEmpty else { return }
-        try? session.updateApplicationContext(payload)
-    }
     private static var previous: Data?
     private static var lastReload = Date.distantPast
     private static var reload: Task<Void, Never>?
@@ -103,7 +84,7 @@ import WatchConnectivity
     }
 
     static func save(_ store: UniverseStore, forceReload: Bool = false) {
-        guard store.unlocked else { return }
+        guard store.unlocked, !store.isFixture else { return }
         let activeActor = store.actor.isEmpty ? "asnat" : store.actor
         let style = WidgetSnapshot.loadStyleConfig()
         let hasLocalBg = WidgetSnapshot.hasCustomBackground(for: nil) || (0..<10).contains { WidgetSnapshot.hasCustomBackground(for: $0) }
@@ -118,6 +99,9 @@ import WatchConnectivity
         guard let comparison = try? encoder.encode(value), forceReload || comparison != previous else { return }
         previous = comparison
         value.saved = Date().timeIntervalSince1970
+        if store.canShareWithWatch {
+            WatchSession.pushSnapshot(value, token: WidgetSnapshot.loadWidgetToken())
+        }
         WidgetSnapshot.saveLocalCache(value)
         if let url = WidgetSnapshot.storageURL, let data = try? encoder.encode(value) { try? data.write(to: url, options: .atomic) }
         if forceReload || Date().timeIntervalSince(lastReload) >= 30 {
@@ -136,7 +120,9 @@ import WatchConnectivity
     static func clear() {
         reload?.cancel(); reload = nil
         if let url = WidgetSnapshot.storageURL { try? FileManager.default.removeItem(at: url) }
+        WatchSession.clear()
         WidgetSnapshot.clearWidgetToken()
+        WidgetSnapshot.clearLocalCache()
         previous = nil
         lastSyncedActor = ""
         syncedLocalStyleForActor = ""
@@ -227,8 +213,10 @@ import WatchConnectivity
         do {
             let resp = try await store.request("/api/together", body: body)
             if let json = (try? JSONSerialization.jsonObject(with: resp)) as? [String: Any] {
-                if let token = json["widgetToken"] as? String, !token.isEmpty {
+                guard store.canShareWithWatch, store.actor == activeActor else { return nil }
+                if let token = json["widgetToken"] as? String, WatchSnapshot.matches(token, actor: activeActor) {
                     WidgetSnapshot.saveWidgetToken(token)
+                    WatchSession.pushSnapshot(makeSnapshot(from: store), token: token)
                 }
                 if let ws = json["widgetStyle"] as? [String: Any],
                    let rev = ws["revision"] as? Int {

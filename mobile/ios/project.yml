@@ -7,7 +7,7 @@ settings:
   base:
     SWIFT_VERSION: '5.0'
     MARKETING_VERSION: '3.3.1'
-    CURRENT_PROJECT_VERSION: '68'
+    CURRENT_PROJECT_VERSION: '69'
     TARGETED_DEVICE_FAMILY: '1,2'
     CODE_SIGNING_ALLOWED: NO
 targets:
@@ -18,6 +18,7 @@ targets:
       - path: SharedWidgets
       - path: Widgets/AsechkaWidgets.swift
       - path: Sources
+      - path: SharedWatch
       - path: ../shared-test-resources/games-native-layouts.json
         buildPhase: resources
       - path: Resources/default
@@ -62,15 +63,17 @@ targets:
     sources:
       - path: Watch
         excludes: [Info.plist]
-      - path: SharedWidgets/WidgetSnapshot.swift
-      - path: Sources/SharedHeartStreak.swift
+      - path: SharedWatch
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.asechka.ios.watchkitapp
         INFOPLIST_FILE: Watch/Info.plist
         GENERATE_INFOPLIST_FILE: NO
         SKIP_INSTALL: YES
-        TARGETED_DEVICE_FAMILY: '1,2,4'
+        TARGETED_DEVICE_FAMILY: '4'
+        SDKROOT: watchos
+        SUPPORTED_PLATFORMS: watchos watchsimulator
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
   AsechkaTests:
     type: bundle.unit-test
     platform: iOS

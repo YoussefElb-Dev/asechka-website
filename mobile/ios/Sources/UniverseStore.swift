@@ -221,7 +221,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         let saved = vault.read("snapshot:/api/together")
         if let saved, let current = (try? JSONSerialization.jsonObject(with: saved)) as? [String:Any],
            !TogetherSnapshot.accepts(incoming, replacing: current) { return false }
-        if !isFixture, unlocked, !requiresCode, !cookie.isEmpty, let token = incoming["widgetToken"] as? String, !token.isEmpty {
+        if canShareWithWatch, let token = incoming["widgetToken"] as? String, WatchSnapshot.matches(token, actor: actor) {
             WidgetSnapshot.saveWidgetToken(token)
         }
         if saved == data { return false }
@@ -398,6 +398,9 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     private let session:URLSession
     private let monitor=NWPathMonitor()
     private var cookie=""
+    var canShareWithWatch: Bool {
+        !isFixture && unlocked && !locked && !requiresCode && !cookie.isEmpty && ["asnat", "youssef"].contains(actor)
+    }
     private var refreshing=false
     private var syncing=false
     private var prefetching=false
@@ -471,7 +474,12 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
             }
         };monitor.start(queue:DispatchQueue(label:"app.asechka.connection"))
     }
-    func choose(_ value:String){actor=value;if !isFixture {UserDefaults.standard.set(value,forKey:"person")};togetherEtag="";loadNotificationMarkers();loadBookmarks();restore()}
+    func choose(_ value:String) {
+        if !isFixture, actor != value { WidgetBridge.clear() }
+        actor=value
+        if !isFixture { UserDefaults.standard.set(value,forKey:"person") }
+        togetherEtag="";loadNotificationMarkers();loadBookmarks();restore()
+    }
     func loadBookmarks(){bookmarks=Set(vault.value("bookmarks:"+actor,as:[String].self) ?? [])}
     func bookmark(_ post:Post){if !bookmarks.insert(post.key).inserted{bookmarks.remove(post.key)};do{try vault.save("bookmarks:"+actor,Array(bookmarks))}catch{self.error=error.localizedDescription}}
     var visibleQueuedCount: Int { pending.count }
@@ -513,7 +521,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         let (data,response)=try await session.data(for:request)
         guard let http=response as? HTTPURLResponse else{throw URLError(.badServerResponse)}
         guard (200..<300).contains(http.statusCode) else {
-            if http.statusCode==401 {cookie="";togetherEtag="";vault.remove("session");status()}
+            if http.statusCode==401 {WidgetBridge.clear();cookie="";togetherEtag="";vault.remove("session");status()}
             let json=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any]
             throw ServerError(message:json?["error"] as? String ?? "Our connection needs a little moment. Your saved content is here.",status:http.statusCode)
         }
@@ -542,7 +550,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
         guard let http=response as? HTTPURLResponse else{throw URLError(.badServerResponse)}
         if http.statusCode==304 {return (nil,http.value(forHTTPHeaderField:"ETag") ?? etag)}
         guard (200..<300).contains(http.statusCode) else {
-            if http.statusCode==401 {cookie="";togetherEtag="";vault.remove("session");status()}
+            if http.statusCode==401 {WidgetBridge.clear();cookie="";togetherEtag="";vault.remove("session");status()}
             let json=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any]
             throw ServerError(message:json?["error"] as? String ?? "Our connection needs a little moment. Your saved content is here.",status:http.statusCode)
         }

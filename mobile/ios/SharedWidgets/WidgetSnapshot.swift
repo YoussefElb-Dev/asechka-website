@@ -447,6 +447,7 @@ struct WidgetSnapshot: Codable {
 
     static func clearWidgetToken() {
         UserDefaults.standard.removeObject(forKey: widgetTokenDefaultsKey)
+        sharedDefaults.removeObject(forKey: widgetTokenDefaultsKey)
         for dir in assetDirectories {
             let url = dir.appendingPathComponent(widgetTokenFilename)
             try? FileManager.default.removeItem(at: url)
@@ -469,6 +470,11 @@ struct WidgetSnapshot: Codable {
         fallback.backgroundDim = style.dim
         fallback.backgroundRevision = style.revision
         return fallback
+    }
+
+    static func clearLocalCache() {
+        UserDefaults.standard.removeObject(forKey: "asechka.widget.cached")
+        sharedDefaults.removeObject(forKey: "asechka.widget.cached")
     }
 
     static func saveLocalCache(_ value: Self) {

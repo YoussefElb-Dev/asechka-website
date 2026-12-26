@@ -1,6 +1,6 @@
-# Asechka for Android — 3.3.1 (68)
+# Asechka for Android — 3.3.1 (69)
 
-**Current QA candidate:** [3.3.1 (68) build and validation notes](../../docs/CANDIDATE-331.md). Minimum iOS 17 or Android 6 (API 23). Earlier setup and release notes below are historical; do not assume GitHub visibility or bundled starter content.
+**Current QA candidate:** [3.3.1 (69) build and validation notes](../../docs/CANDIDATE-331.md). Minimum iOS 17 or Android 6 (API 23). Earlier setup and release notes below are historical; do not assume GitHub visibility or bundled starter content.
 
 A native Android app for [our live website](https://asechka-website.youssef-elboraei-2010.workers.dev). The main app uses Android views, text inputs, dialogs, image rendering, navigation, and the system photo picker. Version 2.5.0 adds an isolated, locally rendered map WebView (without a JavaScript bridge) and an authenticated embedded time-vault screen shared with the website. Background location collection uses a native foreground service. See [LOCATION-VAULT.md](../../LOCATION-VAULT.md) for consent, permissions, encryption, and together checks.
 

@@ -3,27 +3,123 @@ import SwiftUI
 struct WatchRootView: View {
     @StateObject private var link = WatchLink.shared
     @Environment(\.scenePhase) private var phase
-    @State private var heartPulse = false
-    private var streak: SharedHeartStreak { SharedHeartStreak.calculate(link.snapshot.ledger, today: link.snapshot.day.isEmpty ? SharedHeartStreak.day() : link.snapshot.day) }
-    private var todayMine: Int { link.snapshot.actor == "asnat" ? link.snapshot.todayAsnat : link.snapshot.todayYoussef }
-    private var todayPartner: Int { link.snapshot.actor == "asnat" ? link.snapshot.todayYoussef : link.snapshot.todayAsnat }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isLuminanceReduced) private var dimmed
+    @State private var pulse = false
+
     var body: some View {
         ScrollView {
-            VStack(spacing: 10) {
-                HStack { Text("asechka.").font(.system(size: 15, weight: .bold, design: .rounded)).foregroundStyle(WatchPalette.violet); Spacer(); Button { link.refresh() } label: { Image(systemName: "arrow.clockwise") }.buttonStyle(.plain).accessibilityLabel("Refresh watch data") }
-                Text(link.linkState).font(.system(size: 9, weight: .semibold)).foregroundStyle(link.token == nil ? WatchPalette.muted : WatchPalette.violet).frame(maxWidth: .infinity, alignment: .leading)
-                HStack(spacing: 8) { stat("(todayMine)", "Your hearts", WatchPalette.violet); stat("(todayPartner)", "Their hearts", WatchPalette.pink) }
-                VStack(spacing: 2) { Text("(streak.days)").font(.system(size: 34, weight: .heavy, design: .rounded)).foregroundStyle(WatchPalette.violet); Text(streak.todayComplete ? "days together · today covered ♡" : "days together · send a heart").font(.system(size: 10)).foregroundStyle(WatchPalette.muted).multilineTextAlignment(.center) }.frame(maxWidth: .infinity).padding(.vertical, 8).background(WatchPalette.card, in: RoundedRectangle(cornerRadius: 16))
-                Button { withAnimation(.easeOut(duration: 0.18)) { heartPulse = true }; Task { await link.sendHeart() }; Task { try? await Task.sleep(for: .milliseconds(420)); withAnimation(.easeOut(duration: 0.18)) { heartPulse = false } } } label: { HStack(spacing: 7) { Image(systemName: link.sending ? "heart.circle" : "heart.fill").scaleEffect(heartPulse ? 1.22 : 1); Text(link.sending ? "Sending…" : "Send a heart") }.font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 42).background(WatchPalette.violet, in: Capsule()) }.buttonStyle(.plain).disabled(link.sending).accessibilityLabel("Send a heart").accessibilityValue(link.lastSent)
-                if !link.snapshot.partnerMoodLabel.isEmpty { Text("(link.snapshot.partnerMoodSymbol) (link.snapshot.partnerName): (link.snapshot.partnerMoodLabel)").font(.system(size: 10, weight: .semibold)).foregroundStyle(WatchPalette.violet).multilineTextAlignment(.center) }
-                if !link.snapshot.partnerStatus.isEmpty { Text(link.snapshot.partnerStatus).font(.system(size: 10)).foregroundStyle(WatchPalette.muted).multilineTextAlignment(.center) }
-                if !link.snapshot.pinnedNoteText.isEmpty { Text("“(link.snapshot.pinnedNoteText)”").font(.system(size: 11, design: .serif)).multilineTextAlignment(.center).lineLimit(4).frame(maxWidth: .infinity).padding(9).background(WatchPalette.card, in: RoundedRectangle(cornerRadius: 14)) } else if let quote = link.snapshot.quotes.first, !quote.isEmpty { Text("“(quote)”").font(.system(size: 11, design: .serif)).multilineTextAlignment(.center).lineLimit(4).frame(maxWidth: .infinity).padding(9).background(WatchPalette.card, in: RoundedRectangle(cornerRadius: 14)) }
-                if !link.lastSent.isEmpty { Text(link.lastSent).font(.system(size: 10)).foregroundStyle(WatchPalette.muted).multilineTextAlignment(.center) }
-                if !link.lastUpdated.isEmpty { Text(link.lastUpdated).font(.system(size: 8)).foregroundStyle(WatchPalette.muted) }
-            }.padding(.horizontal, 4).padding(.vertical, 6)
-        }.onAppear { link.activate() }.onChange(of: phase) { _ in link.activate() }.preferredColorScheme(.light)
+            VStack(spacing: 9) {
+                HStack {
+                    Text("asechka.").font(.headline).foregroundStyle(WatchPalette.lavender)
+                    Spacer()
+                    Button { Task { await link.refresh() } } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .frame(width: 40, height: 40).background(WatchPalette.card, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(link.refreshing || link.sending)
+                    .accessibilityLabel("Refresh watch data")
+                }
+                if let value = link.snapshot {
+                    heartButton(value)
+                    if !link.lastSent.isEmpty {
+                        Text(link.lastSent).font(.footnote).foregroundStyle(WatchPalette.pink)
+                    }
+                    summary(value)
+                    if !dimmed { keepsake(value).privacySensitive() }
+                    Text(link.refreshing ? "Refreshing…" : link.linkState).font(.caption2)
+                    Text(value.saved, style: .relative).font(.caption2).foregroundStyle(.secondary)
+                        .accessibilityLabel("Last updated").accessibilityValue(Text(value.saved, style: .relative))
+                } else {
+                    Image(systemName: "iphone.and.arrow.forward").font(.title2).foregroundStyle(WatchPalette.pink)
+                    Text(link.linkState).font(.body)
+                    Text("Unlock the app and choose your profile, then tap refresh here.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 4)
+            .padding(.bottom, 10)
+        }
+        .onAppear { link.activate() }
+        .onChange(of: phase) { newPhase in
+            if newPhase == .active { link.activate() }
+        }
     }
-    private func stat(_ value: String, _ label: String, _ tint: Color) -> some View { VStack(spacing: 1) { Text(value).font(.system(size: 22, weight: .bold, design: .rounded)).foregroundStyle(tint); Text(label.uppercased()).font(.system(size: 8, weight: .semibold)).foregroundStyle(WatchPalette.muted) }.frame(maxWidth: .infinity).padding(.vertical, 7).background(WatchPalette.card, in: RoundedRectangle(cornerRadius: 14)) }
+
+    private func heartButton(_ value: WatchSnapshot) -> some View {
+        let title = link.sending ? "Sending…" : (link.pendingID == nil ? "Send a heart" : "Retry heart")
+        return Button {
+            Task { await link.sendHeart() }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "heart.fill")
+                    .foregroundStyle(Color(red: 186/255, green: 112/255, blue: 160/255))
+                    .scaleEffect(pulse && !reduceMotion ? 1.2 : 1)
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(WatchPalette.ink)
+            }
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(LinearGradient(colors: [.white, WatchPalette.pearl], startPoint: .top, endPoint: .bottom), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(link.sending || link.refreshing)
+        .accessibilityLabel("\(title) to \(value.partner)")
+        .accessibilityValue(link.lastSent)
+        .onChange(of: link.sending) { sending in
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 0.18)) { pulse = sending }
+        }
+    }
+
+    private func summary(_ value: WatchSnapshot) -> some View {
+        VStack(spacing: 7) {
+            Text(value.day == WatchSnapshot.easternDay(Date()) ? "Today · ET" : value.day + " · ET")
+                .font(.caption2).foregroundStyle(.secondary)
+            HStack(spacing: 5) {
+                stat(value.mine, "You", WatchPalette.lavender)
+                stat(value.theirs, value.partner, WatchPalette.pink)
+            }
+            Label("\(value.days) day streak", systemImage: "flame.fill")
+                .font(.subheadline.weight(.semibold)).foregroundStyle(WatchPalette.lavender)
+            Text(value.todayComplete ? "Day covered ♡" : "Heart still needed").font(.footnote)
+            Text(value.lives == 1 ? "1 shared life" : "\(value.lives) shared lives").font(.caption2).foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity)
+        .background(WatchPalette.card, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    @ViewBuilder private func keepsake(_ value: WatchSnapshot) -> some View {
+        if !value.partnerVibe.isEmpty { Text(value.partnerVibe).font(.footnote).foregroundStyle(WatchPalette.pink) }
+        if !value.partnerStatus.isEmpty { Text(value.partnerStatus).font(.footnote) }
+        let line = value.pinnedNote.isEmpty ? value.quote : value.pinnedNote
+        if !line.isEmpty {
+            VStack(spacing: 4) {
+                Text(value.pinnedNote.isEmpty ? "Our words" : "Love Jar").font(.caption2).foregroundStyle(WatchPalette.lavender)
+                Text("“\(line)”").font(.system(.footnote, design: .serif)).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(9).frame(maxWidth: .infinity).background(WatchPalette.card, in: RoundedRectangle(cornerRadius: 15))
+        }
+    }
+
+    private func stat(_ count: Int, _ name: String, _ tint: Color) -> some View {
+        VStack(spacing: 1) {
+            Text(count.formatted()).font(.system(.title3, design: .rounded).bold())
+                .foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.55)
+            Text(name).font(.caption2).lineLimit(1).minimumScaleFactor(0.75)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(name), \(count) hearts")
+    }
 }
 
-private enum WatchPalette { static let violet = Color(red: 0.42, green: 0.36, blue: 0.91); static let pink = Color(red: 0.80, green: 0.31, blue: 0.55); static let muted = Color(red: 0.39, green: 0.44, blue: 0.55); static let card = Color.white }
+private enum WatchPalette {
+    static let ink = Color(red: 38/255, green: 52/255, blue: 81/255)
+    static let pearl = Color(red: 0.93, green: 0.92, blue: 1)
+    static let lavender = Color(red: 0.78, green: 0.73, blue: 1)
+    static let pink = Color(red: 1, green: 0.71, blue: 0.84)
+    static let card = Color(red: 0.13, green: 0.12, blue: 0.20)
+}
